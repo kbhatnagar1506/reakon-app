@@ -1,0 +1,73 @@
+import { randomBytes, createHash } from "crypto"
+import { NextResponse } from "next/server"
+import { createServerClient } from "@/lib/supabase/server"
+
+// export const runtime = "nodejs" required in all consuming routes
+
+const COOKIE_NAME = "reakon_session"
+const SESSION_TTL_DAYS = 30
+
+function tokenHash(token: string): string {
+  return createHash("sha256").update(token).digest("hex")
+}
+
+export async function createSession(
+  userId: string,
+  authMethod: "password" | "otp",
+  ip: string | null,
+  userAgent: string | null,
+  res: NextResponse,
+): Promise<void> {
+  const token = randomBytes(32).toString("base64url")
+  const expiresAt = new Date(Date.now() + SESSION_TTL_DAYS * 24 * 60 * 60 * 1000)
+
+  const supabase = createServerClient()
+  const { error } = await supabase.from("sessions").insert({
+    user_id: userId,
+    token_hash: tokenHash(token),
+    auth_method: authMethod,
+    expires_at: expiresAt.toISOString(),
+    ip_address: ip ?? null,
+    user_agent: userAgent ?? null,
+  })
+
+  if (error) throw new Error(`session insert failed: ${error.message}`)
+
+  res.cookies.set(COOKIE_NAME, token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "strict",
+    maxAge: SESSION_TTL_DAYS * 24 * 60 * 60,
+    path: "/",
+  })
+}
+
+export async function getSession(token: string) {
+  const supabase = createServerClient()
+  const hash = tokenHash(token)
+
+  const { data, error } = await supabase
+    .from("sessions")
+    .select("id, user_id, auth_method, expires_at, revoked_at")
+    .eq("token_hash", hash)
+    .is("revoked_at", null)
+    .gt("expires_at", new Date().toISOString())
+    .single()
+
+  if (error || !data) return null
+
+  // Bump last_used_at — non-fatal if it fails
+  await supabase.from("sessions").update({ last_used_at: new Date().toISOString() }).eq("token_hash", hash)
+
+  return data
+}
+
+export async function revokeSession(token: string, res: NextResponse): Promise<void> {
+  const supabase = createServerClient()
+  await supabase
+    .from("sessions")
+    .update({ revoked_at: new Date().toISOString() })
+    .eq("token_hash", tokenHash(token))
+
+  res.cookies.set(COOKIE_NAME, "", { maxAge: 0, path: "/" })
+}

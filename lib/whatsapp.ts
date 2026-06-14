@@ -1,0 +1,185 @@
+import twilio from "twilio"
+import { createServerClient } from "@/lib/supabase/server"
+
+// export const runtime = "nodejs" required in all consuming routes
+
+const client = twilio(
+  process.env.TWILIO_API_KEY_SID,
+  process.env.TWILIO_API_KEY_SECRET,
+  { accountSid: process.env.TWILIO_ACCOUNT_SID }
+)
+
+const FROM = `whatsapp:${process.env.TWILIO_WHATSAPP_NUMBER}`
+
+function e164(phone: string): string {
+  // Accepts 10-digit or already-E164; strips leading + if needed for the prefix.
+  if (phone.startsWith("+")) return phone
+  return `+91${phone.replace(/\s/g, "")}`
+}
+
+function waAddress(phone: string): string {
+  return `whatsapp:${e164(phone)}`
+}
+
+function stripWaPrefix(addr: string): string {
+  return addr.replace(/^whatsapp:/i, "")
+}
+
+async function logOutbound(opts: {
+  userId?: string | null
+  waPhone: string
+  twilioSid: string
+  messageType: "text" | "template" | "media"
+  body?: string | null
+  templateSid?: string | null
+  templateVariables?: Record<string, string> | null  // pass REDACTED or null for OTP sends
+  status: "queued" | "sent" | "failed"
+  errorCode?: number | null
+  errorMessage?: string | null
+  numMedia?: number
+  rawPayload?: Record<string, unknown> | null
+}) {
+  const supabase = createServerClient()
+  const now = new Date().toISOString()
+  await supabase.from("whatsapp_messages").insert({
+    direction: "outbound",
+    user_id: opts.userId ?? null,
+    wa_phone: opts.waPhone,
+    twilio_sid: opts.twilioSid,
+    message_type: opts.messageType,
+    body: opts.body ?? null,
+    template_sid: opts.templateSid ?? null,
+    template_variables: opts.templateVariables ?? null,
+    num_media: opts.numMedia ?? 0,
+    status: opts.status,
+    error_code: opts.errorCode ?? null,
+    error_message: opts.errorMessage ?? null,
+    queued_at: now,
+    raw_payload: opts.rawPayload ?? null,
+  })
+}
+
+/** Send the WhatsApp OTP template and log the outbound message with the OTP redacted. */
+export async function sendOtpTemplate(opts: {
+  phone: string
+  code: string   // plaintext — sent to user but NEVER stored
+  userId?: string | null
+}): Promise<string> {
+  const to = waAddress(opts.phone)
+  const msg = await client.messages.create({
+    from: FROM,
+    to,
+    contentSid: process.env.TWILIO_CONTENT_TEMPLATE_SID,
+    contentVariables: JSON.stringify({ "1": opts.code }),
+  } as Parameters<typeof client.messages.create>[0])
+
+  await logOutbound({
+    userId: opts.userId,
+    waPhone: e164(opts.phone),
+    twilioSid: msg.sid,
+    messageType: "template",
+    templateSid: process.env.TWILIO_CONTENT_TEMPLATE_SID ?? null,
+    templateVariables: { "1": "******" },  // OTP redacted — CHECK constraint also rejects plaintext 6-digit
+    status: "queued",
+    rawPayload: { sid: msg.sid, status: msg.status }, // no contentVariables
+  })
+
+  return msg.sid
+}
+
+/** Send a plain text or media message (e.g. welcome message with image). */
+export async function sendMessage(opts: {
+  phone: string
+  body: string
+  mediaUrl?: string[]
+  userId?: string | null
+}): Promise<string> {
+  const to = waAddress(opts.phone)
+  const msg = await client.messages.create({
+    from: FROM,
+    to,
+    body: opts.body,
+    ...(opts.mediaUrl?.length ? { mediaUrl: opts.mediaUrl } : {}),
+  })
+
+  await logOutbound({
+    userId: opts.userId,
+    waPhone: e164(opts.phone),
+    twilioSid: msg.sid,
+    messageType: opts.mediaUrl?.length ? "media" : "text",
+    body: opts.body,
+    numMedia: opts.mediaUrl?.length ?? 0,
+    status: "queued",
+    rawPayload: { sid: msg.sid, status: msg.status },
+  })
+
+  return msg.sid
+}
+
+/** Insert a row for an inbound message received from Twilio webhook. */
+export async function logInbound(opts: {
+  twilioSid: string
+  fromPhone: string   // raw Twilio From (whatsapp:+91...)
+  body?: string | null
+  numMedia?: number
+  userId?: string | null
+  rawPayload?: Record<string, unknown> | null
+}): Promise<string> {
+  const supabase = createServerClient()
+  const waPhone = stripWaPrefix(opts.fromPhone)
+  const now = new Date().toISOString()
+
+  const { data, error } = await supabase
+    .from("whatsapp_messages")
+    .insert({
+      direction: "inbound",
+      user_id: opts.userId ?? null,
+      wa_phone: waPhone,
+      twilio_sid: opts.twilioSid,
+      conversation_key: waPhone,
+      message_type: (opts.numMedia ?? 0) > 0 ? "media" : "text",
+      body: opts.body ?? null,
+      num_media: opts.numMedia ?? 0,
+      status: "received",
+      received_at: now,
+      raw_payload: opts.rawPayload ?? null,
+    })
+    .select("id")
+    .single()
+
+  if (error) throw new Error(`logInbound insert failed: ${error.message}`)
+  return data.id
+}
+
+/** Apply a Twilio status-callback update to an existing outbound message row. */
+export async function applyStatusCallback(opts: {
+  twilioSid: string
+  status: string
+  errorCode?: number | null
+  errorMessage?: string | null
+}): Promise<void> {
+  const supabase = createServerClient()
+  const { status, twilioSid, errorCode, errorMessage } = opts
+  const now = new Date().toISOString()
+
+  const update: Record<string, unknown> = {
+    status: mapTwilioStatus(status),
+    error_code: errorCode ?? null,
+    error_message: errorMessage ?? null,
+  }
+
+  if (status === "sent")      update.sent_at      = now
+  if (status === "delivered") update.delivered_at  = now
+  if (status === "read")      update.read_at       = now
+
+  await supabase.from("whatsapp_messages").update(update).eq("twilio_sid", twilioSid)
+}
+
+function mapTwilioStatus(s: string): "queued" | "sent" | "delivered" | "read" | "failed" | "received" {
+  const map: Record<string, "queued" | "sent" | "delivered" | "read" | "failed" | "received"> = {
+    queued: "queued", sending: "queued", accepted: "queued",
+    sent: "sent", delivered: "delivered", read: "read",
+    failed: "failed", undelivered: "failed",
+  }
+  return map[s] ?? "queued"
+}
