@@ -120,11 +120,6 @@ exception when duplicate_object then null; end $$;
 
 -- Documents / media ------------------------------------------------------
 do $$ begin
-  create type public.extraction_status as enum
-    ('pending', 'processing', 'extracted', 'needs_review', 'failed');
-exception when duplicate_object then null; end $$;
-
-do $$ begin
   create type public.document_source as enum ('whatsapp', 'upload');
 exception when duplicate_object then null; end $$;
 
@@ -497,25 +492,6 @@ create table if not exists public.documents (
                       check (sha256 is null or sha256 ~ '^[0-9a-f]{64}$'),
   source            public.document_source not null default 'whatsapp',
 
-  -- ---- GST extraction fields (curated) ----
-  seller_gstin      text check (seller_gstin is null or seller_gstin ~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$'),
-  buyer_gstin       text check (buyer_gstin  is null or buyer_gstin  ~ '^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$'),
-  invoice_number    text,
-  invoice_date      date    check (invoice_date is null or invoice_date <= current_date),
-  taxable_value     numeric(14,2) check (taxable_value is null or taxable_value >= 0),
-  igst              numeric(14,2) check (igst is null or igst >= 0),
-  cgst              numeric(14,2) check (cgst is null or cgst >= 0),
-  sgst              numeric(14,2) check (sgst is null or sgst >= 0),
-  total             numeric(14,2) check (total is null or total >= 0),
-  itc_eligible      boolean,                       -- null = undetermined
-  extraction_status public.extraction_status not null default 'pending',
-  -- Raw extractor output (full OCR/LLM JSON, confidence, line items, errors).
-  -- DATA-MINIMISATION (privacy notice line 150): this is the bulky extractor
-  -- payload, NOT the channel for sending PII to third parties — the AI request
-  -- path strips GSTIN/business-name/PII per the notice. Consider purging this
-  -- column sooner than the 7y document window (it is not needed for ITC proof).
-  extracted_json    jsonb not null default '{}'::jsonb,
-
   -- ---- DPDP retention ----
   -- Default = created_at + 7 years (CGST Act s.36; matches privacy notice
   -- lines 64/201). When an account is erased, request_user_erasure() re-anchors
@@ -531,8 +507,7 @@ create table if not exists public.documents (
   constraint documents_bucket_path_uniq unique (storage_bucket, storage_path)
 );
 
-comment on column public.documents.retain_until is 'DPDP/CGST retention deadline. Default created_at + 7y; re-anchored to deleted_at + 7y at account erasure so financial records survive the legally-required window (notice lines 64/201).';
-comment on column public.documents.extracted_json is 'Raw extractor output only. Per privacy notice line 150 the AI request path must strip GSTIN/business-name/PII; do not use this as a PII egress channel. Eligible for earlier purge than the 7y financial window.';
+comment on column public.documents.retain_until is 'DPDP/CGST retention deadline. Default created_at + 7y; re-anchored to deleted_at + 7y at account erasure so financial records survive the legally-required window.';
 
 
 -- =====================================================================
@@ -595,7 +570,6 @@ create index if not exists idx_wa_messages_created on public.whatsapp_messages (
 -- documents ------------------------------------------------------------
 create index if not exists documents_user_idx         on public.documents (user_id);
 create index if not exists documents_message_idx      on public.documents (message_id);
-create index if not exists documents_status_idx       on public.documents (extraction_status);
 create index if not exists documents_created_idx      on public.documents (created_at);
 create index if not exists documents_retain_idx       on public.documents (retain_until) where deleted_at is null;
 -- Drives the Storage-first purge job: rows soft-deleted or past retain_until
@@ -605,9 +579,6 @@ create index if not exists documents_purge_idx
 -- Per-user content dedupe: same bytes from the same user only once (ignores soft-deleted).
 create unique index if not exists documents_user_sha_uniq
   on public.documents (user_id, sha256) where sha256 is not null and deleted_at is null;
-create index if not exists documents_seller_gstin_idx on public.documents (seller_gstin) where seller_gstin is not null;
--- GIN for querying inside the raw extractor payload.
-create index if not exists documents_extracted_gin    on public.documents using gin (extracted_json);
 
 
 -- =====================================================================

@@ -117,7 +117,6 @@ export async function saveDocument(opts: {
     sha256,
     source,
     retain_until: retainUntil,
-    extraction_status: "pending",
   })
 
   if (insertError) {
