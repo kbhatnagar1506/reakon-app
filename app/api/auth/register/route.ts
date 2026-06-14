@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { hashPassword } from "@/lib/argon2"
 import { createSession } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
+import { emailToUserId } from "@/lib/user-id"
 
 const VALID_ROLES = new Set(["business_owner", "ca"])
 
@@ -42,6 +43,7 @@ export async function POST(req: NextRequest) {
     const { data: user, error } = await supabase
       .from("users")
       .insert({
+        id: emailToUserId(emailLower),
         name: name.trim(),
         email: emailLower,
         password_hash: passwordHash,

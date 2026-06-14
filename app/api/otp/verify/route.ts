@@ -5,6 +5,7 @@ import { verifyOtp } from "@/lib/otp"
 import { sendMessage } from "@/lib/whatsapp"
 import { createSession } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
+import { phoneToUserId } from "@/lib/user-id"
 
 export async function POST(req: NextRequest) {
   try {
@@ -41,12 +42,13 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Upsert user — role is NEVER updated from request body; only the challenge row is authoritative
+    // Upsert user with deterministic ID derived from phone number
+    const userId = phoneToUserId(cleaned)
     const { data: user, error: upsertError } = await supabase
       .from("users")
       .upsert(
-        { phone: cleaned, role, last_login_at: new Date().toISOString(), phone_verified: true, status: "active" },
-        { onConflict: "phone", ignoreDuplicates: false }
+        { id: userId, phone: cleaned, role, last_login_at: new Date().toISOString(), phone_verified: true, status: "active" },
+        { onConflict: "id", ignoreDuplicates: false }
       )
       .select("id, phone, role, status, created_at")
       .single()
