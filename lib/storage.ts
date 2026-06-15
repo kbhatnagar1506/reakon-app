@@ -65,8 +65,15 @@ function sniffMime(buf: Uint8Array, declaredMime?: string | null): string | null
     }
 
     if (sig.mime === "__zip__") {
-      // Trust declared MIME to identify the specific OOXML subtype.
-      return (declaredMime && OOXML_MIMES.has(declaredMime)) ? declaredMime : null
+      if (declaredMime && OOXML_MIMES.has(declaredMime)) return declaredMime
+      // Twilio sometimes declares application/octet-stream for Office files.
+      // Peek at the ZIP local-file-header entries (uncompressed filenames) to
+      // identify OOXML by the internal directory structure.
+      const peek = Buffer.from(buf.slice(0, Math.min(buf.length, 4096))).toString("latin1")
+      if (peek.includes("xl/"))   return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      if (peek.includes("word/")) return "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      if (peek.includes("ppt/"))  return "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+      return null
     }
 
     if (sig.mime === "__ole2__") {

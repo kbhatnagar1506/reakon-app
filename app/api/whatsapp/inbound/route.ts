@@ -68,13 +68,13 @@ export async function POST(req: NextRequest) {
       const mediaType = (body[`MediaContentType${i}`] ?? "").split(";")[0].trim()
       if (!mediaUrl) continue
 
-      // Skip stickers, voice notes, videos, GIFs, and anything else that's not a
-      // document — before downloading, to save bandwidth.
-      const isAudio = mediaType.startsWith("audio/")
-      const isVideo = mediaType.startsWith("video/")
-      const isNonDoc = !ALLOWED_MIMES.has(mediaType)
-      if (isAudio || isVideo || isNonDoc) {
-        console.log(`[whatsapp/inbound] skipped non-document media type: ${mediaType}`)
+      // Skip known noise before downloading — blocklist only.
+      // Office documents (xlsx/docx) sometimes arrive as application/octet-stream
+      // from Twilio, so we cannot use an allowlist here; magic-byte sniffing in
+      // saveDocument is the authoritative type check after download.
+      const SKIP = new Set(["image/webp", "image/gif", "image/heic", "image/bmp"])
+      if (mediaType.startsWith("audio/") || mediaType.startsWith("video/") || SKIP.has(mediaType)) {
+        console.log(`[whatsapp/inbound] skipped non-document: ${mediaType}`)
         continue
       }
 
