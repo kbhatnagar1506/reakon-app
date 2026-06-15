@@ -94,6 +94,17 @@ function sanitiseFilename(name: string): string {
     .slice(0, 200) || "file"
 }
 
+// Sync bucket allowed MIME types once per process — runs on first saveDocument call.
+let bucketSynced = false
+async function syncBucketMimes(supabase: ReturnType<typeof createServerClient>) {
+  if (bucketSynced) return
+  bucketSynced = true
+  await supabase.storage.updateBucket(BUCKET, {
+    fileSizeLimit: MAX_BYTES,
+    allowedMimeTypes: Array.from(ALLOWED_MIMES),
+  })
+}
+
 export async function bootstrapBuckets(): Promise<void> {
   // The bucket is already created in schema.sql (insert ... on conflict do nothing).
   // This is a defensive runtime check used by lib/storage consumers on cold start.
@@ -143,6 +154,8 @@ export async function saveDocument(opts: {
   const docId = crypto.randomUUID()
   const safeName = sanitiseFilename(opts.filename ?? `document.${realMime.split("/")[1]}`)
   const storagePath = `${userId}/${docId}-${safeName}`
+
+  await syncBucketMimes(supabase)
 
   const { error: uploadError } = await supabase.storage
     .from(BUCKET)
