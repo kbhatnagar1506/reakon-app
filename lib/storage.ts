@@ -14,7 +14,6 @@ const MAGIC: Array<{ mime: string; bytes: number[]; offset?: number }> = [
   { mime: "image/jpeg",              bytes: [0xFF, 0xD8, 0xFF] },
   { mime: "image/png",               bytes: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] },
   { mime: "image/webp",              bytes: [0x52, 0x49, 0x46, 0x46] },                // RIFF (+ WEBP check below)
-  { mime: "image/heic",              bytes: [0x66, 0x74, 0x79, 0x70], offset: 4 },    // ....ftyp (HEIF/HEIC)
   { mime: "image/gif",               bytes: [0x47, 0x49, 0x46, 0x38] },               // GIF8
   { mime: "image/bmp",               bytes: [0x42, 0x4D] },                            // BM
   { mime: "image/tiff",              bytes: [0x49, 0x49, 0x2A, 0x00] },               // TIFF LE (II*)
@@ -29,7 +28,7 @@ const MAGIC: Array<{ mime: string; bytes: number[]; offset?: number }> = [
 // Excluded: image/webp (stickers), image/gif, image/bmp, audio/*, video/*
 export const ALLOWED_MIMES = new Set([
   "application/pdf",
-  "image/jpeg", "image/png", "image/heic", "image/tiff",
+  "image/jpeg", "image/png", "image/tiff",
   // OOXML (Office Open XML)
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",  // docx
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",         // xlsx
