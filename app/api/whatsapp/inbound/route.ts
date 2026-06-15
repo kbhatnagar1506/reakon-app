@@ -3,7 +3,7 @@ export const runtime = "nodejs"
 import { NextRequest, NextResponse } from "next/server"
 import twilio from "twilio"
 import { logInbound, sendMessage } from "@/lib/whatsapp"
-import { saveDocument } from "@/lib/storage"
+import { saveDocument, ALLOWED_MIMES } from "@/lib/storage"
 import { createServerClient } from "@/lib/supabase/server"
 
 const { validateRequest } = twilio
@@ -65,8 +65,18 @@ export async function POST(req: NextRequest) {
 
     for (let i = 0; i < numMedia; i++) {
       const mediaUrl  = body[`MediaUrl${i}`]
-      const mediaType = body[`MediaContentType${i}`]
+      const mediaType = (body[`MediaContentType${i}`] ?? "").split(";")[0].trim()
       if (!mediaUrl) continue
+
+      // Skip stickers, voice notes, videos, GIFs, and anything else that's not a
+      // document — before downloading, to save bandwidth.
+      const isAudio = mediaType.startsWith("audio/")
+      const isVideo = mediaType.startsWith("video/")
+      const isNonDoc = !ALLOWED_MIMES.has(mediaType)
+      if (isAudio || isVideo || isNonDoc) {
+        console.log(`[whatsapp/inbound] skipped non-document media type: ${mediaType}`)
+        continue
+      }
 
       const mediaRes = await fetch(mediaUrl, { headers: { Authorization: `Basic ${auth}` } })
       if (!mediaRes.ok) {
@@ -87,11 +97,7 @@ export async function POST(req: NextRequest) {
           source: "whatsapp",
         })
       } catch (e) {
-        if (e instanceof Error && e.message === "STICKER_SKIP") {
-          console.log(`[whatsapp/inbound] skipped sticker/emoji for user ${user.id}`)
-        } else {
-          console.error(`[whatsapp/inbound] saveDocument failed for media ${i}:`, e)
-        }
+        console.error(`[whatsapp/inbound] saveDocument failed for media ${i}:`, e)
       }
     }
 
