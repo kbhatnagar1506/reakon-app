@@ -87,7 +87,11 @@ export async function POST(req: NextRequest) {
           source: "whatsapp",
         })
       } catch (e) {
-        console.error(`[whatsapp/inbound] saveDocument failed for media ${i}:`, e)
+        if (e instanceof Error && e.message === "STICKER_SKIP") {
+          console.log(`[whatsapp/inbound] skipped sticker/emoji for user ${user.id}`)
+        } else {
+          console.error(`[whatsapp/inbound] saveDocument failed for media ${i}:`, e)
+        }
       }
     }
 

@@ -59,14 +59,34 @@ export async function GET(
       })
     }
 
-    // Images: return as base64 data URL so the client can display them inline
+    // Images: return as base64 data URL for inline display
     if (doc.mime_type.startsWith("image/")) {
+      // GIF/BMP/TIFF are stored correctly but browsers may not render all inline.
+      // We return the data URL regardless — the client <img> tag handles it.
       const base64 = bytes.toString("base64")
       return NextResponse.json({
         type: "image",
         filename: doc.original_filename ?? "image",
         mimeType: doc.mime_type,
         dataUrl: `data:${doc.mime_type};base64,${base64}`,
+      })
+    }
+
+    // Office documents: file is saved; extraction requires a dedicated parser.
+    // Return metadata so the UI can show a download link instead of blank.
+    const OFFICE_LABELS: Record<string, string> = {
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "Word document (.docx)",
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": "Excel spreadsheet (.xlsx)",
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation": "PowerPoint presentation (.pptx)",
+      "application/msword": "Word document (.doc)",
+      "application/vnd.ms-excel": "Excel spreadsheet (.xls)",
+    }
+    if (OFFICE_LABELS[doc.mime_type]) {
+      return NextResponse.json({
+        type: "office",
+        format: OFFICE_LABELS[doc.mime_type],
+        filename: doc.original_filename ?? "document",
+        mimeType: doc.mime_type,
       })
     }
 

@@ -7,31 +7,78 @@ const BUCKET = "bills"
 const MAX_BYTES = 25 * 1024 * 1024 // 25 MB
 
 // Magic-number MIME detection — trust bytes, not declared Content-Type.
+// Container formats (ZIP=OOXML, OLE2=legacy Office) use the sentinel strings below;
+// sniffMime() then falls back to the declared MIME to pick the right subtype.
 const MAGIC: Array<{ mime: string; bytes: number[]; offset?: number }> = [
-  { mime: "application/pdf",  bytes: [0x25, 0x50, 0x44, 0x46] },          // %PDF
-  { mime: "image/jpeg",       bytes: [0xFF, 0xD8, 0xFF] },
-  { mime: "image/png",        bytes: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] },
-  { mime: "image/webp",       bytes: [0x52, 0x49, 0x46, 0x46], offset: 0  }, // RIFF....WEBP at offset 8
-  { mime: "image/heic",       bytes: [0x66, 0x74, 0x79, 0x70], offset: 4 }, // ....ftyp (HEIF)
+  { mime: "application/pdf",         bytes: [0x25, 0x50, 0x44, 0x46] },               // %PDF
+  { mime: "image/jpeg",              bytes: [0xFF, 0xD8, 0xFF] },
+  { mime: "image/png",               bytes: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] },
+  { mime: "image/webp",              bytes: [0x52, 0x49, 0x46, 0x46] },                // RIFF (+ WEBP check below)
+  { mime: "image/heic",              bytes: [0x66, 0x74, 0x79, 0x70], offset: 4 },    // ....ftyp (HEIF/HEIC)
+  { mime: "image/gif",               bytes: [0x47, 0x49, 0x46, 0x38] },               // GIF8
+  { mime: "image/bmp",               bytes: [0x42, 0x4D] },                            // BM
+  { mime: "image/tiff",              bytes: [0x49, 0x49, 0x2A, 0x00] },               // TIFF LE (II*)
+  { mime: "image/tiff",              bytes: [0x4D, 0x4D, 0x00, 0x2A] },               // TIFF BE (MM*)
+  // ZIP container: DOCX / XLSX / PPTX are all PK zips — declared MIME distinguishes them.
+  { mime: "__zip__",                 bytes: [0x50, 0x4B, 0x03, 0x04] },               // PK
+  // OLE2 container: DOC / XLS / PPT — declared MIME distinguishes them.
+  { mime: "__ole2__",                bytes: [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1] },
 ]
 
+// MIME types we accept as valid documents.
 const ALLOWED_MIMES = new Set([
-  "application/pdf", "image/jpeg", "image/png", "image/webp", "image/heic",
+  "application/pdf",
+  "image/jpeg", "image/png", "image/webp", "image/heic",
+  "image/gif", "image/bmp", "image/tiff",
+  // OOXML (Office Open XML)
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",  // docx
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",         // xlsx
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation", // pptx
+  // Legacy Office (OLE2)
+  "application/msword",        // doc
+  "application/vnd.ms-excel",  // xls
 ])
 
-function sniffMime(buf: Uint8Array): string | null {
+// OOXML MIME types (ZIP-based; magic bytes are identical to any ZIP file).
+const OOXML_MIMES = new Set([
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+])
+
+// Legacy Office MIME types (OLE2-based).
+const OLE2_MIMES = new Set([
+  "application/msword",
+  "application/vnd.ms-excel",
+])
+
+// WhatsApp stickers arrive as WebP and are never financial documents.
+// Any WebP file under this size threshold is treated as a sticker and skipped.
+const STICKER_MAX_BYTES = 100 * 1024 // 100 KB
+
+function sniffMime(buf: Uint8Array, declaredMime?: string | null): string | null {
   for (const sig of MAGIC) {
     const off = sig.offset ?? 0
     if (buf.length < off + sig.bytes.length) continue
-    if (sig.bytes.every((b, i) => buf[off + i] === b)) {
-      // WEBP: also verify bytes 8-11 = WEBP
-      if (sig.mime === "image/webp") {
-        if (buf.length < 12) continue
-        const webp = [0x57, 0x45, 0x42, 0x50]
-        if (!webp.every((b, i) => buf[8 + i] === b)) continue
-      }
-      return sig.mime
+    if (!sig.bytes.every((b, i) => buf[off + i] === b)) continue
+
+    if (sig.mime === "image/webp") {
+      // RIFF header: bytes 8-11 must be "WEBP"
+      if (buf.length < 12) continue
+      if (![0x57, 0x45, 0x42, 0x50].every((b, i) => buf[8 + i] === b)) continue
     }
+
+    if (sig.mime === "__zip__") {
+      // Trust declared MIME to identify the specific OOXML subtype.
+      return (declaredMime && OOXML_MIMES.has(declaredMime)) ? declaredMime : null
+    }
+
+    if (sig.mime === "__ole2__") {
+      // Trust declared MIME to identify the specific legacy Office subtype.
+      return (declaredMime && OLE2_MIMES.has(declaredMime)) ? declaredMime : null
+    }
+
+    return sig.mime
   }
   return null
 }
@@ -70,9 +117,14 @@ export async function saveDocument(opts: {
 
   if (bytes.length > MAX_BYTES) throw new Error(`File too large (${bytes.length} bytes; max 25 MB)`)
 
-  const realMime = sniffMime(bytes)
+  const realMime = sniffMime(bytes, opts.declaredMime)
   if (!realMime || !ALLOWED_MIMES.has(realMime)) {
     throw new Error(`Unsupported or unrecognised file type${opts.declaredMime ? ` (declared: ${opts.declaredMime})` : ""}`)
+  }
+
+  // WhatsApp stickers arrive as small WebP files — skip them silently.
+  if (realMime === "image/webp" && bytes.length < STICKER_MAX_BYTES) {
+    throw new Error("STICKER_SKIP")
   }
 
   const sha256 = createHash("sha256").update(bytes).digest("hex")

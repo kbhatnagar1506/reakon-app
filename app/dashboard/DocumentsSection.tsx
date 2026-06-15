@@ -17,6 +17,7 @@ type ViewState =
   | { status: "loading" }
   | { status: "pdf-text"; pages: number; filename: string; text: string }
   | { status: "image"; filename: string; mimeType: string; dataUrl: string }
+  | { status: "office"; filename: string; format: string; mimeType: string; url: string }
   | { status: "signed-url"; url: string; mimeType: string; filename: string }
   | { status: "error"; message: string }
 
@@ -80,6 +81,11 @@ export default function DocumentsSection() {
         setViewState({ status: "pdf-text", pages: data.pages, filename: data.filename, text: data.text })
       } else if (data.type === "image") {
         setViewState({ status: "image", filename: data.filename, mimeType: data.mimeType, dataUrl: data.dataUrl })
+      } else if (data.type === "office") {
+        // For office docs, also fetch a signed URL so we can offer a download link
+        const viewRes = await fetch(`/api/documents/${doc.id}/view`)
+        const viewData = await viewRes.json()
+        setViewState({ status: "office", filename: data.filename, format: data.format, mimeType: data.mimeType, url: viewData.url ?? "" })
       } else {
         throw new Error("Unknown extraction result.")
       }
@@ -242,12 +248,29 @@ export default function DocumentsSection() {
 
             {viewState.status === "pdf-text" && (
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <p className="text-xs text-gray-400">{viewState.pages} page{viewState.pages !== 1 ? "s" : ""}</p>
-                </div>
+                <p className="text-xs text-gray-400">{viewState.pages} page{viewState.pages !== 1 ? "s" : ""}</p>
                 <pre className="text-xs text-gray-700 whitespace-pre-wrap font-mono bg-gray-50 border border-gray-200 rounded-lg p-4 max-h-96 overflow-y-auto leading-relaxed">
                   {viewState.text}
                 </pre>
+              </div>
+            )}
+
+            {viewState.status === "office" && (
+              <div className="flex items-center justify-between p-4 border border-gray-200 rounded-lg">
+                <div>
+                  <p className="text-sm font-medium text-gray-800">{viewState.filename}</p>
+                  <p className="text-xs text-gray-400 mt-0.5">{viewState.format}</p>
+                </div>
+                {viewState.url && (
+                  <a
+                    href={viewState.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex items-center gap-1.5 text-xs text-gray-600 hover:text-gray-900 px-3 py-2 rounded-lg border border-gray-200 hover:bg-gray-50 transition-colors"
+                  >
+                    <Download className="w-3.5 h-3.5" /> Download
+                  </a>
+                )}
               </div>
             )}
           </div>
