@@ -72,15 +72,36 @@ function DocRenderer({ doc }: { doc: DocCard }) {
     )
   }
 
-  // Office / unknown
+  // Office files — render via Microsoft Office Online viewer
+  if (OFFICE_LABELS[doc.mime_type]) {
+    const viewerUrl = `https://view.officeapps.live.com/op/view.aspx?src=${encodeURIComponent(doc.signedUrl)}`
+    return (
+      <div className="flex flex-col gap-2">
+        <iframe
+          src={viewerUrl}
+          title={doc.original_filename ?? "document"}
+          className="w-full rounded-lg border border-gray-100"
+          style={{ height: 480 }}
+        />
+        <a
+          href={doc.signedUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center gap-1.5 text-xs px-3 py-2 bg-gray-100 text-gray-600 rounded-lg hover:bg-gray-200 transition-colors self-end"
+        >
+          <Download className="w-3.5 h-3.5" />
+          Download
+        </a>
+      </div>
+    )
+  }
+
+  // Unknown type — download only
   return (
     <div className="flex items-center justify-between p-4 bg-gray-50 rounded-lg">
       <div className="flex items-center gap-3 min-w-0">
         <FileText className="w-7 h-7 text-gray-300 flex-shrink-0" />
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-gray-700 truncate">{doc.original_filename ?? "document"}</p>
-          <p className="text-xs text-gray-400">{OFFICE_LABELS[doc.mime_type] ?? doc.mime_type}</p>
-        </div>
+        <p className="text-sm font-medium text-gray-700 truncate">{doc.original_filename ?? "document"}</p>
       </div>
       <a
         href={doc.signedUrl}
