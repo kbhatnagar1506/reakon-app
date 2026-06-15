@@ -119,6 +119,13 @@ export async function saveDocument(opts: {
     throw new Error(`Unsupported or unrecognised file type${opts.declaredMime ? ` (declared: ${opts.declaredMime})` : ""}`)
   }
 
+  // WhatsApp sends tiny image previews/thumbnails alongside stickers and media.
+  // Real receipt photos are always ≥ 200 KB even at maximum compression.
+  // Anything smaller is a thumbnail — skip it.
+  if (realMime.startsWith("image/") && bytes.length < 200 * 1024) {
+    throw new Error("THUMBNAIL_SKIP")
+  }
+
   const sha256 = createHash("sha256").update(bytes).digest("hex")
   const supabase = createServerClient()
 

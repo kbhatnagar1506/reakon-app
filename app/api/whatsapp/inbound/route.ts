@@ -97,7 +97,12 @@ export async function POST(req: NextRequest) {
           source: "whatsapp",
         })
       } catch (e) {
-        console.error(`[whatsapp/inbound] saveDocument failed for media ${i}:`, e)
+        const msg = e instanceof Error ? e.message : ""
+        if (msg === "THUMBNAIL_SKIP") {
+          console.log(`[whatsapp/inbound] skipped thumbnail (${bytes.length} bytes, ${mediaType})`)
+        } else {
+          console.error(`[whatsapp/inbound] saveDocument failed for media ${i}:`, e)
+        }
       }
     }
 
