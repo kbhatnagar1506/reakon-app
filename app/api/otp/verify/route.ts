@@ -42,19 +42,40 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Upsert user with deterministic ID derived from phone number
     const userId = phoneToUserId(cleaned)
-    const { data: user, error: upsertError } = await supabase
-      .from("users")
-      .upsert(
-        { id: userId, phone: cleaned, role, last_login_at: new Date().toISOString(), phone_verified: true, status: "active" },
-        { onConflict: "id", ignoreDuplicates: false }
-      )
-      .select("id, phone, role, status, created_at")
-      .single()
 
-    if (upsertError || !user) {
-      console.error("[OTP/verify] upsert error:", upsertError)
+    let user: { id: string; phone: string; role: string; status: string; created_at: string } | null = null
+    let userError: unknown = null
+
+    if (result.purpose === "login") {
+      // Login: only update last_login_at — don't overwrite role or any other field
+      const { data, error } = await supabase
+        .from("users")
+        .update({ last_login_at: new Date().toISOString(), phone_verified: true })
+        .eq("phone", cleaned)
+        .select("id, phone, role, status, created_at")
+        .single()
+      user = data
+      userError = error
+      if (!user) {
+        return NextResponse.json({ error: "No account found for this number. Please sign up first." }, { status: 404 })
+      }
+    } else {
+      // Register: upsert with all fields including role
+      const { data, error } = await supabase
+        .from("users")
+        .upsert(
+          { id: userId, phone: cleaned, role, last_login_at: new Date().toISOString(), phone_verified: true, status: "active" },
+          { onConflict: "id", ignoreDuplicates: false }
+        )
+        .select("id, phone, role, status, created_at")
+        .single()
+      user = data
+      userError = error
+    }
+
+    if (userError || !user) {
+      console.error("[OTP/verify] user error:", userError)
       return NextResponse.json({ error: "Failed to create account. Please try again." }, { status: 500 })
     }
 
@@ -73,13 +94,15 @@ export async function POST(req: NextRequest) {
       })
     }
 
-    // Welcome WhatsApp message
-    await sendMessage({
-      phone: cleaned,
-      body: "Welcome to Reakon! 🎉\n\nSave your money. Get your money.\n\nForward your first purchase bill here and we'll start protecting your GST credit right away.",
-      mediaUrl: ["https://res.cloudinary.com/dwee0chsc/image/upload/ChatGPT_Image_Jun_15_2026_01_26_07_AM_bmyexx.png"],
-      userId: user.id,
-    })
+    // Welcome WhatsApp message — only on first registration
+    if (result.purpose === "register") {
+      await sendMessage({
+        phone: cleaned,
+        body: "Welcome to Reakon! 🎉\n\nSave your money. Get your money.\n\nForward your first purchase bill here and we'll start protecting your GST credit right away.",
+        mediaUrl: ["https://res.cloudinary.com/dwee0chsc/image/upload/ChatGPT_Image_Jun_15_2026_01_26_07_AM_bmyexx.png"],
+        userId: user.id,
+      })
+    }
 
     // Mint session — sets HttpOnly reakon_session cookie
     const res = NextResponse.json({ status: "approved", user: { id: user.id, phone: user.phone, role: user.role } })
