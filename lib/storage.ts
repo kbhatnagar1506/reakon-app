@@ -26,10 +26,10 @@ const MAGIC: Array<{ mime: string; bytes: number[]; offset?: number }> = [
 ]
 
 // MIME types we accept as valid documents.
+// GIF and BMP are intentionally excluded — they're not financial documents.
 const ALLOWED_MIMES = new Set([
   "application/pdf",
-  "image/jpeg", "image/png", "image/webp", "image/heic",
-  "image/gif", "image/bmp", "image/tiff",
+  "image/jpeg", "image/png", "image/webp", "image/heic", "image/tiff",
   // OOXML (Office Open XML)
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",  // docx
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",         // xlsx
@@ -53,8 +53,9 @@ const OLE2_MIMES = new Set([
 ])
 
 // WhatsApp stickers arrive as WebP and are never financial documents.
-// Any WebP file under this size threshold is treated as a sticker and skipped.
-const STICKER_MAX_BYTES = 100 * 1024 // 100 KB
+// Static stickers are ≤100KB per WhatsApp spec; animated/emoji stickers can reach 500KB.
+// Anything under 500KB is treated as a sticker and skipped.
+const STICKER_MAX_BYTES = 500 * 1024 // 500 KB
 
 function sniffMime(buf: Uint8Array, declaredMime?: string | null): string | null {
   for (const sig of MAGIC) {
