@@ -3,6 +3,7 @@ import { redirect } from "next/navigation"
 import { getSession } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
 import LogoutButton from "./LogoutButton"
+import DocumentsSection from "./DocumentsSection"
 
 export const runtime = "nodejs"
 
@@ -61,6 +62,8 @@ export default async function DashboardPage() {
             Forward bills and invoices to your Reakon WhatsApp number to start protecting your GST credit.
           </p>
         </div>
+
+        <DocumentsSection />
 
         <LogoutButton />
       </div>
