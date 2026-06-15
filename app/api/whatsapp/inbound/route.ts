@@ -61,7 +61,7 @@ export async function POST(req: NextRequest) {
     })
 
     // Store each media attachment (bills, invoices, PDFs)
-    const auth = Buffer.from(`${process.env.TWILIO_ACCOUNT_SID}:${process.env.TWILIO_API_KEY_SECRET}`).toString("base64")
+    const auth = Buffer.from(`${process.env.TWILIO_ACCOUNT_SID}:${process.env.TWILIO_AUTH_TOKEN}`).toString("base64")
 
     for (let i = 0; i < numMedia; i++) {
       const mediaUrl  = body[`MediaUrl${i}`]
