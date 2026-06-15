@@ -43,10 +43,9 @@ export async function POST(req: NextRequest) {
       .single()
 
     if (!user || user.status !== "active" || !user.phone_verified) {
-      // Politely tell unknown senders to register — don't store anything
       await sendMessage({
         phone: localPhone,
-        body: "Hi! To use Reakon, please complete your registration first. Visit our signup page to get started.",
+        body: "Hi! 👋 Thanks for reaching out to Reakon.\n\nIt looks like you don't have an account with us yet. To start protecting your GST credit and chasing receivables, sign up here:\n👉 https://reakon-auth-82d7cb8eea61.herokuapp.com\n\nTakes less than a minute. We'll be right here when you're done! 🚀",
       })
       return TWIML_OK
     }
