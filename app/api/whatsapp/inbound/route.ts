@@ -22,7 +22,7 @@ export async function POST(req: NextRequest) {
     // Verify Twilio signature — reject anything not from Twilio
     const signature = req.headers.get("x-twilio-signature") ?? ""
     const url = process.env.TWILIO_WEBHOOK_BASE_URL + "/api/whatsapp/inbound"
-    if (!validateRequest(process.env.TWILIO_API_KEY_SECRET!, signature, url, body)) {
+    if (!validateRequest(process.env.TWILIO_AUTH_TOKEN!, signature, url, body)) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 })
     }
 
