@@ -27,9 +27,9 @@ export async function POST(req: NextRequest) {
       await applyStatusCallback({ twilioSid: sid, status, errorCode, errorMessage: errorMsg })
     }
 
-    return new NextResponse("", { status: 204 })
+    return new NextResponse(null, { status: 200 })
   } catch (err: unknown) {
     console.error("[whatsapp/status]", err)
-    return new NextResponse("", { status: 204 })
+    return new NextResponse(null, { status: 200 })
   }
 }
