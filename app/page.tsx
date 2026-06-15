@@ -4,6 +4,7 @@ import { useState } from "react"
 import type { ReactNode } from "react"
 import Link from "next/link"
 import Image from "next/image"
+import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
@@ -13,6 +14,7 @@ import { Eye, EyeOff, ArrowLeft, Building2, Briefcase, Mail, Phone } from "lucid
 type View = "login" | "register" | "forgot" | "role-select" | "ca-contact" | "phone-otp"
 
 export default function LoginPage() {
+  const router = useRouter()
   const [showPassword, setShowPassword] = useState(false)
   const [showConfirmPassword, setShowConfirmPassword] = useState(false)
   const [currentView, setCurrentView] = useState<View>("login")
@@ -50,12 +52,11 @@ export default function LoginPage() {
       const res = await fetch("/api/otp/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone, code: otp }),
+        body: JSON.stringify({ phone, code: otp, consents }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Verification failed.")
-      // ✅ OTP approved — redirect or advance to dashboard
-      alert("Verified! Redirect to dashboard here.")
+      router.push("/dashboard")
     } catch (e: unknown) {
       setOtpError(e instanceof Error ? e.message : "Something went wrong.")
     } finally {
@@ -273,9 +274,27 @@ export default function LoginPage() {
                   <p className="text-sm text-red-500">{otpError}</p>
                 )}
 
+                {phoneOtpSent && (
+                  <div className="space-y-3 pt-2 border-t border-gray-100">
+                    <p className="text-xs text-muted-foreground font-medium pt-1">Required consents</p>
+                    <ConsentCheckbox id="otp-consent-terms" checked={consents.terms} onChange={(v) => setConsents((p) => ({ ...p, terms: v }))}>
+                      I agree to Reakon's{" "}
+                      <Link href="/terms" className="underline text-foreground hover:opacity-70">Terms of Service</Link>
+                      {" "}and{" "}
+                      <Link href="/privacy" className="underline text-foreground hover:opacity-70">Privacy Policy</Link>.
+                    </ConsentCheckbox>
+                    <ConsentCheckbox id="otp-consent-gst" checked={consents.gst} onChange={(v) => setConsents((p) => ({ ...p, gst: v }))}>
+                      I consent to Reakon accessing my GSTR-2A and GSTR-2B data through MasterGST (Tera Software Limited), a licensed GSP, for ITC reconciliation. I can revoke this on gst.gov.in at any time.
+                    </ConsentCheckbox>
+                    <ConsentCheckbox id="otp-consent-whatsapp" checked={consents.whatsapp} onChange={(v) => setConsents((p) => ({ ...p, whatsapp: v }))}>
+                      I consent to receiving service messages from Reakon on WhatsApp — ITC alerts, monthly summaries, and document requests. I can opt out by sending STOP.
+                    </ConsentCheckbox>
+                  </div>
+                )}
+
                 <Button
                   className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-lg shadow-none cursor-pointer bg-black disabled:opacity-50 disabled:cursor-not-allowed"
-                  disabled={otpLoading || (!phoneOtpSent && phone.length !== 10) || (phoneOtpSent && otp.length !== 6)}
+                  disabled={otpLoading || (!phoneOtpSent && phone.length !== 10) || (phoneOtpSent && (otp.length !== 6 || !consents.terms || !consents.gst || !consents.whatsapp))}
                   onClick={phoneOtpSent ? handleVerifyOtp : handleSendOtp}
                 >
                   {otpLoading ? "Please wait…" : phoneOtpSent ? "Verify OTP" : "Send OTP on WhatsApp"}
