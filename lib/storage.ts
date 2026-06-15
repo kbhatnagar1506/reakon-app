@@ -120,9 +120,9 @@ export async function saveDocument(opts: {
   }
 
   // WhatsApp sends tiny image previews/thumbnails alongside stickers and media.
-  // Real receipt photos are always ≥ 200 KB even at maximum compression.
-  // Anything smaller is a thumbnail — skip it.
-  if (realMime.startsWith("image/") && bytes.length < 200 * 1024) {
+  // Known thumbnails seen in production: 61 KB and 97 KB. Real receipt photos
+  // start at ~195 KB. 150 KB sits safely between them.
+  if (realMime.startsWith("image/") && bytes.length < 150 * 1024) {
     throw new Error("THUMBNAIL_SKIP")
   }
 
