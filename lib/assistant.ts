@@ -1,0 +1,263 @@
+// export const runtime = "nodejs" required in all consuming routes.
+//
+// WhatsApp Q&A assistant — semantic router + grounded answerer.
+//
+// Flow:
+//   1. Fetch last N messages for conversation threading
+//   2. Single Gemini Flash call: classify question (cat 1/2/3) + decide what
+//      data is needed (recent extractions, blocked-ITC check, etc.)
+//   3. Fetch that data from Supabase
+//   4. Second Gemini Flash call: answer grounded on the fetched data
+//
+// Blocked ITC (Section 17(5)) is checked from the extracted line items and
+// HSN/SAC codes — NO GST connector needed for this.
+//
+// ITC *availability* (vendor filed GSTR-1? appears in 2B?) is NOT answered —
+// it needs the GST connector. We say so honestly instead of guessing.
+
+import { GoogleGenAI, Type } from "@google/genai"
+import { createServerClient } from "@/lib/supabase/server"
+
+// Re-use the same client init logic as lib/gemini.ts (API key or Vertex ADC).
+let _client: GoogleGenAI | null = null
+function client(): GoogleGenAI {
+  if (_client) return _client
+  const apiKey = process.env.GEMINI_API_KEY
+  if (apiKey) {
+    _client = new GoogleGenAI({ apiKey })
+    return _client
+  }
+  const credJson = process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON
+  const googleAuthOptions = credJson ? { credentials: JSON.parse(credJson) } : undefined
+  _client = new GoogleGenAI({
+    vertexai: true,
+    project: process.env.GOOGLE_CLOUD_PROJECT,
+    location: process.env.GOOGLE_CLOUD_LOCATION ?? "us-central1",
+    googleAuthOptions,
+  })
+  return _client
+}
+
+const ROUTER_MODEL  = process.env.GEMINI_MODEL ?? "gemini-2.5-flash"
+const ANSWER_MODEL  = process.env.GEMINI_MODEL ?? "gemini-2.5-flash"
+
+// How many recent messages to include as conversation context.
+const THREAD_DEPTH = 10
+
+// ---- Types -----------------------------------------------------------------
+
+type Category = "data" | "mechanics" | "product" | "professional"
+// data:         question about their own records (extractions, vendors, amounts)
+// mechanics:    GST law / concepts (what is 2B, 180-day rule, blocked credit list)
+// product:      questions about Reakon itself
+// professional: requires CA judgment — we route away
+
+type DataNeed = "none" | "recent_extractions" | "specific_extraction" | "blocked_itc_check"
+
+interface RouteResult {
+  category: Category
+  data_need: DataNeed
+  // If a specific document is referenced, the relevant invoice number or vendor name
+  document_hint: string | null
+  // Short reasoning, for logging
+  reasoning: string
+}
+
+interface ConversationMessage {
+  role: "user" | "assistant"
+  body: string
+}
+
+// ---- Conversation history ---------------------------------------------------
+
+export async function fetchConversationHistory(
+  userId: string
+): Promise<ConversationMessage[]> {
+  const supabase = createServerClient()
+  const { data } = await supabase
+    .from("whatsapp_messages")
+    .select("direction, body")
+    .eq("user_id", userId)
+    .in("direction", ["inbound", "outbound"])
+    .not("body", "is", null)
+    .order("created_at", { ascending: false })
+    .limit(THREAD_DEPTH)
+
+  if (!data) return []
+  // Reverse so oldest-first (natural conversation order for the model)
+  return data
+    .reverse()
+    .map(m => ({
+      role: m.direction === "inbound" ? "user" : "assistant",
+      body: m.body as string,
+    }))
+}
+
+// ---- Context fetchers -------------------------------------------------------
+
+async function fetchRecentExtractions(userId: string, hint: string | null) {
+  const supabase = createServerClient()
+  let q = supabase
+    .from("document_extractions")
+    .select(
+      "vendor_name, vendor_gstin, buyer_name, invoice_number, invoice_date, " +
+      "document_type, direction, taxable_amount, cgst_amount, sgst_amount, " +
+      "igst_amount, cess_amount, total_amount, line_items, confidence, needs_review, status"
+    )
+    .eq("user_id", userId)
+    .eq("status", "done")
+    .order("created_at", { ascending: false })
+
+  if (hint) {
+    // Prefer rows that match the hint (vendor name or invoice number)
+    q = q.or(
+      `vendor_name.ilike.%${hint}%,invoice_number.ilike.%${hint}%,buyer_name.ilike.%${hint}%`
+    )
+  }
+
+  const { data } = await q.limit(5)
+  return data ?? []
+}
+
+// ---- Router ----------------------------------------------------------------
+
+const routeSchema = {
+  type: Type.OBJECT,
+  properties: {
+    category:      { type: Type.STRING, enum: ["data", "mechanics", "product", "professional"] },
+    data_need:     { type: Type.STRING, enum: ["none", "recent_extractions", "specific_extraction", "blocked_itc_check"] },
+    document_hint: { type: Type.STRING, nullable: true },
+    reasoning:     { type: Type.STRING },
+  },
+  required: ["category", "data_need", "reasoning"],
+}
+
+const ROUTER_SYSTEM = `You are a routing classifier for Reakon, a WhatsApp-native GST ITC protection platform for Indian small business owners.
+
+Classify the user's question into ONE category:
+- "data": they're asking about their own data in Reakon (invoices received, ITC amounts, vendor filing status, amounts at risk)
+- "mechanics": they're asking about how GST works (what is GSTR-2B, 180-day rule, blocked credit under Section 17(5), reverse charge, etc.)
+- "product": they're asking about how Reakon works
+- "professional": requires professional CA judgment — filing decisions, audit responses, tax planning, legal advice, notices from GST dept.
+
+Classify data_need:
+- "none": no DB data needed (mechanics or product questions)
+- "recent_extractions": needs their recent invoices/bills from the DB
+- "specific_extraction": they're asking about a specific invoice/vendor — extract a hint (vendor name or invoice number) into document_hint
+- "blocked_itc_check": they're asking if ITC is claimable/blocked on a specific purchase (needs line items from that extraction)
+
+Examples:
+- "Is this ITC claimable?" → category: data, data_need: blocked_itc_check
+- "What is GSTR-2B?" → category: mechanics, data_need: none
+- "Which vendors haven't filed?" → category: data, data_need: recent_extractions (note: can't answer fully without GST connector — say so)
+- "How much ITC last month?" → category: data, data_need: recent_extractions
+- "Should I file my return now?" → category: professional
+- "I got a notice from GST dept" → category: professional
+- "How do I add another business?" → category: product, data_need: none`
+
+async function routeQuestion(
+  question: string,
+  history: ConversationMessage[]
+): Promise<RouteResult> {
+  const historyText = history
+    .slice(-4) // last 2 exchanges for context
+    .map(m => `${m.role === "user" ? "User" : "Reakon"}: ${m.body}`)
+    .join("\n")
+
+  const prompt = historyText
+    ? `Recent conversation:\n${historyText}\n\nNew question: ${question}`
+    : question
+
+  const res = await client().models.generateContent({
+    model: ROUTER_MODEL,
+    contents: [{ text: prompt }],
+    config: {
+      systemInstruction: ROUTER_SYSTEM,
+      responseMimeType: "application/json",
+      responseSchema: routeSchema,
+      temperature: 0,
+    },
+  })
+
+  const parsed = JSON.parse(res.text ?? "{}") as RouteResult
+  return {
+    category:      parsed.category      ?? "mechanics",
+    data_need:     parsed.data_need     ?? "none",
+    document_hint: parsed.document_hint ?? null,
+    reasoning:     parsed.reasoning     ?? "",
+  }
+}
+
+// ---- Answerer --------------------------------------------------------------
+
+const ANSWER_SYSTEM = `You are Reakon's AI assistant — a knowledgeable, concise WhatsApp bot for Indian GST-registered small business owners.
+
+Your job:
+- Answer GST mechanics and product questions accurately, in plain English (or Hinglish if the user writes that way).
+- Answer data questions from the provided records — never invent numbers.
+- For ITC blocked-credit questions (Section 17(5) CGST Act), reason from the line items and HSN/SAC codes. Common blocked categories: motor vehicles, food & beverages, beauty/health services, club memberships, works contract for immovable property, personal consumption.
+- For ITC *availability* (vendor filing GSTR-1, appearing in 2B) — be honest: you cannot check this yet as the GST portal connector is not set up. Say so clearly.
+- For Category 2 (their money, specific advice): give the data-based answer, then add "your CA should verify before filing."
+- NEVER give advice on: filing decisions, GST notices, audits, tax planning, legal matters. Say "This needs your CA" and stop.
+
+Keep responses short — this is WhatsApp. 3-5 lines max unless the question genuinely needs more. No bullet lists with hyphens; use line breaks. Bold key figures with *asterisks*.`
+
+export async function answerQuestion(opts: {
+  question: string
+  userId: string
+  history: ConversationMessage[]
+}): Promise<string> {
+  const { question, userId, history } = opts
+
+  const route = await routeQuestion(question, history)
+  console.log(`[assistant] route:`, route)
+
+  // Hard stop for professional/CA questions
+  if (route.category === "professional") {
+    return (
+      "This one needs your CA — it involves professional judgment I shouldn't give.\n\n" +
+      "I've noted your question. Your CA can advise you on next steps."
+    )
+  }
+
+  // Fetch grounding data if needed
+  let context = ""
+
+  if (route.data_need === "blocked_itc_check" || route.data_need === "specific_extraction") {
+    const rows = await fetchRecentExtractions(userId, route.document_hint)
+    if (rows.length) {
+      context = `\n\nRelevant invoices from this user's Reakon register:\n${JSON.stringify(rows, null, 2)}`
+    } else {
+      context = "\n\n(No matching invoice found in Reakon for this user yet.)"
+    }
+  } else if (route.data_need === "recent_extractions") {
+    const rows = await fetchRecentExtractions(userId, null)
+    if (rows.length) {
+      context = `\n\nThis user's recent invoices in Reakon:\n${JSON.stringify(rows, null, 2)}`
+    } else {
+      context = "\n\n(No invoices stored in Reakon for this user yet.)"
+    }
+  }
+
+  // Build conversation thread for the answerer
+  const historyContents = history.map(m => ({
+    role: m.role === "user" ? "user" as const : "model" as const,
+    parts: [{ text: m.body }],
+  }))
+
+  const userTurn = {
+    role: "user" as const,
+    parts: [{ text: question + context }],
+  }
+
+  const res = await client().models.generateContent({
+    model: ANSWER_MODEL,
+    contents: [...historyContents, userTurn],
+    config: {
+      systemInstruction: ANSWER_SYSTEM,
+      temperature: 0.2,
+    },
+  })
+
+  return res.text?.trim() ?? "Sorry, I couldn't generate a response. Please try again."
+}

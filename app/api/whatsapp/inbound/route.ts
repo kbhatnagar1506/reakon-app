@@ -12,6 +12,7 @@ import {
   formatExtractionMessage,
   LOW_CONFIDENCE_MESSAGE,
 } from "@/lib/extract"
+import { fetchConversationHistory, answerQuestion } from "@/lib/assistant"
 
 const { validateRequest } = twilio
 
@@ -187,6 +188,29 @@ export async function POST(req: NextRequest) {
           userId: user.id,
         })
       }
+    }
+
+    // Text-only message (no media) — hand to the Q&A assistant.
+    // Ignore empty bodies (e.g. pure-media messages with no caption).
+    if (numMedia === 0 && msgBody?.trim()) {
+      ;(async () => {
+        try {
+          const history = await fetchConversationHistory(user.id)
+          const reply   = await answerQuestion({
+            question: msgBody.trim(),
+            userId:   user.id,
+            history,
+          })
+          await sendMessage({ phone: localPhone, body: reply, userId: user.id })
+        } catch (err) {
+          console.error("[assistant] failed:", err)
+          await sendMessage({
+            phone:  localPhone,
+            body:   "Sorry, something went wrong on my end. Please try again in a moment.",
+            userId: user.id,
+          }).catch(() => {})
+        }
+      })()
     }
 
     return TWIML_OK
