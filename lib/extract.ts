@@ -87,7 +87,16 @@ export async function markExtractionFailed(opts: {
   )
 }
 
-// ---- WhatsApp confirmation message ----------------------------------------
+// ---- WhatsApp messages -----------------------------------------------------
+//
+// Two-message flow per document:
+//   1. Instant ack (sent from the inbound webhook before Gemini runs):
+//      "✅ Got it. Reading your bill now..."
+//   2. Extraction receipt (this module): the "we read your bill" confirmation.
+//
+// A third "ITC status" message is intentionally NOT sent yet — it needs the GST
+// connector (GSTR-1/2B) which doesn't exist. Don't promise filing checks here,
+// and don't offer ok/fix/P/S replies (reply handling isn't built yet either).
 
 function inr(n: number | null): string {
   if (n === null) return "—"
@@ -111,36 +120,39 @@ function totalGst(r: ExtractionResult): number | null {
   return parts.length ? parts.reduce((a, b) => a + b, 0) : null
 }
 
-/** Build the post-extraction confirmation text for WhatsApp. */
-export function formatExtractionMessage(r: ExtractionResult): string {
-  const dirLabel =
-    r.direction === "purchase" ? "🟢 Purchase" :
-    r.direction === "sales"    ? "🔵 Sale" : ""
-  const heading = dirLabel ? `${dirLabel} · ${TYPE_LABEL[r.document_type]}` : TYPE_LABEL[r.document_type]
+/** Sent when extraction failed or was too low-confidence to trust the figures. */
+export const LOW_CONFIDENCE_MESSAGE =
+  "📄 We received your document but couldn't read it clearly.\n\n" +
+  "Could you resend it as a sharper photo or a PDF?"
 
-  // Show the *other* party: for a purchase that's the vendor; for a sale, the buyer.
-  const party      = r.direction === "sales" ? r.buyer_name  : r.vendor_name
-  const partyGstin = r.direction === "sales" ? r.buyer_gstin : r.vendor_gstin
+/**
+ * Message 2 — the extraction receipt ("we read your bill").
+ * Clean, no ITC/filing claims, no reply prompts (reply handling not built yet).
+ */
+export function formatExtractionMessage(r: ExtractionResult): string {
+  const noun = TYPE_LABEL[r.document_type] ?? "Document"
+
+  // For a sale we issued, the counterparty is the buyer; otherwise it's the
+  // vendor who issued the document to us. (Direction stays "unknown" until the
+  // user's GSTIN is on file — "from <vendor>" is still correct then, the doc
+  // came from them.)
+  const isSale = r.direction === "sales"
+  const party  = isSale ? r.buyer_name : r.vendor_name
+  const prep   = isSale ? "to" : "from"
+
+  const gst = totalGst(r)
 
   const lines: string[] = []
-  lines.push(`✅ Got it — *${heading}*`)
-  if (party) lines.push(party + (partyGstin ? ` (${partyGstin})` : ""))
+  lines.push(party ? `📄 ${noun} ${prep} *${party}*` : `📄 ${noun} received`)
 
   const idParts = [r.invoice_number ? `#${r.invoice_number}` : null, r.invoice_date].filter(Boolean)
   if (idParts.length) lines.push(idParts.join(" · "))
 
-  lines.push(`Taxable ${inr(r.taxable_amount)} · GST ${inr(totalGst(r))} · *Total ${inr(r.total_amount)}*`)
-  lines.push("")
+  if (r.total_amount !== null) lines.push(`Amount: ${inr(r.total_amount)}`)
+  if (gst !== null)            lines.push(`GST paid: ${inr(gst)}`)
 
-  if (r.direction === "unknown") {
-    lines.push("Is this a *purchase* (you paid) or a *sale* (you billed)?")
-    lines.push("Reply *P* or *S* — or *fix* if anything's wrong.")
-  } else if (r.needs_review) {
-    lines.push("Please double-check the figures above 👆")
-    lines.push("Reply *ok* to confirm · *fix* to correct.")
-  } else {
-    lines.push("Reply *ok* to confirm · *fix* to correct.")
-  }
+  lines.push("")
+  lines.push("Saved to your Reakon register 📋")
 
   return lines.join("\n")
 }

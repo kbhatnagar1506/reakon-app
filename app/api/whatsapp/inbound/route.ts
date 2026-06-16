@@ -10,6 +10,7 @@ import {
   saveExtraction,
   markExtractionFailed,
   formatExtractionMessage,
+  LOW_CONFIDENCE_MESSAGE,
 } from "@/lib/extract"
 
 const { validateRequest } = twilio
@@ -40,9 +41,11 @@ function runExtractionAsync(opts: {
     try {
       const result = await extractDocumentFields({ bytes, mimeType, userGstin })
       await saveExtraction({ documentId, userId, result })
+      // Message 2: clean receipt when confident; otherwise ask for a clearer copy
+      // rather than showing figures we don't trust.
       await sendMessage({
         phone,
-        body: formatExtractionMessage(result),
+        body: result.needs_review ? LOW_CONFIDENCE_MESSAGE : formatExtractionMessage(result),
         userId,
       })
     } catch (err) {
@@ -51,7 +54,7 @@ function runExtractionAsync(opts: {
       await markExtractionFailed({ documentId, userId, error: msg })
       await sendMessage({
         phone,
-        body: "Hmm, I couldn't read that document clearly. 😕 Try sending a clearer photo, or a PDF if you have one.",
+        body: LOW_CONFIDENCE_MESSAGE,
         userId,
       }).catch(() => {})
     }
@@ -159,11 +162,12 @@ export async function POST(req: NextRequest) {
         continue
       }
 
-      // Ack to user and kick off async extraction for supported types
+      // Message 1: instant ack (before Gemini runs) so the user never sits in
+      // silence while extraction takes 10-30s. Then kick off async extraction.
       if (documentId && realMime && EXTRACTABLE.has(realMime)) {
         await sendMessage({
           phone: localPhone,
-          body: "Got your document! 📄 Extracting GST details... I'll send you a summary in a few seconds.",
+          body: "✅ Got it. Reading your bill now...",
           userId: user.id,
         })
 
