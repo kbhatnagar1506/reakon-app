@@ -3,8 +3,14 @@ export const runtime = "nodejs"
 import { NextRequest, NextResponse } from "next/server"
 import twilio from "twilio"
 import { logInbound, sendMessage } from "@/lib/whatsapp"
-import { saveDocument, ALLOWED_MIMES } from "@/lib/storage"
+import { saveDocument } from "@/lib/storage"
 import { createServerClient } from "@/lib/supabase/server"
+import {
+  extractDocumentFields,
+  saveExtraction,
+  markExtractionFailed,
+  formatExtractionMessage,
+} from "@/lib/extract"
 
 const { validateRequest } = twilio
 
@@ -12,6 +18,45 @@ const TWIML_OK = new NextResponse("<?xml version='1.0'?><Response></Response>", 
   status: 200,
   headers: { "Content-Type": "text/xml" },
 })
+
+// MIME types Gemini can read inline (TIFF is not supported by Gemini vision).
+const EXTRACTABLE = new Set([
+  "application/pdf",
+  "image/jpeg",
+  "image/png",
+])
+
+/** Fire-and-forget extraction pipeline. Never throws — errors sent to user via WhatsApp. */
+function runExtractionAsync(opts: {
+  documentId: string
+  userId: string
+  phone: string   // 10-digit local
+  bytes: Buffer
+  mimeType: string
+  userGstin: string | null
+}) {
+  const { documentId, userId, phone, bytes, mimeType, userGstin } = opts
+  ;(async () => {
+    try {
+      const result = await extractDocumentFields({ bytes, mimeType, userGstin })
+      await saveExtraction({ documentId, userId, result })
+      await sendMessage({
+        phone,
+        body: formatExtractionMessage(result),
+        userId,
+      })
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      console.error(`[extract] document ${documentId} failed:`, msg)
+      await markExtractionFailed({ documentId, userId, error: msg })
+      await sendMessage({
+        phone,
+        body: "Hmm, I couldn't read that document clearly. 😕 Try sending a clearer photo, or a PDF if you have one.",
+        userId,
+      }).catch(() => {})
+    }
+  })()
+}
 
 export async function POST(req: NextRequest) {
   try {
@@ -38,7 +83,7 @@ export async function POST(req: NextRequest) {
     const supabase = createServerClient()
     const { data: user } = await supabase
       .from("users")
-      .select("id, status, phone_verified")
+      .select("id, status, phone_verified, gstin")
       .eq("phone", localPhone)
       .single()
 
@@ -84,11 +129,15 @@ export async function POST(req: NextRequest) {
         continue
       }
 
-      const bytes    = new Uint8Array(await mediaRes.arrayBuffer())
+      const rawBytes = await mediaRes.arrayBuffer()
+      const bytes    = new Uint8Array(rawBytes)
       const filename = mediaUrl.split("/").pop()?.split("?")[0] ?? `media-${i}`
 
+      let documentId: string | null = null
+      let realMime: string | null = null
+
       try {
-        await saveDocument({
+        const saved = await saveDocument({
           userId: user.id,
           messageId,
           bytes,
@@ -96,8 +145,43 @@ export async function POST(req: NextRequest) {
           declaredMime: mediaType,
           source: "whatsapp",
         })
+        documentId = saved.documentId
+
+        // Determine the sniffed MIME from the DB row
+        const { data: docRow } = await supabase
+          .from("documents")
+          .select("mime_type")
+          .eq("id", documentId)
+          .single()
+        realMime = docRow?.mime_type ?? null
       } catch (e) {
         console.error(`[whatsapp/inbound] saveDocument failed for media ${i}:`, e)
+        continue
+      }
+
+      // Ack to user and kick off async extraction for supported types
+      if (documentId && realMime && EXTRACTABLE.has(realMime)) {
+        await sendMessage({
+          phone: localPhone,
+          body: "Got your document! 📄 Extracting GST details... I'll send you a summary in a few seconds.",
+          userId: user.id,
+        })
+
+        runExtractionAsync({
+          documentId,
+          userId: user.id,
+          phone: localPhone,
+          bytes: Buffer.from(rawBytes),
+          mimeType: realMime,
+          userGstin: user.gstin ?? null,
+        })
+      } else if (documentId) {
+        // Saved but can't extract (XLSX, DOCX, etc.) — just ack
+        await sendMessage({
+          phone: localPhone,
+          body: "Got your file! 📎 It's saved in your Reakon documents. For GST field extraction, try sending a PDF or a photo of the invoice.",
+          userId: user.id,
+        })
       }
     }
 

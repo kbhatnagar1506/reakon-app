@@ -100,6 +100,7 @@ async function syncBucketMimes(supabase: ReturnType<typeof createServerClient>) 
   if (bucketSynced) return
   bucketSynced = true
   await supabase.storage.updateBucket(BUCKET, {
+    public: false,
     fileSizeLimit: MAX_BYTES,
     allowedMimeTypes: Array.from(ALLOWED_MIMES),
   })
