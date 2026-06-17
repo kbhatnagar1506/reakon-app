@@ -8,30 +8,84 @@ import { useRouter } from "next/navigation"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { ArrowLeft, Building2, Briefcase, Mail, Phone } from "lucide-react"
+import { ArrowLeft, Building2, Briefcase, Mail, Phone, Eye, EyeOff } from "lucide-react"
 
-type View = "login" | "register" | "role-select" | "ca-contact" | "phone-otp"
-type Purpose = "login" | "register"
+type View = "login" | "login-mfa" | "credentials" | "role-select" | "ca-contact" | "phone-otp"
+type LoginMode = "email" | "phone"
 
 export default function LoginPage() {
   const router = useRouter()
   const [currentView, setCurrentView] = useState<View>("login")
-  const [purpose, setPurpose] = useState<Purpose>("register")
+
+  // ── Login state ─────────────────────────────────────────
+  const [loginMode, setLoginMode] = useState<LoginMode>("email")
+  const [loginEmail, setLoginEmail] = useState("")
+  const [loginPassword, setLoginPassword] = useState("")
+  const [loginPhone, setLoginPhone] = useState("")
+  const [showLoginPassword, setShowLoginPassword] = useState(false)
+  const [loginLoading, setLoginLoading] = useState(false)
+  const [loginError, setLoginError] = useState("")
+  const [loginUserId, setLoginUserId] = useState("")
+  const [loginPhoneMasked, setLoginPhoneMasked] = useState("")
+  const [rememberDevice, setRememberDevice] = useState(false)
+
+  // ── Registration state ──────────────────────────────────
+  const [name, setName] = useState("")
+  const [email, setEmail] = useState("")
   const [phone, setPhone] = useState("")
+  const [password, setPassword] = useState("")
+  const [confirmPassword, setConfirmPassword] = useState("")
+  const [showPassword, setShowPassword] = useState(false)
+  const [showConfirm, setShowConfirm] = useState(false)
+  const [role, setRole] = useState<"business_owner" | "ca">("business_owner")
+  const [consents, setConsents] = useState({ terms: false, gst: false, whatsapp: false })
+  const [credError, setCredError] = useState("")
+
+  // ── OTP state (shared: login phone-OTP + registration) ──
   const [otp, setOtp] = useState("")
   const [otpSent, setOtpSent] = useState(false)
   const [otpLoading, setOtpLoading] = useState(false)
   const [otpError, setOtpError] = useState("")
-  const [consents, setConsents] = useState({ terms: false, gst: false, whatsapp: false })
 
-  async function handleSendOtp(p: Purpose = purpose) {
+  const allConsentsChecked = consents.terms && consents.gst && consents.whatsapp
+
+  // ── Email login ─────────────────────────────────────────
+  async function handleEmailLogin() {
+    setLoginLoading(true)
+    setLoginError("")
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: loginEmail, password: loginPassword }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Login failed.")
+      if (data.status === "needs_otp") {
+        setLoginUserId(data.userId)
+        setLoginPhoneMasked(data.phone_masked ?? "")
+        setOtp("")
+        setOtpError("")
+        setCurrentView("login-mfa")
+      } else {
+        router.push("/dashboard")
+      }
+    } catch (e: unknown) {
+      setLoginError(e instanceof Error ? e.message : "Something went wrong.")
+    } finally {
+      setLoginLoading(false)
+    }
+  }
+
+  // ── Phone OTP login ─────────────────────────────────────
+  async function handlePhoneOtpSend() {
     setOtpLoading(true)
     setOtpError("")
     try {
       const res = await fetch("/api/otp/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone, purpose: p }),
+        body: JSON.stringify({ phone: loginPhone, purpose: "login" }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Failed to send OTP.")
@@ -43,14 +97,14 @@ export default function LoginPage() {
     }
   }
 
-  async function handleVerifyOtp() {
+  async function handlePhoneOtpVerify() {
     setOtpLoading(true)
     setOtpError("")
     try {
       const res = await fetch("/api/otp/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone, code: otp, consents }),
+        body: JSON.stringify({ phone: loginPhone, code: otp }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Verification failed.")
@@ -62,21 +116,115 @@ export default function LoginPage() {
     }
   }
 
-  function resetOtpState() {
-    setOtpSent(false)
-    setOtp("")
+  // ── Login MFA (email path) ──────────────────────────────
+  async function handleLoginMfa() {
+    setOtpLoading(true)
     setOtpError("")
+    try {
+      const res = await fetch("/api/auth/login/mfa", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: loginUserId, code: otp, rememberDevice }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Verification failed.")
+      router.push("/dashboard")
+    } catch (e: unknown) {
+      setOtpError(e instanceof Error ? e.message : "Something went wrong.")
+    } finally {
+      setOtpLoading(false)
+    }
   }
 
-  function goToPhoneOtp(p: Purpose) {
-    setPurpose(p)
-    resetOtpState()
-    setPhone("")
-    setConsents({ terms: false, gst: false, whatsapp: false })
+  async function handleLoginMfaResend() {
+    setOtpLoading(true)
+    setOtpError("")
+    try {
+      const res = await fetch("/api/auth/login/resend-otp", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId: loginUserId }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Failed to resend.")
+      setOtp("")
+    } catch (e: unknown) {
+      setOtpError(e instanceof Error ? e.message : "Failed to resend OTP.")
+    } finally {
+      setOtpLoading(false)
+    }
+  }
+
+  // ── Registration ────────────────────────────────────────
+  function validateCredentials(): string | null {
+    if (!name.trim()) return "Name is required."
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return "Enter a valid email address."
+    if (!/^\d{10}$/.test(phone)) return "Enter a valid 10-digit WhatsApp number."
+    if (password.length < 8) return "Password must be at least 8 characters."
+    if (password !== confirmPassword) return "Passwords don't match."
+    return null
+  }
+
+  function goToRoleSelect() {
+    const err = validateCredentials()
+    if (err) { setCredError(err); return }
+    setCredError("")
+    setCurrentView("role-select")
+  }
+
+  function goToPhoneOtp(selectedRole: "business_owner" | "ca") {
+    setRole(selectedRole)
+    setOtp("")
+    setOtpSent(false)
+    setOtpError("")
     setCurrentView("phone-otp")
   }
 
-  const allConsentsChecked = consents.terms && consents.gst && consents.whatsapp
+  async function handleSendRegistrationOtp() {
+    setOtpLoading(true)
+    setOtpError("")
+    try {
+      const res = await fetch("/api/otp/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone, purpose: "register", role }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Failed to send OTP.")
+      setOtpSent(true)
+    } catch (e: unknown) {
+      setOtpError(e instanceof Error ? e.message : "Something went wrong.")
+    } finally {
+      setOtpLoading(false)
+    }
+  }
+
+  async function handleVerifyRegistrationOtp() {
+    setOtpLoading(true)
+    setOtpError("")
+    try {
+      const res = await fetch("/api/otp/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone, code: otp, name, email, password, role, consents }),
+      })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Verification failed.")
+      router.push("/dashboard")
+    } catch (e: unknown) {
+      setOtpError(e instanceof Error ? e.message : "Something went wrong.")
+    } finally {
+      setOtpLoading(false)
+    }
+  }
+
+  function switchLoginMode(mode: LoginMode) {
+    setLoginMode(mode)
+    setLoginError("")
+    setOtpError("")
+    setOtp("")
+    setOtpSent(false)
+  }
 
   return (
     <div className="min-h-screen flex font-sans">
@@ -117,78 +265,213 @@ export default function LoginPage() {
             <div className="space-y-6">
               <div className="space-y-2">
                 <h2 className="text-3xl font-semibold text-foreground">Welcome back</h2>
-                <p className="text-muted-foreground">Enter your WhatsApp number and we'll send you a one-time password.</p>
+                <p className="text-muted-foreground">Sign in to your Reakon account.</p>
               </div>
 
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="login-phone" className="text-sm font-medium text-foreground">WhatsApp Number</Label>
-                  <div className="flex h-12 rounded-lg border border-gray-200 overflow-hidden focus-within:border-black transition-colors">
-                    <div className="flex items-center px-4 bg-gray-50 border-r border-gray-200 text-sm font-medium text-foreground select-none">
-                      +91
-                    </div>
-                    <Input
-                      id="login-phone"
-                      type="tel"
-                      inputMode="numeric"
-                      maxLength={10}
-                      placeholder="98765 43210"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
-                      disabled={otpSent}
-                      className="h-full border-0 rounded-none shadow-none focus:ring-0 bg-white focus-visible:ring-0 focus-visible:ring-offset-0 disabled:bg-gray-50 disabled:text-gray-400"
-                    />
-                  </div>
-                </div>
-
-                {otpSent && (
-                  <div className="space-y-2">
-                    <Label htmlFor="login-otp" className="text-sm font-medium text-foreground">Enter OTP</Label>
-                    <Input
-                      id="login-otp"
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={6}
-                      placeholder="• • • • • •"
-                      value={otp}
-                      onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
-                      className="h-12 border-gray-200 focus:ring-0 shadow-none rounded-lg bg-white focus:border-black tracking-[0.5em] text-center text-base"
-                    />
-                  </div>
-                )}
-
-                {otpError && <p className="text-sm text-red-500">{otpError}</p>}
-
-                <Button
-                  className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-lg shadow-none cursor-pointer bg-black disabled:opacity-50 disabled:cursor-not-allowed"
-                  disabled={otpLoading || (!otpSent && phone.length !== 10) || (otpSent && otp.length !== 6)}
-                  onClick={otpSent ? handleVerifyOtp : () => { setPurpose("login"); handleSendOtp("login") }}
+              {/* Mode tabs */}
+              <div className="flex rounded-lg border border-gray-200 overflow-hidden">
+                <button
+                  onClick={() => switchLoginMode("email")}
+                  className={`flex-1 py-2.5 text-sm font-medium transition-colors ${loginMode === "email" ? "bg-black text-white" : "bg-white text-muted-foreground hover:bg-gray-50"}`}
                 >
-                  {otpLoading ? "Please wait…" : otpSent ? "Verify OTP" : "Send OTP on WhatsApp"}
-                </Button>
-
-                {otpSent && (
-                  <p className="text-center text-xs text-muted-foreground">
-                    Didn't receive it?{" "}
-                    <button className="underline cursor-pointer hover:text-foreground transition-colors" onClick={resetOtpState}>
-                      Resend OTP
-                    </button>
-                  </p>
-                )}
+                  Email
+                </button>
+                <button
+                  onClick={() => switchLoginMode("phone")}
+                  className={`flex-1 py-2.5 text-sm font-medium transition-colors border-l border-gray-200 ${loginMode === "phone" ? "bg-black text-white" : "bg-white text-muted-foreground hover:bg-gray-50"}`}
+                >
+                  WhatsApp OTP
+                </button>
               </div>
+
+              {/* Email + Password login */}
+              {loginMode === "email" && (
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="login-email" className="text-sm font-medium text-foreground">Email</Label>
+                    <Input
+                      id="login-email"
+                      type="email"
+                      autoComplete="email"
+                      placeholder="you@example.com"
+                      value={loginEmail}
+                      onChange={(e) => setLoginEmail(e.target.value)}
+                      className="h-12 border-gray-200 focus:ring-0 shadow-none rounded-lg bg-white focus:border-black focus-visible:ring-0 focus-visible:ring-offset-0"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label htmlFor="login-password" className="text-sm font-medium text-foreground">Password</Label>
+                    <div className="relative">
+                      <Input
+                        id="login-password"
+                        type={showLoginPassword ? "text" : "password"}
+                        autoComplete="current-password"
+                        placeholder="••••••••"
+                        value={loginPassword}
+                        onChange={(e) => setLoginPassword(e.target.value)}
+                        onKeyDown={(e) => e.key === "Enter" && handleEmailLogin()}
+                        className="h-12 border-gray-200 focus:ring-0 shadow-none rounded-lg bg-white focus:border-black focus-visible:ring-0 focus-visible:ring-offset-0 pr-11"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowLoginPassword(!showLoginPassword)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                      >
+                        {showLoginPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                      </button>
+                    </div>
+                  </div>
+
+                  {loginError && <p className="text-sm text-red-500">{loginError}</p>}
+
+                  <Button
+                    className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-lg shadow-none cursor-pointer bg-black disabled:opacity-50 disabled:cursor-not-allowed"
+                    disabled={loginLoading || !loginEmail || !loginPassword}
+                    onClick={handleEmailLogin}
+                  >
+                    {loginLoading ? "Signing in…" : "Sign in"}
+                  </Button>
+                </div>
+              )}
+
+              {/* WhatsApp OTP login */}
+              {loginMode === "phone" && (
+                <div className="space-y-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="login-phone" className="text-sm font-medium text-foreground">WhatsApp Number</Label>
+                    <div className="flex h-12 rounded-lg border border-gray-200 overflow-hidden focus-within:border-black transition-colors">
+                      <div className="flex items-center px-4 bg-gray-50 border-r border-gray-200 text-sm font-medium text-foreground select-none">+91</div>
+                      <Input
+                        id="login-phone"
+                        type="tel"
+                        inputMode="numeric"
+                        maxLength={10}
+                        placeholder="98765 43210"
+                        value={loginPhone}
+                        onChange={(e) => setLoginPhone(e.target.value.replace(/\D/g, ""))}
+                        disabled={otpSent}
+                        className="h-full border-0 rounded-none shadow-none focus:ring-0 bg-white focus-visible:ring-0 focus-visible:ring-offset-0 disabled:bg-gray-50 disabled:text-gray-400"
+                      />
+                    </div>
+                  </div>
+
+                  {otpSent && (
+                    <div className="space-y-2">
+                      <Label htmlFor="login-phone-otp" className="text-sm font-medium text-foreground">Enter OTP</Label>
+                      <Input
+                        id="login-phone-otp"
+                        type="text"
+                        inputMode="numeric"
+                        maxLength={6}
+                        placeholder="• • • • • •"
+                        value={otp}
+                        onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
+                        className="h-12 border-gray-200 focus:ring-0 shadow-none rounded-lg bg-white focus:border-black tracking-[0.5em] text-center text-base focus-visible:ring-0 focus-visible:ring-offset-0"
+                      />
+                    </div>
+                  )}
+
+                  {otpError && <p className="text-sm text-red-500">{otpError}</p>}
+
+                  <Button
+                    className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-lg shadow-none cursor-pointer bg-black disabled:opacity-50 disabled:cursor-not-allowed"
+                    disabled={otpLoading || (!otpSent && loginPhone.length !== 10) || (otpSent && otp.length !== 6)}
+                    onClick={otpSent ? handlePhoneOtpVerify : handlePhoneOtpSend}
+                  >
+                    {otpLoading ? "Please wait…" : otpSent ? "Verify OTP" : "Send OTP on WhatsApp"}
+                  </Button>
+
+                  {otpSent && (
+                    <p className="text-center text-xs text-muted-foreground">
+                      Didn't receive it?{" "}
+                      <button className="underline cursor-pointer hover:text-foreground transition-colors" onClick={() => { setOtp(""); setOtpSent(false) }}>
+                        Resend OTP
+                      </button>
+                    </p>
+                  )}
+                </div>
+              )}
 
               <p className="text-center text-sm text-muted-foreground">
                 New to Reakon?{" "}
-                <Button variant="link" className="p-0 h-auto text-sm font-medium cursor-pointer text-black hover:opacity-70" onClick={() => setCurrentView("register")}>
-                  Sign up
+                <Button variant="link" className="p-0 h-auto text-sm font-medium cursor-pointer text-black hover:opacity-70" onClick={() => setCurrentView("credentials")}>
+                  Create account
                 </Button>
               </p>
             </div>
           )}
 
-          {/* REGISTER */}
-          {currentView === "register" && (
+          {/* LOGIN MFA (email+password path only) */}
+          {currentView === "login-mfa" && (
             <div className="space-y-6">
+              <button
+                onClick={() => { setCurrentView("login"); setOtp(""); setOtpError("") }}
+                className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="h-4 w-4" /> Back
+              </button>
+
+              <div className="space-y-2">
+                <h2 className="text-3xl font-semibold text-foreground">Verify your identity</h2>
+                <p className="text-muted-foreground">
+                  We sent a one-time code to your WhatsApp
+                  {loginPhoneMasked ? <> ending in <strong>…{loginPhoneMasked.slice(-4)}</strong></> : ""}.
+                </p>
+              </div>
+
+              <div className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="mfa-otp" className="text-sm font-medium text-foreground">One-time code</Label>
+                  <Input
+                    id="mfa-otp"
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    placeholder="• • • • • •"
+                    value={otp}
+                    onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
+                    className="h-12 border-gray-200 focus:ring-0 shadow-none rounded-lg bg-white focus:border-black tracking-[0.5em] text-center text-base focus-visible:ring-0 focus-visible:ring-offset-0"
+                  />
+                </div>
+
+                <label className="flex items-center gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={rememberDevice}
+                    onChange={(e) => setRememberDevice(e.target.checked)}
+                    className="flex-shrink-0 cursor-pointer accent-black"
+                  />
+                  <span className="text-sm text-muted-foreground">Remember this device for 30 days</span>
+                </label>
+
+                {otpError && <p className="text-sm text-red-500">{otpError}</p>}
+
+                <Button
+                  className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-lg shadow-none cursor-pointer bg-black disabled:opacity-50 disabled:cursor-not-allowed"
+                  disabled={otpLoading || otp.length !== 6}
+                  onClick={handleLoginMfa}
+                >
+                  {otpLoading ? "Verifying…" : "Verify"}
+                </Button>
+
+                <p className="text-center text-xs text-muted-foreground">
+                  Didn't receive it?{" "}
+                  <button
+                    className="underline cursor-pointer hover:text-foreground transition-colors disabled:opacity-50"
+                    onClick={handleLoginMfaResend}
+                    disabled={otpLoading}
+                  >
+                    Resend code
+                  </button>
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* CREDENTIALS — registration step 1 */}
+          {currentView === "credentials" && (
+            <div className="space-y-5">
               <button
                 onClick={() => setCurrentView("login")}
                 className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
@@ -196,34 +479,109 @@ export default function LoginPage() {
                 <ArrowLeft className="h-4 w-4" /> Back
               </button>
 
-              <div className="space-y-2">
-                <h2 className="text-3xl font-semibold text-foreground">Join Reakon</h2>
+              <div className="space-y-1">
+                <h2 className="text-3xl font-semibold text-foreground">Create account</h2>
                 <p className="text-muted-foreground">Start protecting your GST credit in minutes.</p>
               </div>
 
-              <div className="space-y-3 pt-2 border border-gray-100 rounded-xl p-4">
-                <p className="text-xs text-muted-foreground font-medium">Required consents</p>
-                <ConsentCheckbox id="consent-terms" checked={consents.terms} onChange={(v) => setConsents((p) => ({ ...p, terms: v }))}>
-                  I agree to Reakon's{" "}
-                  <Link href="/terms" className="underline text-foreground hover:opacity-70">Terms of Service</Link>
-                  {" "}and{" "}
-                  <Link href="/privacy" className="underline text-foreground hover:opacity-70">Privacy Policy</Link>.
-                </ConsentCheckbox>
-                <ConsentCheckbox id="consent-gst" checked={consents.gst} onChange={(v) => setConsents((p) => ({ ...p, gst: v }))}>
-                  I consent to Reakon accessing my GSTR-2A and GSTR-2B data through MasterGST (Tera Software Limited), a licensed GSP, for ITC reconciliation. I can revoke this on gst.gov.in at any time.
-                </ConsentCheckbox>
-                <ConsentCheckbox id="consent-whatsapp" checked={consents.whatsapp} onChange={(v) => setConsents((p) => ({ ...p, whatsapp: v }))}>
-                  I consent to receiving service messages from Reakon on WhatsApp — ITC alerts, monthly summaries, and document requests. I can opt out by sending STOP.
-                </ConsentCheckbox>
-              </div>
+              <div className="space-y-3">
+                <div className="space-y-2">
+                  <Label htmlFor="reg-name" className="text-sm font-medium text-foreground">Full name</Label>
+                  <Input
+                    id="reg-name"
+                    type="text"
+                    autoComplete="name"
+                    placeholder="Your name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    className="h-12 border-gray-200 focus:ring-0 shadow-none rounded-lg bg-white focus:border-black focus-visible:ring-0 focus-visible:ring-offset-0"
+                  />
+                </div>
 
-              <Button
-                className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-lg shadow-none cursor-pointer bg-black disabled:opacity-50 disabled:cursor-not-allowed"
-                disabled={!allConsentsChecked}
-                onClick={() => setCurrentView("role-select")}
-              >
-                Continue
-              </Button>
+                <div className="space-y-2">
+                  <Label htmlFor="reg-email" className="text-sm font-medium text-foreground">Email</Label>
+                  <Input
+                    id="reg-email"
+                    type="email"
+                    autoComplete="email"
+                    placeholder="you@example.com"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    className="h-12 border-gray-200 focus:ring-0 shadow-none rounded-lg bg-white focus:border-black focus-visible:ring-0 focus-visible:ring-offset-0"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="reg-phone" className="text-sm font-medium text-foreground">WhatsApp number</Label>
+                  <div className="flex h-12 rounded-lg border border-gray-200 overflow-hidden focus-within:border-black transition-colors">
+                    <div className="flex items-center px-4 bg-gray-50 border-r border-gray-200 text-sm font-medium text-foreground select-none">+91</div>
+                    <Input
+                      id="reg-phone"
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={10}
+                      placeholder="98765 43210"
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
+                      className="h-full border-0 rounded-none shadow-none focus:ring-0 bg-white focus-visible:ring-0 focus-visible:ring-offset-0"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="reg-password" className="text-sm font-medium text-foreground">Password</Label>
+                  <div className="relative">
+                    <Input
+                      id="reg-password"
+                      type={showPassword ? "text" : "password"}
+                      autoComplete="new-password"
+                      placeholder="At least 8 characters"
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      className="h-12 border-gray-200 focus:ring-0 shadow-none rounded-lg bg-white focus:border-black focus-visible:ring-0 focus-visible:ring-offset-0 pr-11"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="reg-confirm" className="text-sm font-medium text-foreground">Confirm password</Label>
+                  <div className="relative">
+                    <Input
+                      id="reg-confirm"
+                      type={showConfirm ? "text" : "password"}
+                      autoComplete="new-password"
+                      placeholder="Repeat password"
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      onKeyDown={(e) => e.key === "Enter" && goToRoleSelect()}
+                      className="h-12 border-gray-200 focus:ring-0 shadow-none rounded-lg bg-white focus:border-black focus-visible:ring-0 focus-visible:ring-offset-0 pr-11"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirm(!showConfirm)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600"
+                    >
+                      {showConfirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                {credError && <p className="text-sm text-red-500">{credError}</p>}
+
+                <Button
+                  className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-lg shadow-none cursor-pointer bg-black"
+                  onClick={goToRoleSelect}
+                >
+                  Continue
+                </Button>
+              </div>
 
               <p className="text-center text-sm text-muted-foreground">
                 Already have an account?{" "}
@@ -238,7 +596,7 @@ export default function LoginPage() {
           {currentView === "role-select" && (
             <div className="space-y-6">
               <button
-                onClick={() => setCurrentView("register")}
+                onClick={() => setCurrentView("credentials")}
                 className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors mb-2 cursor-pointer"
               >
                 <ArrowLeft className="h-4 w-4" /> Back
@@ -251,7 +609,7 @@ export default function LoginPage() {
 
               <div className="grid grid-cols-2 gap-4 pt-2">
                 <button
-                  onClick={() => goToPhoneOtp("register")}
+                  onClick={() => goToPhoneOtp("business_owner")}
                   className="group flex flex-col items-center gap-4 border-2 border-gray-200 rounded-2xl p-8 hover:border-black hover:bg-gray-50 transition-all duration-200 cursor-pointer text-center"
                 >
                   <div className="w-14 h-14 rounded-2xl bg-gray-100 group-hover:bg-black flex items-center justify-center transition-colors duration-200">
@@ -343,43 +701,53 @@ export default function LoginPage() {
             </div>
           )}
 
-          {/* PHONE OTP (register) */}
+          {/* PHONE OTP — registration step 3 */}
           {currentView === "phone-otp" && (
             <div className="space-y-6">
               <button
-                onClick={() => { setCurrentView(purpose === "register" ? "role-select" : "login"); resetOtpState() }}
+                onClick={() => { setCurrentView("role-select"); setOtp(""); setOtpSent(false); setOtpError("") }}
                 className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
               >
                 <ArrowLeft className="h-4 w-4" /> Back
               </button>
 
               <div className="space-y-2">
-                <h2 className="text-3xl font-semibold text-foreground">Verify your number</h2>
-                <p className="text-muted-foreground">We'll send a one-time password to your WhatsApp number.</p>
+                <h2 className="text-3xl font-semibold text-foreground">Verify your WhatsApp</h2>
+                <p className="text-muted-foreground">
+                  We'll send a code to <strong>+91 {phone}</strong> to confirm your number.
+                </p>
               </div>
 
-              <div className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="phone" className="text-sm font-medium text-foreground">WhatsApp Number</Label>
-                  <div className="flex h-12 rounded-lg border border-gray-200 overflow-hidden focus-within:border-black transition-colors">
-                    <div className="flex items-center px-4 bg-gray-50 border-r border-gray-200 text-sm font-medium text-foreground select-none">
-                      +91
-                    </div>
-                    <Input
-                      id="phone"
-                      type="tel"
-                      inputMode="numeric"
-                      maxLength={10}
-                      placeholder="98765 43210"
-                      value={phone}
-                      onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
-                      disabled={otpSent}
-                      className="h-full border-0 rounded-none shadow-none focus:ring-0 bg-white focus-visible:ring-0 focus-visible:ring-offset-0 disabled:bg-gray-50 disabled:text-gray-400"
-                    />
+              {!otpSent ? (
+                <div className="space-y-4">
+                  <div className="space-y-3 border border-gray-100 rounded-xl p-4">
+                    <p className="text-xs text-muted-foreground font-medium">Required consents</p>
+                    <ConsentCheckbox id="consent-terms" checked={consents.terms} onChange={(v) => setConsents((p) => ({ ...p, terms: v }))}>
+                      I agree to Reakon's{" "}
+                      <Link href="/terms" className="underline text-foreground hover:opacity-70">Terms of Service</Link>
+                      {" "}and{" "}
+                      <Link href="/privacy" className="underline text-foreground hover:opacity-70">Privacy Policy</Link>.
+                    </ConsentCheckbox>
+                    <ConsentCheckbox id="consent-gst" checked={consents.gst} onChange={(v) => setConsents((p) => ({ ...p, gst: v }))}>
+                      I consent to Reakon accessing my GSTR-2A and GSTR-2B data through MasterGST (Tera Software Limited), a licensed GSP, for ITC reconciliation. I can revoke this on gst.gov.in at any time.
+                    </ConsentCheckbox>
+                    <ConsentCheckbox id="consent-whatsapp" checked={consents.whatsapp} onChange={(v) => setConsents((p) => ({ ...p, whatsapp: v }))}>
+                      I consent to receiving service messages from Reakon on WhatsApp — ITC alerts, monthly summaries, and document requests. I can opt out by sending STOP.
+                    </ConsentCheckbox>
                   </div>
-                </div>
 
-                {otpSent && (
+                  {otpError && <p className="text-sm text-red-500">{otpError}</p>}
+
+                  <Button
+                    className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-lg shadow-none cursor-pointer bg-black disabled:opacity-50 disabled:cursor-not-allowed"
+                    disabled={otpLoading || !allConsentsChecked}
+                    onClick={handleSendRegistrationOtp}
+                  >
+                    {otpLoading ? "Please wait…" : "Send OTP on WhatsApp"}
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-4">
                   <div className="space-y-2">
                     <Label htmlFor="reg-otp" className="text-sm font-medium text-foreground">Enter OTP</Label>
                     <Input
@@ -390,53 +758,31 @@ export default function LoginPage() {
                       placeholder="• • • • • •"
                       value={otp}
                       onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
-                      className="h-12 border-gray-200 focus:ring-0 shadow-none rounded-lg bg-white focus:border-black tracking-[0.5em] text-center text-base"
+                      className="h-12 border-gray-200 focus:ring-0 shadow-none rounded-lg bg-white focus:border-black tracking-[0.5em] text-center text-base focus-visible:ring-0 focus-visible:ring-offset-0"
                     />
                   </div>
-                )}
 
-                {otpError && <p className="text-sm text-red-500">{otpError}</p>}
+                  {otpError && <p className="text-sm text-red-500">{otpError}</p>}
 
-                {otpSent && purpose === "register" && (
-                  <div className="space-y-3 pt-2 border-t border-gray-100">
-                    <p className="text-xs text-muted-foreground font-medium pt-1">Required consents</p>
-                    <ConsentCheckbox id="otp-consent-terms" checked={consents.terms} onChange={(v) => setConsents((p) => ({ ...p, terms: v }))}>
-                      I agree to Reakon's{" "}
-                      <Link href="/terms" className="underline text-foreground hover:opacity-70">Terms of Service</Link>
-                      {" "}and{" "}
-                      <Link href="/privacy" className="underline text-foreground hover:opacity-70">Privacy Policy</Link>.
-                    </ConsentCheckbox>
-                    <ConsentCheckbox id="otp-consent-gst" checked={consents.gst} onChange={(v) => setConsents((p) => ({ ...p, gst: v }))}>
-                      I consent to Reakon accessing my GSTR-2A and GSTR-2B data through MasterGST (Tera Software Limited), a licensed GSP, for ITC reconciliation. I can revoke this on gst.gov.in at any time.
-                    </ConsentCheckbox>
-                    <ConsentCheckbox id="otp-consent-whatsapp" checked={consents.whatsapp} onChange={(v) => setConsents((p) => ({ ...p, whatsapp: v }))}>
-                      I consent to receiving service messages from Reakon on WhatsApp — ITC alerts, monthly summaries, and document requests. I can opt out by sending STOP.
-                    </ConsentCheckbox>
-                  </div>
-                )}
+                  <Button
+                    className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-lg shadow-none cursor-pointer bg-black disabled:opacity-50 disabled:cursor-not-allowed"
+                    disabled={otpLoading || otp.length !== 6}
+                    onClick={handleVerifyRegistrationOtp}
+                  >
+                    {otpLoading ? "Creating account…" : "Verify & Create Account"}
+                  </Button>
 
-                <Button
-                  className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-lg shadow-none cursor-pointer bg-black disabled:opacity-50 disabled:cursor-not-allowed"
-                  disabled={
-                    otpLoading ||
-                    (!otpSent && phone.length !== 10) ||
-                    (otpSent && otp.length !== 6) ||
-                    (otpSent && purpose === "register" && !allConsentsChecked)
-                  }
-                  onClick={otpSent ? handleVerifyOtp : () => handleSendOtp()}
-                >
-                  {otpLoading ? "Please wait…" : otpSent ? "Verify OTP" : "Send OTP on WhatsApp"}
-                </Button>
-
-                {otpSent && (
                   <p className="text-center text-xs text-muted-foreground">
                     Didn't receive it?{" "}
-                    <button className="underline cursor-pointer hover:text-foreground transition-colors" onClick={resetOtpState}>
+                    <button
+                      className="underline cursor-pointer hover:text-foreground transition-colors"
+                      onClick={() => { setOtp(""); setOtpSent(false) }}
+                    >
                       Resend OTP
                     </button>
                   </p>
-                )}
-              </div>
+                </div>
+              )}
             </div>
           )}
 

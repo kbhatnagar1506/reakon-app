@@ -71,3 +71,38 @@ export async function revokeSession(token: string, res: NextResponse): Promise<v
 
   res.cookies.set(COOKIE_NAME, "", { maxAge: 0, path: "/" })
 }
+
+const DEVICE_COOKIE = "reakon_device"
+const DEVICE_TTL_DAYS = 30
+
+export async function createTrustedDevice(userId: string, res: NextResponse): Promise<void> {
+  const token = randomBytes(32).toString("base64url")
+  const expiresAt = new Date(Date.now() + DEVICE_TTL_DAYS * 24 * 60 * 60 * 1000)
+  const supabase = createServerClient()
+  const { error } = await supabase.from("trusted_devices").insert({
+    user_id: userId,
+    token_hash: tokenHash(token),
+    expires_at: expiresAt.toISOString(),
+  })
+  if (error) throw new Error(`trusted_device insert failed: ${error.message}`)
+  res.cookies.set(DEVICE_COOKIE, token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: "strict",
+    maxAge: DEVICE_TTL_DAYS * 24 * 60 * 60,
+    path: "/",
+  })
+}
+
+export async function isDeviceTrusted(userId: string, deviceToken: string | null | undefined): Promise<boolean> {
+  if (!deviceToken) return false
+  const supabase = createServerClient()
+  const { data } = await supabase
+    .from("trusted_devices")
+    .select("id")
+    .eq("user_id", userId)
+    .eq("token_hash", tokenHash(deviceToken))
+    .gt("expires_at", new Date().toISOString())
+    .single()
+  return !!data
+}

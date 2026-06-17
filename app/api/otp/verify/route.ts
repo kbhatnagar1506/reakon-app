@@ -5,11 +5,12 @@ import { verifyOtp } from "@/lib/otp"
 import { sendMessage } from "@/lib/whatsapp"
 import { createSession } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
-import { phoneToUserId } from "@/lib/user-id"
+import { phoneToUserId, emailToUserId } from "@/lib/user-id"
+import { hashPassword } from "@/lib/argon2"
 
 export async function POST(req: NextRequest) {
   try {
-    const { phone, code, consents } = await req.json()
+    const { phone, code, consents, name, email, password } = await req.json()
 
     if (!phone || !code) {
       return NextResponse.json({ error: "Phone and OTP are required." }, { status: 400 })
@@ -42,13 +43,11 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const userId = phoneToUserId(cleaned)
-
-    let user: { id: string; phone: string; role: string; status: string; created_at: string } | null = null
+    let user: { id: string; phone?: string | null; email?: string | null; name?: string | null; role: string; status: string; created_at: string } | null = null
     let userError: unknown = null
 
     if (result.purpose === "login") {
-      // Login: only update last_login_at — don't overwrite role or any other field
+      // Phone OTP login: update last_login_at only
       const { data, error } = await supabase
         .from("users")
         .update({ last_login_at: new Date().toISOString(), phone_verified: true })
@@ -60,8 +59,47 @@ export async function POST(req: NextRequest) {
       if (!user) {
         return NextResponse.json({ error: "No account found for this number. Please sign up first." }, { status: 404 })
       }
+    } else if (email && password && name) {
+      // Email+password+phone registration (new flow)
+      const emailLower = (email as string).toLowerCase().trim()
+      const userId = emailToUserId(emailLower)
+      const passwordHash = await hashPassword(password as string)
+
+      // Guard: phone must not already belong to another account
+      const { data: existingPhone } = await supabase
+        .from("users")
+        .select("id")
+        .eq("phone", cleaned)
+        .neq("id", userId)
+        .maybeSingle()
+
+      if (existingPhone) {
+        return NextResponse.json({ error: "This WhatsApp number is already registered with another account." }, { status: 409 })
+      }
+
+      const { data, error } = await supabase
+        .from("users")
+        .upsert(
+          {
+            id: userId,
+            email: emailLower,
+            name: (name as string).trim(),
+            password_hash: passwordHash,
+            phone: cleaned,
+            phone_verified: true,
+            role,
+            status: "active",
+            last_login_at: new Date().toISOString(),
+          },
+          { onConflict: "id", ignoreDuplicates: false }
+        )
+        .select("id, email, name, phone, role, status, created_at")
+        .single()
+      user = data
+      userError = error
     } else {
-      // Register: upsert with all fields including role
+      // Legacy phone-only registration
+      const userId = phoneToUserId(cleaned)
       const { data, error } = await supabase
         .from("users")
         .upsert(

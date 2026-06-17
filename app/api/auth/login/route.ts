@@ -2,8 +2,10 @@ export const runtime = "nodejs"
 
 import { NextRequest, NextResponse } from "next/server"
 import { verifyPassword, needsRehash, hashPassword } from "@/lib/argon2"
-import { createSession } from "@/lib/session"
+import { createSession, isDeviceTrusted } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
+import { issueOtp, updateSendLogTwilioSid } from "@/lib/otp"
+import { sendOtpTemplate } from "@/lib/whatsapp"
 
 export async function POST(req: NextRequest) {
   try {
@@ -17,14 +19,12 @@ export async function POST(req: NextRequest) {
     const ua = req.headers.get("user-agent") ?? null
     const supabase = createServerClient()
 
-    // Lookup by lowercase email via the functional index
     const { data: user } = await supabase
       .from("users")
       .select("id, email, name, role, status, password_hash, phone")
       .eq("email", email.toLowerCase().trim())
       .single()
 
-    // Deny-by-default: no user, no password set (OTP-only account), or suspended/deleted
     const INVALID = "Incorrect email or password."
     if (!user || !user.password_hash) {
       return NextResponse.json({ error: INVALID }, { status: 401 })
@@ -38,17 +38,39 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: INVALID }, { status: 401 })
     }
 
-    // Opportunistic rehash if params changed
     if (await needsRehash(user.password_hash)) {
       const newHash = await hashPassword(password)
       await supabase.from("users").update({ password_hash: newHash }).eq("id", user.id)
     }
 
-    await supabase.from("users").update({ last_login_at: new Date().toISOString() }).eq("id", user.id)
+    // Trusted device check — skip MFA if this device is recognized
+    const deviceToken = req.cookies.get("reakon_device")?.value
+    const trusted = await isDeviceTrusted(user.id, deviceToken)
 
-    const res = NextResponse.json({ status: "ok", user: { id: user.id, email: user.email, name: user.name, role: user.role } })
-    await createSession(user.id, "password", ip, ua, res)
-    return res
+    if (trusted || !user.phone) {
+      // Trusted device OR no phone on record → direct session (no MFA)
+      await supabase.from("users").update({ last_login_at: new Date().toISOString() }).eq("id", user.id)
+      const res = NextResponse.json({ status: "ok", user: { id: user.id, email: user.email, name: user.name, role: user.role } })
+      await createSession(user.id, "password", ip, ua, res)
+      return res
+    }
+
+    // Not a trusted device — issue WhatsApp OTP for MFA
+    const otpResult = await issueOtp({
+      phone: user.phone,
+      purpose: "login",
+      role: user.role as "business_owner" | "ca",
+      ip,
+      userAgent: ua,
+    })
+
+    if (otpResult.ok) {
+      const twilioSid = await sendOtpTemplate({ phone: user.phone, code: otpResult.code })
+      await updateSendLogTwilioSid(otpResult.challengeId, twilioSid)
+    }
+
+    const masked = user.phone.slice(0, 2) + "****" + user.phone.slice(-4)
+    return NextResponse.json({ status: "needs_otp", userId: user.id, phone_masked: masked })
   } catch (err: unknown) {
     console.error("[auth/login]", err)
     return NextResponse.json({ error: "Login failed." }, { status: 500 })
