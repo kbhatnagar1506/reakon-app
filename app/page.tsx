@@ -737,7 +737,7 @@ export default function LoginPage() {
                       <Link href="/privacy" className="underline text-foreground hover:opacity-70">Privacy Policy</Link>.
                     </ConsentCheckbox>
                     <ConsentCheckbox id="consent-gst" checked={consents.gst} onChange={(v) => setConsents((p) => ({ ...p, gst: v }))}>
-                      I consent to Reakon accessing my GSTR-2A and GSTR-2B data through MasterGST (Tera Software Limited), a licensed GSP, for ITC reconciliation. I can revoke this on gst.gov.in at any time.
+                      I consent to Reakon accessing my GSTR-2A and GSTR-2B data through WhiteBooks (BVM IT Consulting Services India Pvt Ltd), a licensed GSP, for ITC reconciliation. I can revoke this on gst.gov.in at any time.
                     </ConsentCheckbox>
                     <ConsentCheckbox id="consent-whatsapp" checked={consents.whatsapp} onChange={(v) => setConsents((p) => ({ ...p, whatsapp: v }))}>
                       I consent to receiving service messages from Reakon on WhatsApp — ITC alerts, monthly summaries, and document requests. I can opt out by sending STOP.

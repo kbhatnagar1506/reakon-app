@@ -64,7 +64,7 @@ export default function PrivacyPage() {
                 retention: "Duration of account + 7 years post-termination (required under CGST Act Section 36).",
               },
               {
-                label: "C. GST Portal Data (via MasterGST)",
+                label: "C. GST Portal Data (via WhiteBooks)",
                 what: "GSTR-2A (real-time vendor filing data), GSTR-2B (static ITC statement), GSTIN verification data for your vendors.",
                 why: "Reconcile your purchases against government records, identify your ITC position.",
                 retention: "Duration of account + 7 years (consistent with CGST Act requirements).",
@@ -112,18 +112,18 @@ export default function PrivacyPage() {
             <Callout>We do not use your data for third-party advertising. We do not sell your data under any circumstances.</Callout>
           </Section>
 
-          <Section num="5" title="MasterGST Integration — Data Flows">
+          <Section num="5" title="WhiteBooks Integration — Data Flows">
             <p>
-              We use MasterGST (operated by Tera Software Limited) as our exclusive GSP for all GST portal
+              We use WhiteBooks (operated by BVM IT Consulting Services India Pvt Ltd) as our exclusive GSP for all GST portal
               connectivity. Here is exactly how data flows:
             </p>
             <div className="space-y-3 mt-3">
               <div className="bg-gray-50 rounded-lg p-4">
-                <p className="font-medium text-gray-900 text-sm mb-1">Outbound (us → MasterGST)</p>
+                <p className="font-medium text-gray-900 text-sm mb-1">Outbound (us → WhiteBooks)</p>
                 <p className="text-sm">Your GSTIN and portal-authorised credentials to authenticate requests. Tax period for which GSTR-2A/2B is requested.</p>
               </div>
               <div className="bg-gray-50 rounded-lg p-4">
-                <p className="font-medium text-gray-900 text-sm mb-1">Inbound (MasterGST → us)</p>
+                <p className="font-medium text-gray-900 text-sm mb-1">Inbound (WhiteBooks → us)</p>
                 <p className="text-sm">GSTR-2A, GSTR-2B, and taxpayer details for vendor GSTINs. This data is not used for any other purpose.</p>
               </div>
             </div>
@@ -134,7 +134,7 @@ export default function PrivacyPage() {
             <div className="space-y-4 mt-3">
               {[
                 {
-                  party: "MasterGST / Tera Software Limited",
+                  party: "WhiteBooks / BVM IT Consulting Services India Pvt Ltd",
                   purpose: "To fetch GSTR-2A, GSTR-2B, and taxpayer data from GSTN on your behalf. They are our licensed data processor for GST connectivity.",
                 },
                 {

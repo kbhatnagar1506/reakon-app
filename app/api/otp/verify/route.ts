@@ -150,7 +150,7 @@ export async function POST(req: NextRequest) {
         consent_terms:    !!consents.terms,
         consent_gst_data: !!consents.gst,
         consent_whatsapp: !!consents.whatsapp,
-        consent_version: "v1.0",
+        consent_version: "v2.0",
         notice_locale: "en-IN",
         ip_address: ip ?? null,
         user_agent: ua ?? null,

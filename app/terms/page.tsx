@@ -37,7 +37,7 @@ export default function TermsPage() {
           <p>
             These documents are drafted based on Indian law as of June 2026. They do not constitute legal advice and
             must not be used as-is with paying customers. Before going live, have a qualified Indian tech/startup
-            lawyer review: (1) GST data handling provisions, (2) MasterGST API integration clauses, (3) liability
+            lawyer review: (1) GST data handling provisions, (2) WhiteBooks API integration clauses, (3) liability
             limitation sections, and (4) WhatsApp/Twilio data processing disclosures. All text in [SQUARE BRACKETS]
             must be replaced with your real registered details before publication.
           </p>
@@ -72,7 +72,7 @@ export default function TermsPage() {
               <li>Receiving purchase bills and documents via WhatsApp and other channels.</li>
               <li>Extracting, validating, and structuring invoice data using AI (powered by Anthropic Claude API).</li>
               <li>
-                Connecting to the GST portal via MasterGST (Tera Software Limited), our licensed GST Suvidha Provider
+                Connecting to the GST portal via WhiteBooks (BVM IT Consulting Services India Pvt Ltd), our licensed GST Suvidha Provider
                 (GSP), to fetch GSTR-2A, GSTR-2B, and taxpayer data.
               </li>
               <li>Reconciling your purchase data against your GSTR-2B and surfacing ITC at risk.</li>
@@ -123,18 +123,18 @@ export default function TermsPage() {
             </SubSection>
           </Section>
 
-          <Section num="5" title="GST Portal Access, MasterGST, and Consent">
+          <Section num="5" title="GST Portal Access, WhiteBooks, and Consent">
             <SubSection title="5.1 Our GSP Partner">
-              We access your GST data exclusively through MasterGST, operated by Tera Software Limited, a licensed
+              We access your GST data exclusively through WhiteBooks, operated by BVM IT Consulting Services India Pvt Ltd, a licensed
               GSP empanelled by GSTN.
             </SubSection>
             <SubSection title="5.2 What We Access">
-              Via MasterGST, we access: GSTR-2A (real-time vendor filing data, 1st–13th of each month), GSTR-2B
+              Via WhiteBooks, we access: GSTR-2A (real-time vendor filing data, 1st–13th of each month), GSTR-2B
               (static ITC statement, generated on the 14th), and taxpayer/GSTIN verification data for your vendors.
             </SubSection>
             <SubSection title="5.3 Your Consent and Control">
-              To enable GST data access, you must grant API access on the GST portal by selecting "Tera Software
-              Limited" as your authorised GSP. You retain full control and may revoke this access at any time
+              To enable GST data access, you must grant API access on the GST portal by selecting [CONFIRM PORTAL GSP LABEL — the GSP name WhiteBooks instructs customers to select on gst.gov.in]
+              as your authorised GSP. You retain full control and may revoke this access at any time
               directly on gst.gov.in. We do not retain your GSTN login credentials.
             </SubSection>
             <SubSection title="5.4 Scope Limitation">
@@ -142,7 +142,7 @@ export default function TermsPage() {
               sale to data brokers, or credit underwriting without your explicit additional consent.
             </SubSection>
             <SubSection title="5.5 GSTN Availability Disclaimer">
-              Reakon is not responsible for delays or data unavailability caused by GSTN system downtime or MasterGST
+              Reakon is not responsible for delays or data unavailability caused by GSTN system downtime or WhiteBooks
               API outages — which are outside our control. The GSTN portal frequently experiences slowdowns around
               the 13th and 20th of each month.
             </SubSection>
@@ -277,9 +277,9 @@ export default function TermsPage() {
               Our total aggregate liability shall not exceed the total fees paid by you in the three months
               immediately preceding the event giving rise to the claim.
             </SubSection>
-            <SubSection title="12.3 GSTN and MasterGST Downtime">
+            <SubSection title="12.3 GSTN and WhiteBooks Downtime">
               We are not liable for any loss of ITC or data inaccuracies caused by GSTN system unavailability or
-              MasterGST API downtime.
+              WhiteBooks API downtime.
             </SubSection>
           </Section>
 
