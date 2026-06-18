@@ -1,0 +1,232 @@
+// WhiteBooks GSP provider. The ONLY file that hard-codes WhiteBooks paths and the
+// param-key drift (rtnprd vs ret_period vs retperiod). Everything else is normalized.
+//
+// IMPORTANT (bring-up): the response field names below are the best-effort mapping
+// from the reference doc and the GSTN contract, but WhiteBooks' exact envelope is
+// UNVERIFIED. Every method keeps `raw` so the first real calls let us confirm shapes
+// and correct the extractors. Parsing is defensive — unknown fields fall back to null,
+// never throw.
+
+import { wbRequest } from "@/lib/gst/http"
+import { GstError } from "@/lib/gst/errors"
+import type {
+  GstProvider,
+  TaxpayerContext,
+  TaxpayerSearchResult,
+  GstinStatus,
+  AuthRequestResult,
+  AuthSession,
+  Gstr2bPage,
+  Gen2bHandle,
+  Gen2bStatus,
+  Gstr2aSection,
+  Gstr1Section,
+} from "@/lib/gst/types"
+
+const SIX_HOURS_MS = 6 * 60 * 60 * 1000
+
+/** state_cd is ALWAYS the first 2 chars of the GSTIN — never trusted from a caller. */
+export function deriveStateCd(gstin: string): string {
+  return gstin.slice(0, 2)
+}
+
+function rec(v: unknown): Record<string, unknown> | null {
+  return v && typeof v === "object" ? (v as Record<string, unknown>) : null
+}
+
+/** Dig the first present value across candidate keys at the top level or one nesting in. */
+function pick(body: unknown, ...keys: string[]): unknown {
+  const root = rec(body)
+  if (!root) return undefined
+  const nests = [root, rec(root.data), rec(root.result), rec(root.header)].filter(Boolean) as Record<string, unknown>[]
+  for (const obj of nests) {
+    for (const k of keys) {
+      if (obj[k] !== undefined && obj[k] !== null) return obj[k]
+    }
+  }
+  return undefined
+}
+
+function str(v: unknown): string | null {
+  return typeof v === "string" && v.trim() ? v.trim() : (typeof v === "number" ? String(v) : null)
+}
+
+function mapStatus(raw: string | null): GstinStatus {
+  switch ((raw ?? "").toUpperCase()) {
+    case "ACTIVE":
+    case "ACT":
+      return "Active"
+    case "CANCELLED":
+    case "CANCELED":
+    case "CNL":
+      return "Cancelled"
+    case "SUSPENDED":
+    case "SUS":
+      return "Suspended"
+    case "PROVISIONAL":
+    case "PROV":
+      return "Provisional"
+    case "INACTIVE":
+    case "INA":
+      return "Inactive"
+    default:
+      return "Unknown"
+  }
+}
+
+export class WhiteBooksProvider implements GstProvider {
+  readonly name = "whitebooks" as const
+
+  // ── Public ────────────────────────────────────────────────────
+  async searchGstin(gstin: string): Promise<TaxpayerSearchResult> {
+    const { raw } = await wbRequest({ method: "GET", path: "/public/search", query: { gstin } })
+    return {
+      gstin: str(pick(raw, "gstin")) ?? gstin,
+      legalName: str(pick(raw, "lgnm", "legalName", "legal_name", "nm")),
+      tradeName: str(pick(raw, "tradeNam", "tradeName", "trade_name", "tradnm")),
+      status: mapStatus(str(pick(raw, "sts", "status", "gstnStatus"))),
+      stateCd: str(pick(raw, "stj", "stateCd", "state_cd")) ?? deriveStateCd(gstin),
+      registrationDate: str(pick(raw, "rgdt", "registrationDate", "regDate")),
+      lastUpdated: str(pick(raw, "lstupdt", "lastUpdate", "lastUpdated")),
+      raw,
+    }
+  }
+
+  // ── Auth chain ────────────────────────────────────────────────
+  async requestOtp(ctx: Pick<TaxpayerContext, "gstin" | "gstUsername" | "stateCd">): Promise<AuthRequestResult> {
+    const { raw } = await wbRequest({
+      method: "GET",
+      path: "/authentication/otprequest",
+      query: { gstin: ctx.gstin },
+      ctx: { gstUsername: ctx.gstUsername, stateCd: deriveStateCd(ctx.gstin) },
+    })
+    const txn = str(pick(raw, "txn", "trans", "transaction_id", "txnId"))
+    if (!txn) throw new GstError("gsp_error", "otprequest did not return a txn", { raw })
+    return { txn, raw }
+  }
+
+  async exchangeOtp(
+    ctx: Pick<TaxpayerContext, "gstin" | "gstUsername" | "stateCd">,
+    otp: string,
+    txn: string,
+  ): Promise<AuthSession> {
+    const { raw } = await wbRequest({
+      method: "GET",
+      path: "/authentication/authtoken",
+      query: { gstin: ctx.gstin, otp, txn },
+      ctx: { gstUsername: ctx.gstUsername, stateCd: deriveStateCd(ctx.gstin), txn },
+    })
+    return this.parseSession(raw, txn)
+  }
+
+  async refreshToken(ctx: TaxpayerContext): Promise<AuthSession> {
+    // WhiteBooks/GSTN re-STAMP a new auth token keyed off the existing txn + live
+    // session — there is no separate refresh-token string.
+    const { raw } = await wbRequest({
+      method: "GET",
+      path: "/authentication/refreshtoken",
+      query: { gstin: ctx.gstin, txn: ctx.txn },
+      ctx,
+    })
+    return this.parseSession(raw, ctx.txn ?? "")
+  }
+
+  async logout(ctx: TaxpayerContext): Promise<void> {
+    await wbRequest({
+      method: "GET",
+      path: "/authentication/logout",
+      query: { gstin: ctx.gstin, txn: ctx.txn },
+      ctx,
+    })
+  }
+
+  private parseSession(raw: unknown, fallbackTxn: string): AuthSession {
+    const authToken = str(pick(raw, "auth_token", "authtoken", "authToken", "token"))
+    if (!authToken) throw new GstError("gsp_error", "auth response did not contain an auth token", { raw })
+    const txn = str(pick(raw, "txn", "trans", "transaction_id")) ?? fallbackTxn
+    const sek = str(pick(raw, "sek", "session_key"))
+    // Expiry is usually implied (~6h) rather than returned; default to 6h from now.
+    const expSecs = pick(raw, "expiry", "expires_in", "exp")
+    const expiresAt =
+      typeof expSecs === "number"
+        ? new Date(Date.now() + expSecs * 1000)
+        : new Date(Date.now() + SIX_HOURS_MS)
+    return { authToken, txn, sek, expiresAt, raw }
+  }
+
+  // ── Returns reads ─────────────────────────────────────────────
+  async fetch2B(ctx: TaxpayerContext, rtnprd: string, fileNum: number): Promise<Gstr2bPage> {
+    const { raw } = await wbRequest({
+      method: "GET",
+      path: "/gstr2b/all",
+      query: { gstin: ctx.gstin, rtnprd, filenum: fileNum },
+      ctx,
+    })
+    return {
+      rtnprd: str(pick(raw, "rtnprd", "retperiod")) ?? rtnprd,
+      gendt: str(pick(raw, "gendt", "genDate")),
+      chksum: str(pick(raw, "chksum", "checksum")),
+      fileCount: Number(pick(raw, "fc", "fileCount") ?? 1),
+      fileNum,
+      cpsumm: pick(raw, "cpsumm"),
+      docdata: pick(raw, "docdata"),
+      itcsumm: pick(raw, "itcsumm"),
+      raw,
+    }
+  }
+
+  async generate2B(ctx: TaxpayerContext, retPeriod: string): Promise<Gen2bHandle> {
+    const { raw } = await wbRequest({
+      method: "PUT",
+      path: "/gstr2b/gen2b",
+      query: { gstin: ctx.gstin, ret_period: retPeriod },
+      ctx,
+      body: { gstin: ctx.gstin, ret_period: retPeriod },
+    })
+    const intTranId = str(pick(raw, "int_tran_id", "intTranId", "reference_id", "ref_id"))
+    if (!intTranId) throw new GstError("gsp_error", "gen2b did not return an internal txn id", { raw })
+    return { intTranId, raw }
+  }
+
+  async poll2B(ctx: TaxpayerContext, intTranId: string): Promise<Gen2bStatus> {
+    try {
+      const { raw } = await wbRequest({
+        method: "GET",
+        path: "/gstr2b/get2b",
+        query: { gstin: ctx.gstin, int_tran_id: intTranId },
+        ctx,
+      })
+      const status = (str(pick(raw, "status", "status_cd")) ?? "").toLowerCase()
+      if (["ready", "complete", "completed", "p", "1"].includes(status)) return "ready"
+      return "generating"
+    } catch (e) {
+      if (e instanceof GstError) {
+        if (e.kind === "generating") return "generating"
+        if (e.kind === "no_data") return "no_data"
+      }
+      return "error"
+    }
+  }
+
+  async fetch2A(ctx: TaxpayerContext, section: string, retperiod: string, opts?: { ctin?: string }): Promise<Gstr2aSection> {
+    const { raw } = await wbRequest({
+      method: "GET",
+      path: `/gstr2a/${section}`,
+      query: { gstin: ctx.gstin, retperiod, ctin: opts?.ctin },
+      ctx,
+    })
+    const rows = pick(raw, section, "docdata", "data")
+    return { section, retperiod, rows: Array.isArray(rows) ? rows : [], raw }
+  }
+
+  async fetch1(ctx: TaxpayerContext, section: string, retperiod: string, opts?: { ctin?: string }): Promise<Gstr1Section> {
+    const { raw } = await wbRequest({
+      method: "GET",
+      path: `/gstr1/${section}`,
+      query: { gstin: ctx.gstin, retperiod, ctin: opts?.ctin },
+      ctx,
+    })
+    const rows = pick(raw, section, "data")
+    return { section, retperiod, rows: Array.isArray(rows) ? rows : [], raw }
+  }
+}

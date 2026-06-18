@@ -3,6 +3,8 @@
 > **DECISIONS LOCKED 2026-06-19:**
 > 1. **§0.1 GSP identity → (A) WhiteBooks is canonical.** Ship a `v2.0` consent/privacy/terms naming WhiteBooks (verify exact registered legal entity + GST-portal GSP label), re-consent users, and have the connector refuse to connect any user whose linked consent predates the WhiteBooks notice. Replace all MasterGST/Tera-Software copy (`app/page.tsx:740`, `app/privacy`, `app/terms`, `schema.sql:368`).
 > 2. **§0.2 Egress → QuotaGuard Static Micro ($19), NOT Enterprise/Mumbai.** Provision the cheap tier; send WhiteBooks the written IP/header questions; upgrade only if their answer forces it.
+>
+> **SCOPE RE-CUT 2026-06-19 (user): RECONCILIATION IS DEFERRED.** Near-term goal = stand up the connector, **confirm the real data shapes (what WhiteBooks actually returns for /public/search, 2A, 2B and how the auth/session works), and DISPLAY that raw/parsed data read-only on the dashboard.** Only after we've seen real data and discussed do we build the reconciliation engine (matching, exception buckets, §16(4)/Rule-37 encoding, Message-3 ITC alerts, IMS). So **§7 (legal-rule engine), §8.1–8.6 (matching + IMS), and Message 3 are DEFERRED.** What stays in the near-term cut: Phase 0 (provision), Phase 1 (`/public/search`), Phase 2 (consent OTP chain), and a new **Phase 3-display** = fetch 2B/2A → store snapshot → show on dashboard (no matching). The `reconciliation_results`/`ims_actions` tables and recon code wait until the post-display discussion.
 
 > **Status:** Synthesized from five design tracks + an adversarial verification pass. Where a design claim was **refuted or rated uncertain**, the verified guidance wins and is folded in inline. v1 scope = **reconciliation + IMS wedge, NO return filing.**
 >
