@@ -1,0 +1,28 @@
+export const runtime = "nodejs"
+
+import { NextRequest, NextResponse } from "next/server"
+import { getSession } from "@/lib/session"
+import { completeConnection } from "@/lib/gst/auth"
+import { GstError } from "@/lib/gst/errors"
+
+export async function POST(req: NextRequest) {
+  try {
+    const token = req.cookies.get("reakon_session")?.value
+    if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+    const session = await getSession(token)
+    if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+
+    const { otp } = await req.json()
+    if (!otp) return NextResponse.json({ error: "OTP is required." }, { status: 400 })
+
+    const connection = await completeConnection({ userId: session.user_id, otp })
+    return NextResponse.json({ status: "connected", connection })
+  } catch (err) {
+    if (err instanceof GstError) {
+      const status = err.kind === "bad_request" ? 400 : (err.isAuth ? 401 : 502)
+      return NextResponse.json({ error: err.message, kind: err.kind, code: err.code }, { status })
+    }
+    console.error("[gst/connect/verify]", err)
+    return NextResponse.json({ error: "Could not verify the OTP. Please try again." }, { status: 500 })
+  }
+}
