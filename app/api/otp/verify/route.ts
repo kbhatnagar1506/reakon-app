@@ -63,40 +63,65 @@ export async function POST(req: NextRequest) {
       // Email+password+phone registration (new flow)
       const emailLower = (email as string).toLowerCase().trim()
       const userId = emailToUserId(emailLower)
-      const passwordHash = await hashPassword(password as string)
 
-      // Guard: phone must not already belong to another account
+      // Pre-flight: email already registered?
+      const { data: existingEmail } = await supabase
+        .from("users")
+        .select("id")
+        .eq("email", emailLower)
+        .maybeSingle()
+
+      if (existingEmail) {
+        return NextResponse.json(
+          { error: "An account with this email already exists. Please sign in instead.", action: "login" },
+          { status: 409 }
+        )
+      }
+
+      // Pre-flight: phone already registered?
       const { data: existingPhone } = await supabase
         .from("users")
         .select("id")
         .eq("phone", cleaned)
-        .neq("id", userId)
         .maybeSingle()
 
       if (existingPhone) {
-        return NextResponse.json({ error: "This WhatsApp number is already registered with another account." }, { status: 409 })
+        return NextResponse.json(
+          { error: "This WhatsApp number is already registered. Please sign in instead.", action: "login" },
+          { status: 409 }
+        )
       }
+
+      const passwordHash = await hashPassword(password as string)
 
       const { data, error } = await supabase
         .from("users")
-        .upsert(
-          {
-            id: userId,
-            email: emailLower,
-            name: (name as string).trim(),
-            password_hash: passwordHash,
-            phone: cleaned,
-            phone_verified: true,
-            role,
-            status: "active",
-            last_login_at: new Date().toISOString(),
-          },
-          { onConflict: "id", ignoreDuplicates: false }
-        )
+        .insert({
+          id: userId,
+          email: emailLower,
+          name: (name as string).trim(),
+          password_hash: passwordHash,
+          phone: cleaned,
+          phone_verified: true,
+          role,
+          status: "active",
+          last_login_at: new Date().toISOString(),
+        })
         .select("id, email, name, phone, role, status, created_at")
         .single()
+
+      if (error) {
+        // Race-condition fallback for any unique constraint hit
+        if (error.code === "23505") {
+          return NextResponse.json(
+            { error: "An account with this email or phone already exists. Please sign in instead.", action: "login" },
+            { status: 409 }
+          )
+        }
+        throw error
+      }
       user = data
-      userError = error
+      userError = null
     } else {
       // Legacy phone-only registration
       const userId = phoneToUserId(cleaned)
