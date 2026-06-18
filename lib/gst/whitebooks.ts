@@ -85,7 +85,9 @@ export class WhiteBooksProvider implements GstProvider {
       legalName: str(pick(raw, "lgnm", "legalName", "legal_name", "nm")),
       tradeName: str(pick(raw, "tradeNam", "tradeName", "trade_name", "tradnm")),
       status: mapStatus(str(pick(raw, "sts", "status", "gstnStatus"))),
-      stateCd: str(pick(raw, "stj", "stateCd", "state_cd")) ?? deriveStateCd(gstin),
+      // The search payload only carries jurisdiction names (stj/stjCd), not a 2-digit
+      // state code — that IS the first two digits of the GSTIN.
+      stateCd: deriveStateCd(gstin),
       registrationDate: str(pick(raw, "rgdt", "registrationDate", "regDate")),
       lastUpdated: str(pick(raw, "lstupdt", "lastUpdate", "lastUpdated")),
       raw,
