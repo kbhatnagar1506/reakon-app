@@ -114,7 +114,7 @@ export default function PrivacyPage() {
 
           <Section num="5" title="WhiteBooks Integration — Data Flows">
             <p>
-              We use WhiteBooks (operated by BVM IT Consulting Services India Pvt Ltd) as our exclusive GSP for all GST portal
+              We use WhiteBooks (operated by BVM IT Consulting Services India Private Limited) as our exclusive GSP for all GST portal
               connectivity. Here is exactly how data flows:
             </p>
             <div className="space-y-3 mt-3">
@@ -134,7 +134,7 @@ export default function PrivacyPage() {
             <div className="space-y-4 mt-3">
               {[
                 {
-                  party: "WhiteBooks / BVM IT Consulting Services India Pvt Ltd",
+                  party: "WhiteBooks / BVM IT Consulting Services India Private Limited",
                   purpose: "To fetch GSTR-2A, GSTR-2B, and taxpayer data from GSTN on your behalf. They are our licensed data processor for GST connectivity.",
                 },
                 {

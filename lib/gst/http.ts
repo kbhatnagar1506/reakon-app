@@ -46,6 +46,8 @@ export interface WbRequestOpts {
   query?: Record<string, string | number | undefined | null>
   /** When present, injects gst_username/state_cd/txn/auth-token headers for a consented call. */
   ctx?: Partial<TaxpayerContext>
+  /** Call-specific headers (e.g. `otp` on authtoken). WhiteBooks puts most params in headers. */
+  extraHeaders?: Record<string, string>
   body?: unknown
   /** GET retries on transient errors. Default 3 for GET, 0 otherwise. */
   retries?: number
@@ -103,6 +105,7 @@ export async function wbRequest(opts: WbRequestOpts): Promise<WbResponse> {
   const cfg = loadConfig()
   const url = buildUrl(cfg, opts.path, opts.query)
   const headers = buildHeaders(cfg, opts.ctx)
+  if (opts.extraHeaders) Object.assign(headers, opts.extraHeaders)
   const maxRetries = opts.retries ?? (opts.method === "GET" ? 3 : 0)
   const dispatcher = whitebooksDispatcher()
 

@@ -110,11 +110,13 @@ export class WhiteBooksProvider implements GstProvider {
     otp: string,
     txn: string,
   ): Promise<AuthSession> {
+    // WhiteBooks demo: email in query, everything else (otp, txn, username, state_cd) in headers.
     const { raw } = await wbRequest({
       method: "GET",
       path: "/authentication/authtoken",
-      query: { gstin: ctx.gstin, otp, txn },
+      query: { gstin: ctx.gstin },
       ctx: { gstUsername: ctx.gstUsername, stateCd: deriveStateCd(ctx.gstin), txn },
+      extraHeaders: { otp },
     })
     return this.parseSession(raw, txn)
   }
@@ -141,17 +143,19 @@ export class WhiteBooksProvider implements GstProvider {
   }
 
   private parseSession(raw: unknown, fallbackTxn: string): AuthSession {
-    const authToken = str(pick(raw, "auth_token", "authtoken", "authToken", "token"))
-    if (!authToken) throw new GstError("gsp_error", "auth response did not contain an auth token", { raw })
+    // The txn IS the session credential (valid ~6h, sent on every call, re-stamped on
+    // refresh). A separate auth token is optional — keep it if present, don't require it.
     const txn = str(pick(raw, "txn", "trans", "transaction_id")) ?? fallbackTxn
+    if (!txn) throw new GstError("gsp_error", "auth response did not yield a session txn", { raw })
+    const authToken = str(pick(raw, "auth_token", "authtoken", "authToken", "token")) ?? undefined
     const sek = str(pick(raw, "sek", "session_key"))
-    // Expiry is usually implied (~6h) rather than returned; default to 6h from now.
+    // Expiry is implied (~6h) rather than returned; default to 6h from now.
     const expSecs = pick(raw, "expiry", "expires_in", "exp")
     const expiresAt =
       typeof expSecs === "number"
         ? new Date(Date.now() + expSecs * 1000)
         : new Date(Date.now() + SIX_HOURS_MS)
-    return { authToken, txn, sek, expiresAt, raw }
+    return { txn, authToken, sek, expiresAt, raw }
   }
 
   // ── Returns reads ─────────────────────────────────────────────

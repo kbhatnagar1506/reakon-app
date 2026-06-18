@@ -365,7 +365,7 @@ create table if not exists public.consents (
   -- The three DPDP consents captured at registration (app/page.tsx).
   -- Snapshot of the state asserted in THIS event.
   consent_terms       boolean not null default false,   -- terms & conditions
-  consent_gst_data    boolean not null default false,   -- GSTR-2A/2B via WhiteBooks (BVM IT Consulting Services India Pvt Ltd)
+  consent_gst_data    boolean not null default false,   -- GSTR-2A/2B via WhiteBooks (BVM IT Consulting Services India Private Limited)
   consent_whatsapp    boolean not null default false,   -- WhatsApp service communication (opt out via STOP)
 
   -- Provenance of THIS consent record — required to prove informed consent.

@@ -13,10 +13,15 @@ export interface TaxpayerContext {
   gstUsername: string
   /** First 2 digits of the GSTIN. ALWAYS derived from gstin, never trusted from a caller. */
   stateCd: string
-  /** Live GSTN auth token from the OTP exchange (how it is transmitted on data calls is VERIFY-pending). */
-  authToken?: string
-  /** Transaction id that ties the session together (received in the auth call). */
+  /**
+   * The session credential. Per WhiteBooks' own API demo, the `txn` generated at
+   * otprequest and validated by authtoken is what's "valid for 6 hours" and is sent
+   * on EVERY subsequent GST API call (and re-stamped by refreshtoken). So txn — not a
+   * separate token — is the live session. This is the value we store (encrypted) and refresh.
+   */
   txn?: string
+  /** Optional separate auth token, if a given call/response surfaces one (sent as a header when present). */
+  authToken?: string
   /** Session encryption key, if the GSP returns one. */
   sek?: string | null
 }
@@ -47,10 +52,12 @@ export interface AuthRequestResult {
   raw: unknown
 }
 
-/** Result of /authentication/authtoken or /refreshtoken — a live session. */
+/** Result of /authentication/authtoken or /refreshtoken — a live session keyed on txn. */
 export interface AuthSession {
-  authToken: string
+  /** The session credential, valid ~6h, sent on every subsequent call and re-stamped on refresh. */
   txn: string
+  /** Present only if the GSP returns a distinct auth token alongside the txn. */
+  authToken?: string
   expiresAt: Date
   sek?: string | null
   raw: unknown

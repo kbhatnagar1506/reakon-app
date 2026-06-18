@@ -72,7 +72,7 @@ export default function TermsPage() {
               <li>Receiving purchase bills and documents via WhatsApp and other channels.</li>
               <li>Extracting, validating, and structuring invoice data using AI (powered by Anthropic Claude API).</li>
               <li>
-                Connecting to the GST portal via WhiteBooks (BVM IT Consulting Services India Pvt Ltd), our licensed GST Suvidha Provider
+                Connecting to the GST portal via WhiteBooks (BVM IT Consulting Services India Private Limited), our licensed GST Suvidha Provider
                 (GSP), to fetch GSTR-2A, GSTR-2B, and taxpayer data.
               </li>
               <li>Reconciling your purchase data against your GSTR-2B and surfacing ITC at risk.</li>
@@ -125,7 +125,7 @@ export default function TermsPage() {
 
           <Section num="5" title="GST Portal Access, WhiteBooks, and Consent">
             <SubSection title="5.1 Our GSP Partner">
-              We access your GST data exclusively through WhiteBooks, operated by BVM IT Consulting Services India Pvt Ltd, a licensed
+              We access your GST data exclusively through WhiteBooks, operated by BVM IT Consulting Services India Private Limited, a licensed
               GSP empanelled by GSTN.
             </SubSection>
             <SubSection title="5.2 What We Access">
@@ -133,8 +133,8 @@ export default function TermsPage() {
               (static ITC statement, generated on the 14th), and taxpayer/GSTIN verification data for your vendors.
             </SubSection>
             <SubSection title="5.3 Your Consent and Control">
-              To enable GST data access, you must grant API access on the GST portal by selecting [CONFIRM PORTAL GSP LABEL — the GSP name WhiteBooks instructs customers to select on gst.gov.in]
-              as your authorised GSP. You retain full control and may revoke this access at any time
+              To enable GST data access, you must grant API access on the GST portal by selecting &quot;BVM IT Consulting Services India Private Limited&quot;
+              as your authorised GSP (this is WhiteBooks&apos; registered GSP name on the government portal). You retain full control and may revoke this access at any time
               directly on gst.gov.in. We do not retain your GSTN login credentials.
             </SubSection>
             <SubSection title="5.4 Scope Limitation">
