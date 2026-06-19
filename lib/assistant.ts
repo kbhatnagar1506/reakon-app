@@ -17,6 +17,8 @@
 
 import { GoogleGenAI, Type } from "@google/genai"
 import { createServerClient } from "@/lib/supabase/server"
+import { monthlySnapshot } from "@/lib/itc/stats"
+import { inr } from "@/lib/itc/format"
 
 // Re-use the same client init logic as lib/gemini.ts (API key or Vertex ADC).
 let _client: GoogleGenAI | null = null
@@ -206,7 +208,13 @@ Voice:
 - Plain English first. If you name a section, put it in brackets AFTER the plain explanation, never before.
 - Stay calm. Never perform enthusiasm. Let facts do the work. At most one "!" anywhere; prefer none.
 - No bullet lists with hyphens; use line breaks. Bold key figures with *asterisks*.
-- Never use: "Great question", "I understand your concern", "As per our records", "Please note that", "We apologise for the inconvenience", "Is there anything else", "Absolutely!", "Don't worry", "Rest assured". End in a clear state, not filler.`
+- Never use: "Great question", "I understand your concern", "As per our records", "Please note that", "We apologise for the inconvenience", "Is there anything else", "Absolutely!", "Don't worry", "Rest assured". End in a clear state, not filler.
+
+Close with ONE tight, analytical follow-up — always, except CA hand-offs:
+- It must EARN attention. Connect their question to a real number or pattern in THEIR data (you're given a month-to-date snapshot), flag a risk, or offer the sharper cut they'd actually want. Never a generic "anything else?".
+- The bar: "Your blocked credit is already *₹3,100* this month across 2 bills — want them itemised for your CA?" / "14 bills in, *₹84,200* claimable — want the vendor breakdown?" / "2 of your bills this month have GSTIN issues — want me to pull them up?"
+- ONE line. ONE question. Specific, not vague. If their data is genuinely empty, offer the single most useful next step instead (still one line).
+- Don't recite the whole snapshot — mine it for the single sharpest hook and lead with that.`
 
 export async function answerQuestion(opts: {
   question: string
@@ -245,6 +253,14 @@ export async function answerQuestion(opts: {
     }
   }
 
+  // Month-to-date snapshot so the answer can close with a sharp, data-grounded
+  // analytical follow-up instead of a generic "anything else?".
+  const snap = await monthlySnapshot(userId)
+  const snapshotContext =
+    `\n\n[Their month so far — mine this for ONE sharp closing follow-up, don't recite it: ` +
+    `${snap.bills} bills; ${inr(snap.claimable.total)} claimable (${snap.claimable.count}); ` +
+    `${inr(snap.blocked.total)} blocked (${snap.blocked.count}); ${snap.flagged} GSTIN issue(s).]`
+
   // Build conversation thread for the answerer
   const historyContents = history.map(m => ({
     role: m.role === "user" ? "user" as const : "model" as const,
@@ -253,7 +269,7 @@ export async function answerQuestion(opts: {
 
   const userTurn = {
     role: "user" as const,
-    parts: [{ text: question + context }],
+    parts: [{ text: question + context + snapshotContext }],
   }
 
   const res = await client().models.generateContent({

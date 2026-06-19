@@ -1,7 +1,11 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { Plug, ShieldCheck, Loader2, AlertTriangle, CheckCircle2, ArrowLeft, Clock } from "lucide-react"
+import {
+  Loader2, AlertTriangle, CheckCircle2, ArrowLeft, Clock,
+  Shield, Zap, BarChart3, ChevronDown, ChevronUp, RefreshCcw,
+  Plug, Building2
+} from "lucide-react"
 
 type ConnStatus = "none" | "pending_otp" | "active" | "expired" | "revoked"
 
@@ -16,19 +20,103 @@ interface ConnectionView {
 
 type Step = "status" | "form" | "otp"
 
-const STATUS_META: Record<ConnStatus, { label: string; cls: string }> = {
-  active:      { label: "Connected",      cls: "bg-green-50 text-green-700 border-green-200" },
-  pending_otp: { label: "Awaiting OTP",   cls: "bg-amber-50 text-amber-700 border-amber-200" },
-  expired:     { label: "Session expired", cls: "bg-orange-50 text-orange-700 border-orange-200" },
-  revoked:     { label: "Disconnected",   cls: "bg-gray-100 text-gray-600 border-gray-200" },
-  none:        { label: "Not connected",  cls: "bg-gray-100 text-gray-600 border-gray-200" },
-}
-
 function fmtTime(iso: string | null): string {
   if (!iso) return "—"
-  return new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+  return new Date(iso).toLocaleString("en-IN", {
+    day: "numeric", month: "short", year: "numeric",
+    hour: "2-digit", minute: "2-digit"
+  })
 }
 
+// ── Value props shown on the landing card ──────────────────────────────────
+const VALUE_PROPS = [
+  {
+    icon: Shield,
+    title: "ITC protected automatically",
+    desc: "Every bill you send is checked for blocked credits under Section 17(5) before you file.",
+  },
+  {
+    icon: BarChart3,
+    title: "2B reconciliation, live",
+    desc: "Reakon reads your GSTR-2B the day it drops and flags every mismatch.",
+  },
+  {
+    icon: Zap,
+    title: "Vendor alerts on WhatsApp",
+    desc: "Get notified the moment a vendor files — so you can claim on time.",
+  },
+]
+
+// ── Step progress indicator ────────────────────────────────────────────────
+function StepBar({ current }: { current: 1 | 2 }) {
+  return (
+    <div className="flex items-center gap-2 mb-6">
+      {[1, 2].map((n) => {
+        const done = n < current
+        const active = n === current
+        return (
+          <div key={n} className="flex items-center gap-2">
+            <div
+              className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-semibold transition-colors ${
+                done
+                  ? "bg-black text-white"
+                  : active
+                  ? "border-2 border-black text-black"
+                  : "border-2 border-gray-200 text-gray-300"
+              }`}
+            >
+              {done ? <CheckCircle2 className="w-3.5 h-3.5" /> : n}
+            </div>
+            <span className={`text-xs font-medium ${active ? "text-gray-900" : done ? "text-gray-400" : "text-gray-300"}`}>
+              {n === 1 ? "Enter credentials" : "Verify OTP"}
+            </span>
+            {n < 2 && (
+              <div className={`w-8 h-px mx-1 ${done ? "bg-black" : "bg-gray-200"}`} />
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
+// ── How-to-enable instructions (collapsible) ────────────────────────────────
+function ApiAccessGuide() {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="border border-gray-100 rounded-xl overflow-hidden">
+      <button
+        onClick={() => setOpen(!open)}
+        className="w-full flex items-center justify-between px-4 py-3 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer"
+      >
+        <span>How to enable API access on the GST portal</span>
+        {open ? <ChevronUp className="w-4 h-4 text-gray-400" /> : <ChevronDown className="w-4 h-4 text-gray-400" />}
+      </button>
+      {open && (
+        <div className="px-4 pb-4 pt-1 border-t border-gray-100 bg-gray-50">
+          <ol className="space-y-3 text-sm text-gray-600">
+            {[
+              <>Log in at <span className="font-mono text-gray-900">gst.gov.in</span> with your credentials.</>,
+              <>Go to <span className="font-medium text-gray-900">My Profile → Manage API Access</span>.</>,
+              <>Set access to <span className="font-medium text-gray-900">Yes</span> and duration to <span className="font-medium text-gray-900">30 days</span>.</>,
+              <>Select GSP: <span className="font-medium text-gray-900">BVM IT Consulting Services India Private Limited</span>.</>,
+              <>Save and come back here.</>,
+            ].map((step, i) => (
+              <li key={i} className="flex gap-3">
+                <span className="flex-shrink-0 w-5 h-5 rounded-full bg-black text-white text-[10px] font-bold flex items-center justify-center mt-0.5">
+                  {i + 1}
+                </span>
+                <span>{step}</span>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ── Main component ──────────────────────────────────────────────────────────
 export default function ConnectorsSection() {
   const [conn, setConn] = useState<ConnectionView | null>(null)
   const [loading, setLoading] = useState(true)
@@ -51,7 +139,7 @@ export default function ConnectorsSection() {
         if (data.connection?.status === "pending_otp") setStep("otp")
       }
     } catch {
-      /* leave conn null; card shows not-connected */
+      /* leave conn null */
     } finally {
       setLoading(false)
     }
@@ -122,175 +210,318 @@ export default function ConnectorsSection() {
 
   if (loading) {
     return (
-      <div className="flex items-center gap-2 text-sm text-gray-400 py-10">
-        <Loader2 className="w-4 h-4 animate-spin" /> Loading connectors…
+      <div className="flex items-center gap-2 text-sm text-gray-400 py-16">
+        <Loader2 className="w-4 h-4 animate-spin" /> Loading…
       </div>
     )
   }
 
   const status = conn?.status ?? "none"
-  const meta = STATUS_META[status]
   const isConnected = status === "active"
   const needsReconnect = status === "expired"
 
-  return (
-    <div className="bg-white border border-gray-200 rounded-xl overflow-hidden">
-      {/* Card header */}
-      <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-lg bg-black flex items-center justify-center flex-shrink-0">
-            <Plug className="w-5 h-5 text-white" />
-          </div>
-          <div>
-            <p className="font-semibold text-gray-900 text-sm">GST Portal</p>
-            <p className="text-xs text-gray-500">GSTR-2A / 2B via WhiteBooks (GSP)</p>
-          </div>
-        </div>
-        <span className={`text-xs font-medium px-2.5 py-1 rounded-full border ${meta.cls}`}>{meta.label}</span>
-      </div>
+  // ── Error banner ─────────────────────────────────────────────────────────
+  const ErrorBanner = error ? (
+    <div className="flex items-start gap-2.5 text-sm text-red-600 bg-red-50 border border-red-100 rounded-xl px-4 py-3 mb-5">
+      <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
+      <span>{error}</span>
+    </div>
+  ) : null
 
-      <div className="px-5 py-5">
-        {error && (
-          <div className="flex items-start gap-2 text-sm text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2 mb-4">
-            <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0" />
-            <span>{error}</span>
-          </div>
-        )}
+  // ── CONNECTED ─────────────────────────────────────────────────────────────
+  if (step === "status" && isConnected) {
+    return (
+      <div className="max-w-lg">
+        <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
+          {/* Top accent */}
+          <div className="h-1 bg-gradient-to-r from-black via-gray-700 to-gray-400" />
 
-        {/* CONNECTED */}
-        {step === "status" && isConnected && (
-          <div className="space-y-4">
-            <div className="flex items-center gap-2 text-sm text-green-700">
-              <CheckCircle2 className="w-4 h-4" />
-              <span>Your GST account is connected.</span>
+          <div className="p-6">
+            {/* Integration header */}
+            <div className="flex items-center gap-4 mb-6">
+              <div className="relative">
+                <div className="w-12 h-12 rounded-xl bg-black flex items-center justify-center">
+                  <Plug className="w-6 h-6 text-white" />
+                </div>
+                <div className="absolute -bottom-1 -right-1 w-5 h-5 bg-green-500 rounded-full flex items-center justify-center">
+                  <CheckCircle2 className="w-3 h-3 text-white" />
+                </div>
+              </div>
+              <div>
+                <p className="font-semibold text-gray-900">GST Portal</p>
+                <p className="text-sm text-gray-500">Connected via WhiteBooks (GSP)</p>
+              </div>
+              <span className="ml-auto text-xs font-medium px-2.5 py-1 rounded-full bg-green-50 text-green-700 border border-green-200">
+                Active
+              </span>
             </div>
-            <dl className="text-sm divide-y divide-gray-100 border border-gray-100 rounded-lg">
-              <Row label="GSTIN" value={conn?.gstin ?? "—"} mono />
-              {conn?.legalName && <Row label="Legal name" value={conn.legalName} />}
-              <Row label="Session active until" value={fmtTime(conn?.tokenExpiresAt ?? null)} />
-            </dl>
-            <p className="text-xs text-gray-400 flex items-center gap-1.5">
-              <Clock className="w-3.5 h-3.5" />
-              We keep this session alive automatically and only ask for a new OTP if it fully lapses.
-            </p>
+
+            {ErrorBanner}
+
+            {/* Data rows */}
+            <div className="space-y-1 mb-5">
+              <DataRow label="GSTIN" value={conn?.gstin ?? "—"} mono />
+              {conn?.legalName && <DataRow label="Legal name" value={conn.legalName} />}
+              <DataRow label="Session valid until" value={fmtTime(conn?.tokenExpiresAt ?? null)} />
+            </div>
+
+            {/* Auto-renew note */}
+            <div className="flex items-center gap-2 text-xs text-gray-400 bg-gray-50 rounded-xl px-4 py-3 mb-5">
+              <RefreshCcw className="w-3.5 h-3.5 flex-shrink-0" />
+              Sessions are renewed automatically. You'll only need to re-enter an OTP if the session fully lapses.
+            </div>
+
             <button
               onClick={handleDisconnect}
               disabled={submitting}
-              className="text-sm font-medium text-red-600 hover:text-red-700 disabled:opacity-50 cursor-pointer"
+              className="text-sm font-medium text-red-500 hover:text-red-600 disabled:opacity-50 cursor-pointer transition-colors"
             >
               {submitting ? "Working…" : "Disconnect"}
             </button>
           </div>
-        )}
+        </div>
+      </div>
+    )
+  }
 
-        {/* NOT CONNECTED / EXPIRED — intro + connect button */}
-        {step === "status" && !isConnected && (
-          <div className="space-y-4">
-            <p className="text-sm text-gray-600 leading-relaxed">
-              {needsReconnect
-                ? "Your GST session expired. Reconnect to resume reading your GSTR-2A / 2B."
-                : "Connect your GST account to let Reakon read your GSTR-2A / 2B and protect your Input Tax Credit."}
-            </p>
-            <div className="flex items-start gap-2 text-xs text-gray-500 bg-gray-50 border border-gray-100 rounded-lg px-3 py-2.5">
-              <ShieldCheck className="w-4 h-4 mt-0.5 flex-shrink-0 text-gray-400" />
+  // ── LANDING (not connected / expired) ────────────────────────────────────
+  if (step === "status") {
+    return (
+      <div className="max-w-lg">
+        <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
+          {/* Integration bar */}
+          <div className="flex items-center gap-3 px-6 py-5 border-b border-gray-100">
+            <div className="w-10 h-10 rounded-xl bg-black flex items-center justify-center flex-shrink-0">
+              <Plug className="w-5 h-5 text-white" />
+            </div>
+            <div className="flex-1">
+              <p className="font-semibold text-gray-900 text-sm">GST Portal</p>
+              <p className="text-xs text-gray-500">GSTR-2A / 2B via WhiteBooks (GSP)</p>
+            </div>
+            <span className={`text-xs font-medium px-2.5 py-1 rounded-full border ${
+              needsReconnect
+                ? "bg-orange-50 text-orange-600 border-orange-200"
+                : "bg-gray-100 text-gray-500 border-gray-200"
+            }`}>
+              {needsReconnect ? "Session expired" : "Not connected"}
+            </span>
+          </div>
+
+          <div className="px-6 py-5">
+            {ErrorBanner}
+
+            {needsReconnect ? (
+              <p className="text-sm text-gray-600 mb-5">
+                Your GST session expired. Reconnect to resume reading your GSTR-2A / 2B and protecting your ITC.
+              </p>
+            ) : (
+              <>
+                {/* Value props */}
+                <div className="space-y-4 mb-6">
+                  {VALUE_PROPS.map(({ icon: Icon, title, desc }) => (
+                    <div key={title} className="flex items-start gap-3.5">
+                      <div className="w-8 h-8 rounded-lg bg-gray-100 flex items-center justify-center flex-shrink-0 mt-0.5">
+                        <Icon className="w-4 h-4 text-gray-700" />
+                      </div>
+                      <div>
+                        <p className="text-sm font-semibold text-gray-900">{title}</p>
+                        <p className="text-xs text-gray-500 mt-0.5 leading-relaxed">{desc}</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+
+            {/* Security note */}
+            <div className="flex items-start gap-2.5 text-xs text-gray-500 bg-gray-50 border border-gray-100 rounded-xl px-4 py-3 mb-5">
+              <Shield className="w-3.5 h-3.5 mt-0.5 flex-shrink-0 text-gray-400" />
               <span>
-                We never see your GST password. An OTP is sent by the GST portal to your registered mobile/email; you
-                enter it here. You can disconnect anytime.
+                We never store your GST password. The OTP is sent by the GST portal directly to your registered mobile/email. You can disconnect anytime.
               </span>
             </div>
+
             <button
               onClick={() => { setError(""); setStep("form") }}
-              className="h-11 px-5 text-sm font-medium text-white bg-black rounded-lg hover:opacity-90 cursor-pointer"
+              className="w-full h-12 text-sm font-semibold text-white bg-black rounded-xl hover:opacity-90 transition-opacity cursor-pointer"
             >
               {needsReconnect ? "Reconnect GST account" : "Connect GST account"}
             </button>
           </div>
-        )}
+        </div>
+      </div>
+    )
+  }
 
-        {/* FORM — GSTIN + username */}
-        {step === "form" && (
-          <div className="space-y-4">
-            <button onClick={() => { setStep("status"); setError("") }} className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 cursor-pointer">
-              <ArrowLeft className="w-4 h-4" /> Back
+  // ── FORM ──────────────────────────────────────────────────────────────────
+  if (step === "form") {
+    const gstinValid = gstin.length === 15
+    const canSubmit = gstinValid && gstUsername.trim().length > 0 && !submitting
+
+    return (
+      <div className="max-w-lg">
+        <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
+          {/* Header */}
+          <div className="flex items-center gap-3 px-6 py-5 border-b border-gray-100">
+            <button
+              onClick={() => { setStep("status"); setError("") }}
+              className="w-8 h-8 rounded-lg hover:bg-gray-100 flex items-center justify-center transition-colors cursor-pointer"
+            >
+              <ArrowLeft className="w-4 h-4 text-gray-600" />
             </button>
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-gray-700">GSTIN</label>
-              <input
-                value={gstin}
-                onChange={(e) => setGstin(e.target.value.toUpperCase().replace(/\s/g, ""))}
-                maxLength={15}
-                placeholder="27AAAAA0000A1Z5"
-                className="w-full h-12 px-3 border border-gray-200 rounded-lg focus:border-black focus:outline-none text-sm font-mono tracking-wide"
-              />
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-lg bg-black flex items-center justify-center">
+                <Plug className="w-4 h-4 text-white" />
+              </div>
+              <span className="font-semibold text-gray-900 text-sm">Connect GST Portal</span>
             </div>
-            <div className="space-y-2">
-              <label className="text-sm font-medium text-gray-700">GST portal username</label>
+          </div>
+
+          <div className="px-6 py-5">
+            <StepBar current={1} />
+
+            {ErrorBanner}
+
+            {/* GSTIN */}
+            <div className="space-y-1.5 mb-4">
+              <label className="text-sm font-medium text-gray-800">GSTIN</label>
+              <div className="relative">
+                <input
+                  value={gstin}
+                  onChange={(e) => setGstin(e.target.value.toUpperCase().replace(/\s/g, ""))}
+                  maxLength={15}
+                  placeholder="27AAAAA0000A1Z5"
+                  className={`w-full h-12 px-4 border rounded-xl focus:outline-none text-sm font-mono tracking-widest transition-colors ${
+                    gstin.length > 0 && !gstinValid
+                      ? "border-red-300 focus:border-red-400 bg-red-50"
+                      : gstinValid
+                      ? "border-green-300 focus:border-green-400"
+                      : "border-gray-200 focus:border-black"
+                  }`}
+                />
+                {gstinValid && (
+                  <CheckCircle2 className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-green-500" />
+                )}
+              </div>
+              {gstin.length > 0 && !gstinValid && (
+                <p className="text-xs text-red-500">GSTIN must be 15 characters</p>
+              )}
+            </div>
+
+            {/* Username */}
+            <div className="space-y-1.5 mb-5">
+              <label className="text-sm font-medium text-gray-800">GST portal username</label>
               <input
                 value={gstUsername}
                 onChange={(e) => setGstUsername(e.target.value)}
                 placeholder="Your gst.gov.in login username"
-                className="w-full h-12 px-3 border border-gray-200 rounded-lg focus:border-black focus:outline-none text-sm"
+                className="w-full h-12 px-4 border border-gray-200 rounded-xl focus:border-black focus:outline-none text-sm transition-colors"
               />
-              <p className="text-xs text-gray-400">
-                The username you use to log in at gst.gov.in. First enable API access there: My Profile → Manage API
-                Access → Yes (set duration to 30 days), and select GSP <span className="font-medium">BVM IT Consulting Services India Private Limited</span>.
-              </p>
             </div>
+
+            {/* Collapsible how-to */}
+            <div className="mb-5">
+              <ApiAccessGuide />
+            </div>
+
             <button
               onClick={handleStart}
-              disabled={submitting || gstin.length !== 15 || !gstUsername.trim()}
-              className="h-11 px-5 text-sm font-medium text-white bg-black rounded-lg hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer inline-flex items-center gap-2"
+              disabled={!canSubmit}
+              className="w-full h-12 text-sm font-semibold text-white bg-black rounded-xl hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity cursor-pointer inline-flex items-center justify-center gap-2"
             >
               {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
               {submitting ? "Sending OTP…" : "Send OTP"}
             </button>
           </div>
-        )}
+        </div>
+      </div>
+    )
+  }
 
-        {/* OTP */}
-        {step === "otp" && (
-          <div className="space-y-4">
-            <button onClick={() => { setStep("form"); setError("") }} className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 cursor-pointer">
-              <ArrowLeft className="w-4 h-4" /> Back
-            </button>
+  // ── OTP ───────────────────────────────────────────────────────────────────
+  return (
+    <div className="max-w-lg">
+      <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
+        {/* Header */}
+        <div className="flex items-center gap-3 px-6 py-5 border-b border-gray-100">
+          <button
+            onClick={() => { setStep("form"); setError("") }}
+            className="w-8 h-8 rounded-lg hover:bg-gray-100 flex items-center justify-center transition-colors cursor-pointer"
+          >
+            <ArrowLeft className="w-4 h-4 text-gray-600" />
+          </button>
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-black flex items-center justify-center">
+              <Plug className="w-4 h-4 text-white" />
+            </div>
+            <span className="font-semibold text-gray-900 text-sm">Connect GST Portal</span>
+          </div>
+        </div>
+
+        <div className="px-6 py-5">
+          <StepBar current={2} />
+
+          {ErrorBanner}
+
+          {/* OTP prompt */}
+          <div className="text-center mb-6">
+            {pendingLegalName && (
+              <div className="inline-flex items-center gap-2 bg-gray-100 rounded-full px-3 py-1.5 mb-4">
+                <Building2 className="w-3.5 h-3.5 text-gray-500" />
+                <span className="text-xs font-medium text-gray-700">{pendingLegalName}</span>
+              </div>
+            )}
             <p className="text-sm text-gray-600">
-              The GST portal sent a 6-digit OTP to the mobile/email registered for
-              {pendingLegalName ? <> <span className="font-medium">{pendingLegalName}</span></> : " this GSTIN"}. Enter it
-              to finish connecting.
+              The GST portal sent a 6-digit OTP to the mobile/email registered for this GSTIN.
             </p>
+          </div>
+
+          {/* OTP input */}
+          <div className="mb-2">
             <input
               value={otp}
               onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
               maxLength={8}
               inputMode="numeric"
-              placeholder="• • • • • •"
-              className="w-full h-12 px-3 border border-gray-200 rounded-lg focus:border-black focus:outline-none text-base text-center tracking-[0.4em]"
+              placeholder="— — — — — —"
+              className="w-full h-16 px-4 border-2 border-gray-200 rounded-xl focus:border-black focus:outline-none text-2xl text-center tracking-[0.6em] font-mono transition-colors"
             />
-            <div className="flex items-center gap-3">
-              <button
-                onClick={handleVerify}
-                disabled={submitting || otp.length < 4}
-                className="h-11 px-5 text-sm font-medium text-white bg-black rounded-lg hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer inline-flex items-center gap-2"
-              >
-                {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
-                {submitting ? "Connecting…" : "Verify & Connect"}
-              </button>
-              <button onClick={handleStart} disabled={submitting} className="text-sm text-gray-500 hover:text-gray-900 disabled:opacity-50 cursor-pointer">
-                Resend OTP
-              </button>
-            </div>
           </div>
-        )}
+          <div className="flex justify-end mb-6">
+            <button
+              onClick={handleStart}
+              disabled={submitting}
+              className="text-xs text-gray-400 hover:text-gray-700 disabled:opacity-50 cursor-pointer transition-colors"
+            >
+              Resend OTP
+            </button>
+          </div>
+
+          <button
+            onClick={handleVerify}
+            disabled={submitting || otp.length < 4}
+            className="w-full h-12 text-sm font-semibold text-white bg-black rounded-xl hover:opacity-90 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity cursor-pointer inline-flex items-center justify-center gap-2"
+          >
+            {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
+            {submitting ? "Connecting…" : "Verify & Connect"}
+          </button>
+
+          <div className="flex items-center gap-2 text-xs text-gray-400 justify-center mt-4">
+            <Shield className="w-3 h-3" />
+            OTP is entered directly here — we never see your GST password
+          </div>
+        </div>
       </div>
     </div>
   )
 }
 
-function Row({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+// ── Data row helper ──────────────────────────────────────────────────────────
+function DataRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
-    <div className="flex justify-between items-center px-3.5 py-2.5">
-      <span className="text-gray-500">{label}</span>
-      <span className={`font-medium text-gray-900 ${mono ? "font-mono text-xs" : ""}`}>{value}</span>
+    <div className="flex justify-between items-center px-4 py-3 bg-gray-50 rounded-xl">
+      <span className="text-xs font-medium text-gray-400 uppercase tracking-wide">{label}</span>
+      <span className={`text-sm font-semibold text-gray-900 ${mono ? "font-mono" : ""}`}>{value}</span>
     </div>
   )
 }

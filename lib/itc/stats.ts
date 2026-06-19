@@ -93,6 +93,36 @@ export async function vendorBillCount(userId: string, vendorName: string): Promi
   return count ?? 0
 }
 
+/** How many bills the user has sent this month (any processed document). */
+export async function billCountThisMonth(userId: string): Promise<number> {
+  const supabase = createServerClient()
+  const { count } = await supabase
+    .from("document_extractions")
+    .select("*", { count: "exact", head: true })
+    .eq("user_id", userId)
+    .eq("status", "done")
+    .gte("created_at", istMonthStartIso())
+  return count ?? 0
+}
+
+export interface MonthlySnapshot {
+  claimable: Tally
+  blocked: Tally
+  flagged: number
+  bills: number
+}
+
+/** Compact month-to-date picture, for grounding analytical follow-ups in Q&A. */
+export async function monthlySnapshot(userId: string): Promise<MonthlySnapshot> {
+  const [claimable, blocked, flagged, bills] = await Promise.all([
+    monthlyClaimableItc(userId),
+    monthlyBlockedTally(userId),
+    monthlyFlaggedCount(userId),
+    billCountThisMonth(userId),
+  ])
+  return { claimable, blocked, flagged, bills }
+}
+
 /** Bills flagged for review (invalid/cancelled GSTIN) this month. */
 export async function monthlyFlaggedCount(userId: string): Promise<number> {
   const supabase = createServerClient()
