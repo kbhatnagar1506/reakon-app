@@ -8,10 +8,17 @@ import { createServerClient } from "@/lib/supabase/server"
 import {
   extractDocumentFields,
   saveExtraction,
+  saveItcVerdict,
   markExtractionFailed,
-  formatExtractionMessage,
-  LOW_CONFIDENCE_MESSAGE,
+  findDuplicateExtraction,
 } from "@/lib/extract"
+import { classifyItc } from "@/lib/itc/engine"
+import { buildItcMessages, LOW_CONFIDENCE_MESSAGE } from "@/lib/itc/messages"
+import { pickFollowUp, markFollowupSent } from "@/lib/itc/followups"
+import { setPendingAction } from "@/lib/followups/state"
+import { handlePendingReply } from "@/lib/followups/replies"
+import { bumpIngestWindow, armBatchFlush, BURST_THRESHOLD } from "@/lib/followups/batch"
+import { getProvider, type GstinStatus } from "@/lib/gst"
 import { fetchConversationHistory, answerQuestion } from "@/lib/assistant"
 
 const { validateRequest } = twilio
@@ -28,7 +35,42 @@ const EXTRACTABLE = new Set([
   "image/png",
 ])
 
-/** Fire-and-forget extraction pipeline. Never throws — errors sent to user via WhatsApp. */
+/** Live vendor-GSTIN registration check. Fail-open: any error/timeout → "Unknown"
+ *  so a WhiteBooks blip never blocks or delays Message 2. */
+async function checkVendorGstinStatus(gstin: string): Promise<GstinStatus> {
+  try {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("gstin check timeout")), 6000)
+    })
+    try {
+      const res = await Promise.race([getProvider().searchGstin(gstin), timeout])
+      return res.status
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+  } catch (e) {
+    console.error("[itc] vendor GSTIN check failed:", e instanceof Error ? e.message : e)
+    return "Unknown"
+  }
+}
+
+/** Is the user's own GST account connected and live? (controls the claimable copy) */
+async function isGstConnected(userId: string): Promise<boolean> {
+  const supabase = createServerClient()
+  const { data } = await supabase
+    .from("gst_credentials")
+    .select("status, token_expires_at")
+    .eq("user_id", userId)
+    .maybeSingle()
+  if (!data || data.status !== "active") return false
+  return !data.token_expires_at || new Date(data.token_expires_at).getTime() > Date.now()
+}
+
+/** Fire-and-forget extraction + ITC verdict pipeline. Never throws — errors sent to user via WhatsApp.
+ *  When `hold` is set (batch mode), the verdict is still extracted/classified/persisted, but no
+ *  per-doc message is sent — the batch flush sends one summary instead. The live GSTIN check is
+ *  skipped under hold to avoid hammering WhiteBooks during a bulk dump. */
 function runExtractionAsync(opts: {
   documentId: string
   userId: string
@@ -36,28 +78,58 @@ function runExtractionAsync(opts: {
   bytes: Buffer
   mimeType: string
   userGstin: string | null
+  hold?: boolean
 }) {
-  const { documentId, userId, phone, bytes, mimeType, userGstin } = opts
+  const { documentId, userId, phone, bytes, mimeType, userGstin, hold } = opts
   ;(async () => {
     try {
       const result = await extractDocumentFields({ bytes, mimeType, userGstin })
       await saveExtraction({ documentId, userId, result })
-      // Message 2: clean receipt when confident; otherwise ask for a clearer copy
-      // rather than showing figures we don't trust.
-      await sendMessage({
-        phone,
-        body: result.needs_review ? LOW_CONFIDENCE_MESSAGE : formatExtractionMessage(result),
-        userId,
+
+      // Don't run the ITC verdict on figures we don't trust — ask for a clearer copy.
+      if (result.needs_review) {
+        if (!hold) await sendMessage({ phone, body: LOW_CONFIDENCE_MESSAGE, userId })
+        return
+      }
+
+      // Run the ITC decision engine BEFORE Message 2: the user gets the verdict
+      // (blocked / claimable / GSTIN issue / RCM / duplicate) without having to ask.
+      const duplicateOfDocId = await findDuplicateExtraction({ userId, documentId, result })
+      const verdict = await classifyItc(result, {
+        isDuplicate: !!duplicateOfDocId,
+        checkGstinStatus: hold ? undefined : checkVendorGstinStatus,
       })
+      await saveItcVerdict({ documentId, result, verdict })
+
+      // Batch mode: the summary covers this doc — no per-doc message or offer.
+      if (hold) return
+
+      const gstConnected = await isGstConnected(userId)
+      const { message2 } = buildItcMessages(result, verdict, { gstConnected })
+      const followUp = await pickFollowUp({ result, verdict, userId, gstConnected, duplicateOfDocId })
+
+      await sendMessage({ phone, body: message2, userId })
+      if (followUp) {
+        if (followUp.message3) await sendMessage({ phone, body: followUp.message3, userId })
+        await setPendingAction(userId, {
+          action_type: followUp.action,
+          document_id: documentId,
+          payload: followUp.payload,
+        })
+        if (followUp.isValueHook) await markFollowupSent(userId, followUp.action)
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
       console.error(`[extract] document ${documentId} failed:`, msg)
       await markExtractionFailed({ documentId, userId, error: msg })
-      await sendMessage({
-        phone,
-        body: LOW_CONFIDENCE_MESSAGE,
-        userId,
-      }).catch(() => {})
+      // In batch mode the summary reports unreadable docs; don't spam per-doc.
+      if (!hold) {
+        await sendMessage({
+          phone,
+          body: LOW_CONFIDENCE_MESSAGE,
+          userId,
+        }).catch(() => {})
+      }
     }
   })()
 }
@@ -163,14 +235,30 @@ export async function POST(req: NextRequest) {
         continue
       }
 
-      // Message 1: instant ack (before Gemini runs) so the user never sits in
-      // silence while extraction takes 10-30s. Then kick off async extraction.
+      // Burst detection: docs 1..BURST get an instant ack + individual verdict;
+      // past that we send ONE "batch incoming" notice and hold the rest for a
+      // single summary, so a 250-invoice dump isn't 250 notifications.
       if (documentId && realMime && EXTRACTABLE.has(realMime)) {
-        await sendMessage({
-          phone: localPhone,
-          body: "✅ Got it. Reading your bill now...",
-          userId: user.id,
-        })
+        const { docCount } = await bumpIngestWindow(user.id)
+        const hold = docCount > BURST_THRESHOLD
+
+        if (!hold) {
+          // Message 1: instant ack (before Gemini runs) so the user never sits in
+          // silence while extraction takes 10-30s.
+          await sendMessage({
+            phone: localPhone,
+            body: "✅ Got it. Reading your bill now...",
+            userId: user.id,
+          })
+        } else if (docCount === BURST_THRESHOLD + 1) {
+          // Exactly one webhook sees the threshold crossing (atomic count) — notice once.
+          await sendMessage({
+            phone: localPhone,
+            body: "📥 Got a batch — I'll read these and send one summary when you're done.",
+            userId: user.id,
+          })
+        }
+        if (hold) armBatchFlush(user.id, localPhone)
 
         runExtractionAsync({
           documentId,
@@ -179,6 +267,7 @@ export async function POST(req: NextRequest) {
           bytes: Buffer.from(rawBytes),
           mimeType: realMime,
           userGstin: user.gstin ?? null,
+          hold,
         })
       } else if (documentId) {
         // Saved but can't extract (XLSX, DOCX, etc.) — just ack
@@ -195,9 +284,18 @@ export async function POST(req: NextRequest) {
     if (numMedia === 0 && msgBody?.trim()) {
       ;(async () => {
         try {
+          const text = msgBody.trim()
+
+          // Is this a reply to an offer we sent? If so, execute it and stop.
+          const actionReply = await handlePendingReply({ userId: user.id, text })
+          if (actionReply) {
+            await sendMessage({ phone: localPhone, body: actionReply, userId: user.id })
+            return
+          }
+
           const history = await fetchConversationHistory(user.id)
           const reply   = await answerQuestion({
-            question: msgBody.trim(),
+            question: text,
             userId:   user.id,
             history,
           })

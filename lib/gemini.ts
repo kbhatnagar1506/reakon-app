@@ -59,6 +59,9 @@ export type ExtractionFields = {
   document_type: "tax_invoice" | "bill_of_supply" | "credit_note" | "debit_note" | "receipt" | "utility_bill" | "other"
   vendor_name: string | null
   vendor_gstin: string | null
+  /** The supplier GSTIN exactly as printed (pre-normalization). A non-null raw with a
+   *  null normalized vendor_gstin means a malformed/fake number on the bill. */
+  vendor_gstin_raw: string | null
   vendor_address: string | null
   buyer_name: string | null
   buyer_gstin: string | null
@@ -73,6 +76,8 @@ export type ExtractionFields = {
   cess_amount: number | null
   total_amount: number | null
   currency: string
+  /** True only when the invoice itself says tax is payable under reverse charge (RCM). */
+  reverse_charge: boolean
   confidence: number               // 0..1, model self-reported
 }
 
@@ -118,6 +123,7 @@ const responseSchema = {
     cess_amount:     { type: Type.NUMBER, nullable: true },
     total_amount:    { type: Type.NUMBER, nullable: true },
     currency:        { type: Type.STRING },
+    reverse_charge:  { type: Type.BOOLEAN },
     confidence:      { type: Type.NUMBER },
   },
   required: ["document_type", "currency", "confidence", "line_items"],
@@ -126,7 +132,7 @@ const responseSchema = {
     "buyer_name", "buyer_gstin", "invoice_number", "invoice_date",
     "place_of_supply", "line_items", "taxable_amount", "cgst_amount",
     "sgst_amount", "igst_amount", "cess_amount", "total_amount",
-    "currency", "confidence",
+    "currency", "reverse_charge", "confidence",
   ],
 }
 
@@ -141,6 +147,8 @@ Rules:
 - invoice_date must be YYYY-MM-DD. Convert from DD/MM/YYYY or any Indian format.
 - taxable_amount is the total taxable value before tax. cgst/sgst/igst/cess are the tax amounts. total_amount is the final invoice total (grand total / amount payable).
 - For intra-state supply you'll see CGST + SGST; for inter-state you'll see IGST. Leave the others null.
+- vendor_gstin: read the SUPPLIER's GSTIN exactly as printed, character by character, even if it looks malformed or fails the format — do not "fix" it and do not blank it out just because it looks wrong. Use null only when no supplier GSTIN is printed at all.
+- reverse_charge: true ONLY if the document explicitly indicates tax is payable under reverse charge (e.g. "Tax payable under reverse charge: Yes", "RCM applicable", reverse-charge note). Otherwise false.
 - confidence: your 0..1 confidence in the overall extraction. Be honest — use < 0.6 for blurry, partial, cropped, or hard-to-read documents.
 - Use null for any field genuinely not present on the document. Never invent values.`
 
@@ -221,10 +229,16 @@ export async function extractDocument(opts: {
     throw new Error("Gemini returned non-JSON output")
   }
 
+  const vendorGstinRaw =
+    typeof parsed.vendor_gstin === "string" && parsed.vendor_gstin.trim()
+      ? parsed.vendor_gstin.trim()
+      : null
+
   const fields: ExtractionFields = {
     document_type: (parsed.document_type as ExtractionFields["document_type"]) ?? "other",
     vendor_name:     (parsed.vendor_name as string) ?? null,
     vendor_gstin:    normGstin((parsed.vendor_gstin as string) ?? null),
+    vendor_gstin_raw: vendorGstinRaw,
     vendor_address:  (parsed.vendor_address as string) ?? null,
     buyer_name:      (parsed.buyer_name as string) ?? null,
     buyer_gstin:     normGstin((parsed.buyer_gstin as string) ?? null),
@@ -248,6 +262,7 @@ export async function extractDocument(opts: {
     cess_amount:    coerceNum(parsed.cess_amount),
     total_amount:   coerceNum(parsed.total_amount),
     currency:       (parsed.currency as string) ?? "INR",
+    reverse_charge: parsed.reverse_charge === true,
     confidence:     coerceNum(parsed.confidence) ?? 0,
   }
 

@@ -2,11 +2,14 @@
 //
 // Webhook-facing extraction module. The single Gemini call (OCR + classification
 // + DB-shaped JSON) lives in lib/gemini.ts and runs via Vertex AI (ADC auth, no
-// API key). This module persists the result to document_extractions and formats
-// the WhatsApp confirmation.
+// API key). This module persists the result to document_extractions.
+//
+// The ITC verdict + WhatsApp copy now live in lib/itc/* (engine + messages); this
+// module only owns extraction, persistence, and duplicate detection.
 
 import { createServerClient } from "@/lib/supabase/server"
 import { extractDocument, type ExtractionResult } from "@/lib/gemini"
+import type { ItcVerdict } from "@/lib/itc/engine"
 
 export type { ExtractionResult } from "@/lib/gemini"
 
@@ -67,6 +70,60 @@ export async function saveExtraction(opts: {
   if (error) throw new Error(`saveExtraction failed: ${error.message}`)
 }
 
+/**
+ * Persist the ITC verdict onto the extraction row (separate from saveExtraction
+ * because the verdict is computed after — it needs the live GSTIN check). Powers
+ * the follow-up aggregates and the dashboard "needs review" queue.
+ */
+export async function saveItcVerdict(opts: {
+  documentId: string
+  result: ExtractionResult
+  verdict: ItcVerdict
+}): Promise<void> {
+  const { documentId, result, verdict } = opts
+  const gst = [result.cgst_amount, result.sgst_amount, result.igst_amount, result.cess_amount]
+    .filter((x): x is number => x !== null)
+    .reduce((a, b) => a + b, 0)
+  // Only purchases carry an ITC amount; a duplicate must not double-count.
+  const isPurchaseLike = result.direction !== "sales"
+  const carriesAmount = isPurchaseLike && verdict.scenario !== "duplicate"
+
+  const supabase = createServerClient()
+  const { error } = await supabase
+    .from("document_extractions")
+    .update({
+      itc_scenario:       verdict.scenario,
+      itc_blocked:        verdict.scenario === "blocked",
+      itc_amount:         carriesAmount ? gst : null,
+      blocked_category:   verdict.category?.key ?? null,
+      flagged_for_review: verdict.scenario === "invalid_gstin" || verdict.scenario === "cancelled_gstin",
+    })
+    .eq("document_id", documentId)
+  if (error) throw new Error(`saveItcVerdict failed: ${error.message}`)
+}
+
+/** Reload the full extraction result (from raw_ocr) for re-classification, e.g.
+ *  when a "yes, it's a corrected version" reply promotes a duplicate to the keeper. */
+export async function loadExtractionResult(documentId: string): Promise<ExtractionResult | null> {
+  const supabase = createServerClient()
+  const { data } = await supabase
+    .from("document_extractions")
+    .select("raw_ocr")
+    .eq("document_id", documentId)
+    .maybeSingle()
+  const raw = data?.raw_ocr as ExtractionResult | undefined
+  return raw && typeof raw === "object" ? raw : null
+}
+
+/** Mark an extraction as superseded by a corrected re-send (stops it counting). */
+export async function markSuperseded(documentId: string): Promise<void> {
+  const supabase = createServerClient()
+  await supabase
+    .from("document_extractions")
+    .update({ itc_scenario: "superseded", itc_amount: null, flagged_for_review: false })
+    .eq("document_id", documentId)
+}
+
 /** Record a failed extraction so the dashboard can flag it for manual entry. */
 export async function markExtractionFailed(opts: {
   documentId: string
@@ -87,72 +144,32 @@ export async function markExtractionFailed(opts: {
   )
 }
 
-// ---- WhatsApp messages -----------------------------------------------------
-//
-// Two-message flow per document:
-//   1. Instant ack (sent from the inbound webhook before Gemini runs):
-//      "✅ Got it. Reading your bill now..."
-//   2. Extraction receipt (this module): the "we read your bill" confirmation.
-//
-// A third "ITC status" message is intentionally NOT sent yet — it needs the GST
-// connector (GSTR-1/2B) which doesn't exist. Don't promise filing checks here,
-// and don't offer ok/fix/P/S replies (reply handling isn't built yet either).
-
-function inr(n: number | null): string {
-  if (n === null) return "—"
-  return "₹" + n.toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 2 })
-}
-
-const TYPE_LABEL: Record<string, string> = {
-  tax_invoice:    "Tax invoice",
-  bill_of_supply: "Bill of supply",
-  credit_note:    "Credit note",
-  debit_note:     "Debit note",
-  receipt:        "Receipt",
-  utility_bill:   "Utility bill",
-  other:          "Document",
-}
-
-function totalGst(r: ExtractionResult): number | null {
-  const parts = [r.cgst_amount, r.sgst_amount, r.igst_amount, r.cess_amount].filter(
-    (x): x is number => x !== null
-  )
-  return parts.length ? parts.reduce((a, b) => a + b, 0) : null
-}
-
-/** Sent when extraction failed or was too low-confidence to trust the figures. */
-export const LOW_CONFIDENCE_MESSAGE =
-  "📄 We received your document but couldn't read it clearly.\n\n" +
-  "Could you resend it as a sharper photo or a PDF?"
-
 /**
- * Message 2 — the extraction receipt ("we read your bill").
- * Clean, no ITC/filing claims, no reply prompts (reply handling not built yet).
+ * Has this user already sent this exact invoice? Matches on invoice_number plus
+ * the vendor (GSTIN when present, else name), excluding the current document.
+ * Returns the prior document's id (so a "yes, it's corrected" reply can supersede
+ * it), or null when there's no match / no invoice number to match on.
  */
-export function formatExtractionMessage(r: ExtractionResult): string {
-  const noun = TYPE_LABEL[r.document_type] ?? "Document"
+export async function findDuplicateExtraction(opts: {
+  userId: string
+  documentId: string
+  result: ExtractionResult
+}): Promise<string | null> {
+  const { userId, documentId, result } = opts
+  if (!result.invoice_number) return null
 
-  // For a sale we issued, the counterparty is the buyer; otherwise it's the
-  // vendor who issued the document to us. (Direction stays "unknown" until the
-  // user's GSTIN is on file — "from <vendor>" is still correct then, the doc
-  // came from them.)
-  const isSale = r.direction === "sales"
-  const party  = isSale ? r.buyer_name : r.vendor_name
-  const prep   = isSale ? "to" : "from"
+  const supabase = createServerClient()
+  let q = supabase
+    .from("document_extractions")
+    .select("document_id")
+    .eq("user_id", userId)
+    .eq("status", "done")
+    .eq("invoice_number", result.invoice_number)
+    .neq("document_id", documentId)
 
-  const gst = totalGst(r)
+  if (result.vendor_gstin) q = q.eq("vendor_gstin", result.vendor_gstin)
+  else if (result.vendor_name) q = q.ilike("vendor_name", result.vendor_name)
 
-  const lines: string[] = []
-  lines.push(party ? `📄 ${noun} ${prep} *${party}*` : `📄 ${noun} received`)
-
-  const idParts = [r.invoice_number ? `#${r.invoice_number}` : null, r.invoice_date].filter(Boolean)
-  if (idParts.length) lines.push(idParts.join(" · "))
-
-  if (r.total_amount !== null) lines.push(`Amount: ${inr(r.total_amount)}`)
-  if (gst !== null)            lines.push(`GST paid: ${inr(gst)}`)
-
-  lines.push("")
-  lines.push("Saved to your Reakon register 📋")
-
-  return lines.join("\n")
+  const { data } = await q.order("created_at", { ascending: false }).limit(1)
+  return data && data.length ? (data[0].document_id as string) : null
 }
