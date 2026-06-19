@@ -8,22 +8,33 @@
 // "is the credit available" (did the vendor file GSTR-1 / does it show in 2B) —
 // that needs the connected GST account and is deferred honestly in the copy.
 //
-// LEGAL TABLE PROVENANCE: the BLOCKED_CATEGORIES below were produced by a design
-// pass and then ADVERSARIALLY VERIFIED by a GST-practitioner review that removed
-// several over-broad HSN prefixes which would have wrongly stripped legitimate
-// ITC (food GOODS 2106/2202, all-of-healthcare 9993, cement/steel chapters,
-// trade-association memberships, broad general-insurance/financial codes).
-//
-// MATCHER RULE (load-bearing): a category HARD-BLOCKS a line only when the line's
-// hsn_sac startsWith one of that category's hsnPrefixes. The prefixes were
-// deliberately narrowed to precise blocked SERVICE/asset codes. A keyword-only
-// match is ADVISORY ("possible block — confirm") and never changes the headline
-// verdict, because keywords like "repair"/"insurance"/"construction" also hit
-// fully-eligible purchases. Categories with empty hsnPrefixes therefore never
-// auto-block (personal use, gifts/write-offs, CSR, own composition) — by design.
+// S.17(5) CLASSIFICATION: uses a Gemini Flash call with structured output so the
+// model can read all available signals — vendor name, line-item descriptions, HSN/SAC
+// codes, and document context — and make a holistic judgment. This catches cases the
+// rule engine can't (e.g. "HAR HAR MAHADEV RESTAURANT" with no SAC code on the bill).
+// The BLOCKED_CATEGORIES table is passed verbatim into the prompt as the legal source
+// of truth so the model cannot hallucinate new categories.
 
+import { GoogleGenAI, Type } from "@google/genai"
 import type { ExtractionResult } from "@/lib/gemini"
 import type { GstinStatus } from "@/lib/gst/types"
+
+// ── Gemini client (same pattern as lib/gemini.ts) ───────────────────────────
+let _ai: GoogleGenAI | null = null
+function ai(): GoogleGenAI {
+  if (_ai) return _ai
+  const apiKey = process.env.GEMINI_API_KEY
+  if (apiKey) { _ai = new GoogleGenAI({ apiKey }); return _ai }
+  const credJson = process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON
+  _ai = new GoogleGenAI({
+    vertexai: true,
+    project: process.env.GOOGLE_CLOUD_PROJECT,
+    location: process.env.GOOGLE_CLOUD_LOCATION ?? "us-central1",
+    googleAuthOptions: credJson ? { credentials: JSON.parse(credJson) } : undefined,
+  })
+  return _ai
+}
+const ITC_MODEL = process.env.GEMINI_MODEL ?? "gemini-2.5-flash"
 
 export interface BlockedCategory {
   key: string
@@ -31,9 +42,9 @@ export interface BlockedCategory {
   label: string
   /** CGST Act sub-clause — internal only, never shown to users. */
   section: string
-  /** Precise HSN/SAC prefixes that HARD-block (startsWith match). May be empty. */
+  /** HSN/SAC prefixes — passed to the LLM as reference context. */
   hsnPrefixes: string[]
-  /** Advisory keywords — soft signal only, never a hard block on their own. */
+  /** Advisory keywords — passed to the LLM as reference context. */
   keywords: string[]
   /** Plain-English one-liner shown to the user; already contains the "unless …" carve-out. */
   verdict: string
@@ -75,7 +86,7 @@ export const BLOCKED_CATEGORIES: BlockedCategory[] = [
     label: "Food, beverages & catering",
     section: "17(5)(b)(i)",
     hsnPrefixes: ["9963"], // restaurant/hotel-F&B/outdoor-catering SERVICES. Goods chapters 2106/2202 and trade 9962 REMOVED — food goods for resale are fully eligible.
-    keywords: ["restaurant", "outdoor catering", "catering", "meals", "lunch", "dinner", "snacks", "canteen", "banquet", "refreshments", "tiffin", "sweets"],
+    keywords: ["restaurant", "outdoor catering", "catering", "meals", "lunch", "dinner", "snacks", "canteen", "banquet", "refreshments", "tiffin", "sweets", "dhaba", "cafe", "café"],
     verdict: "GST on restaurant meals, food and catering for your business is normally not claimable unless you are in the food business yourself or the law forces you to provide it to staff.",
     exception: "Allowed where used to make an outward taxable supply of the same category, as part of a taxable composite/mixed supply, or where providing to employees is obligatory under law.",
   },
@@ -187,47 +198,99 @@ export interface ItcVerdict {
   category?: BlockedCategory
   /** The line HSN that triggered the block, for logging. */
   matchedHsn?: string | null
-  /** Advisory category keys (soft keyword signals) — informational, never blocking. */
+  /** Advisory category keys — informational only. */
   advisory: string[]
+  /** One-sentence reasoning from the LLM classifier (logged, not shown to user). */
+  llmReasoning?: string
 }
 
-function norm(s: string | null | undefined): string {
-  return (s ?? "").toLowerCase()
+// ── LLM s.17(5) classifier ──────────────────────────────────────────────────
+
+const itcCheckSchema = {
+  type: Type.OBJECT,
+  properties: {
+    is_blocked:   { type: Type.BOOLEAN },
+    category_key: { type: Type.STRING, nullable: true },
+    confidence:   { type: Type.STRING, enum: ["high", "medium", "low"] },
+    reasoning:    { type: Type.STRING },
+  },
+  required: ["is_blocked", "confidence", "reasoning"],
 }
 
-/** First HARD HSN-prefix hit across all line items. Returns the category + the matched code. */
-function findHardBlock(r: ExtractionResult): { category: BlockedCategory; hsn: string } | null {
-  for (const li of r.line_items ?? []) {
-    const hsn = (li.hsn_sac ?? "").replace(/\s/g, "")
-    if (!hsn) continue
-    for (const cat of BLOCKED_CATEGORIES) {
-      if (cat.hsnPrefixes.some((p) => hsn.startsWith(p))) {
-        return { category: cat, hsn }
-      }
+interface LlmItcResult {
+  is_blocked: boolean
+  category_key: string | null
+  confidence: "high" | "medium" | "low"
+  reasoning: string
+}
+
+function buildCategoryRef(): string {
+  return BLOCKED_CATEGORIES.map((c) =>
+    `• [${c.key}] ${c.label} (${c.section})\n  HSN/SAC prefixes: ${c.hsnPrefixes.join(", ") || "none"}\n  Keywords: ${c.keywords.join(", ") || "none"}\n  Verdict: ${c.verdict}\n  Exception: ${c.exception}`
+  ).join("\n\n")
+}
+
+function buildDocSummary(r: ExtractionResult): string {
+  const lines: string[] = [
+    `Vendor name: ${r.vendor_name ?? "unknown"}`,
+    `Document type: ${r.document_type ?? "unknown"}`,
+  ]
+  if (r.line_items?.length) {
+    lines.push("Line items:")
+    for (const li of r.line_items) {
+      lines.push(`  - ${li.description ?? "—"}${li.hsn_sac ? ` [HSN/SAC: ${li.hsn_sac}]` : ""}`)
     }
   }
-  return null
+  return lines.join("\n")
 }
 
-/** Advisory (soft) keyword hits across line items + vendor name — informational only. */
-function collectAdvisory(r: ExtractionResult): string[] {
-  const haystack = [
-    norm(r.vendor_name),
-    ...(r.line_items ?? []).map((li) => norm(li.description)),
-  ].join(" ")
-  const hits = new Set<string>()
-  for (const cat of BLOCKED_CATEGORIES) {
-    if (cat.keywords.some((k) => haystack.includes(k))) hits.add(cat.key)
+async function llmItcCheck(r: ExtractionResult): Promise<LlmItcResult> {
+  const prompt =
+    `You are a GST ITC analyst for Indian businesses. Determine if Input Tax Credit is BLOCKED under Section 17(5) of the CGST Act for the document below.\n\n` +
+    `BLOCKED CATEGORIES (source of truth — do not invent others):\n${buildCategoryRef()}\n\n` +
+    `DOCUMENT:\n${buildDocSummary(r)}\n\n` +
+    `RULES:\n` +
+    `- The vendor name is STRONG evidence. "HAR HAR MAHADEV RESTAURANT" is unambiguously a restaurant → food_beverage blocked.\n` +
+    `- HSN/SAC codes confirm but are not required — many Indian bills omit them.\n` +
+    `- Food GOODS bought for resale (packaged products, beverages sold in a shop) are NOT blocked — only food SERVICES (restaurants, caterers) are.\n` +
+    `- "Hotel" alone is ambiguous (could be accommodation, which is eligible) — only block if the line items or name clearly indicate food/F&B.\n` +
+    `- Construction materials (cement, steel) are NOT blocked when bought by a trader or manufacturer — only when capitalised into own-account immovable property.\n` +
+    `- If you are uncertain, prefer is_blocked: false with confidence: low.\n` +
+    `- Set confidence: high only when the block is clear-cut (restaurant vendor, explicit SAC 9963, etc.).`
+
+  try {
+    const res = await ai().models.generateContent({
+      model: ITC_MODEL,
+      contents: [{ text: prompt }],
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: itcCheckSchema,
+        temperature: 0,
+      },
+    })
+    const parsed = JSON.parse(res.text ?? "{}") as LlmItcResult
+    return {
+      is_blocked:   parsed.is_blocked   ?? false,
+      category_key: parsed.category_key ?? null,
+      confidence:   parsed.confidence   ?? "low",
+      reasoning:    parsed.reasoning    ?? "",
+    }
+  } catch (e) {
+    // Fail-open: don't block ITC on an LLM error
+    console.error("[itc/engine] llmItcCheck error:", e)
+    return { is_blocked: false, category_key: null, confidence: "low", reasoning: "llm_error" }
   }
-  return [...hits]
 }
 
 const CANCELLED_STATUSES: GstinStatus[] = ["Cancelled", "Inactive", "Suspended"]
 
 /**
- * Classify a document into exactly one ITC scenario. Pure except for the optional
- * injected GSTIN-status lookup, which is consulted ONLY when nothing else decides
- * the verdict (so blocked/composition/RCM docs never spend a network call).
+ * Classify a document into exactly one ITC scenario.
+ *
+ * Non-17(5) checks (sales receipt, composition, RCM, duplicate, GSTIN validity)
+ * are rule-based and fast. The s.17(5) blocked-credit check uses a Gemini Flash
+ * call so it can reason holistically from vendor name + line items + context,
+ * not just HSN prefixes that are often missing from Indian receipts.
  */
 export async function classifyItc(
   r: ExtractionResult,
@@ -237,37 +300,45 @@ export async function classifyItc(
     checkGstinStatus?: (gstin: string) => Promise<GstinStatus>
   } = {},
 ): Promise<ItcVerdict> {
-  const advisory = collectAdvisory(r)
-
-  if (opts.isDuplicate) return { scenario: "duplicate", advisory }
+  if (opts.isDuplicate) return { scenario: "duplicate", advisory: [] }
 
   // Sales (we issued it): output tax, no ITC question to answer.
-  if (r.direction === "sales") return { scenario: "sales_receipt", advisory }
+  if (r.direction === "sales") return { scenario: "sales_receipt", advisory: [] }
 
   // A bill of supply means no GST was charged (composition dealer or exempt supply).
-  if (r.document_type === "bill_of_supply") return { scenario: "composition", advisory }
+  if (r.document_type === "bill_of_supply") return { scenario: "composition", advisory: [] }
 
   // Reverse charge: recipient pays the tax; ITC only after self-payment.
-  if (r.reverse_charge) return { scenario: "reverse_charge", advisory }
+  if (r.reverse_charge) return { scenario: "reverse_charge", advisory: [] }
 
-  // Blocked by law — high-confidence HSN match only.
-  const hard = findHardBlock(r)
-  if (hard) return { scenario: "blocked", category: hard.category, matchedHsn: hard.hsn, advisory }
+  // s.17(5) blocked-credit check — LLM makes the call with full context.
+  const llm = await llmItcCheck(r)
+  console.log(`[itc/engine] llm check: blocked=${llm.is_blocked} cat=${llm.category_key} conf=${llm.confidence} — ${llm.reasoning}`)
+  if (llm.is_blocked && llm.confidence !== "low") {
+    const category = BLOCKED_CATEGORIES.find((c) => c.key === llm.category_key) ?? null
+    return {
+      scenario: "blocked",
+      category: category ?? undefined,
+      matchedHsn: null,
+      advisory: [],
+      llmReasoning: llm.reasoning,
+    }
+  }
 
-  // Vendor GSTIN quality. vendor_gstin is the normalized (valid-format) value;
-  // vendor_gstin_raw is what was printed — a present raw with no valid normalized
-  // form means a malformed/fake number on the bill.
+  // Vendor GSTIN quality check. vendor_gstin is the normalized (valid-format) value;
+  // vendor_gstin_raw is what was printed — present raw + no valid normalized form
+  // means a malformed/fake number on the bill.
   if (!r.vendor_gstin && r.vendor_gstin_raw) {
-    return { scenario: "invalid_gstin", advisory }
+    return { scenario: "invalid_gstin", advisory: [] }
   }
   if (r.vendor_gstin && opts.checkGstinStatus) {
     const status = await opts.checkGstinStatus(r.vendor_gstin)
     if (CANCELLED_STATUSES.includes(status)) {
-      return { scenario: "cancelled_gstin", advisory }
+      return { scenario: "cancelled_gstin", advisory: [] }
     }
   }
 
-  // Nothing blocks it; the only thing left is the vendor actually filing — which
-  // needs the connected GST account. Honest "looks claimable, one step left".
-  return { scenario: "claimable_pending_connector", advisory }
+  // Nothing blocks it; final confirmation (vendor filed GSTR-1 / appears in 2B)
+  // needs the connected GST account.
+  return { scenario: "claimable_pending_connector", advisory: [] }
 }
