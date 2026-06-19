@@ -46,8 +46,15 @@ export interface BlockedCategory {
   hsnPrefixes: string[]
   /** Advisory keywords — passed to the LLM as reference context. */
   keywords: string[]
-  /** Plain-English one-liner shown to the user; already contains the "unless …" carve-out. */
+  /**
+   * Tight, definitive one-liner for Message 2. ≤8 words. No "normally", no hedges.
+   * Written as a fact, not a warning.
+   */
+  shortVerdict: string
+  /** Long-form verdict with the "unless …" carve-out — kept for the LLM prompt context. */
   verdict: string
+  /** Category-specific follow-up question for Message 3. */
+  followUpQuestion: string
   /** The statutory exception, internal reference / future tiers. */
   exception: string
 }
@@ -60,7 +67,9 @@ export const BLOCKED_CATEGORIES: BlockedCategory[] = [
     section: "17(5)(a)",
     hsnPrefixes: ["8703", "8711"], // cars/passenger vehicles, motorcycles. NEVER 8704 (goods) or 8702 (>=10-seat bus).
     keywords: ["car", "motor car", "passenger vehicle", "two wheeler", "two-wheeler", "motorcycle", "scooter", "suv", "sedan", "hatchback", "moped", "ex-showroom"],
+    shortVerdict: "Vehicle purchases are blocked under GST law.",
     verdict: "You usually cannot claim the GST on buying a car or two-wheeler unless your business is selling vehicles, ferrying passengers, or running a driving school.",
+    followUpQuestion: "Business vehicle or personal use?",
     exception: "Allowed if used for further supply of such vehicles, transport of passengers, or driving training; vehicles with approved seating capacity > 13 (incl. driver) are not blocked at all.",
   },
   {
@@ -69,7 +78,9 @@ export const BLOCKED_CATEGORIES: BlockedCategory[] = [
     section: "17(5)(aa)",
     hsnPrefixes: ["8802", "8903"], // aircraft/helicopters, yachts/pleasure boats. 8901 (cargo vessels) dropped — goods-transport carve-out makes it advisory.
     keywords: ["aircraft", "aeroplane", "helicopter", "yacht", "vessel", "boat", "ship", "jet"],
+    shortVerdict: "Aircraft and vessel purchases are blocked under GST law.",
     verdict: "GST on buying an aircraft or a boat is not claimable unless that asset is itself used to run a transport, charter, or training business.",
+    followUpQuestion: "Business asset or personal use?",
     exception: "Allowed if used for further supply, transport of passengers, navigation/flying training, or transportation of goods.",
   },
   {
@@ -78,7 +89,9 @@ export const BLOCKED_CATEGORIES: BlockedCategory[] = [
     section: "17(5)(ab)",
     hsnPrefixes: ["998714"], // maintenance/repair of motor vehicles — precise. Broad general-insurance 997136 dropped (over-blocks eligible fire/marine/property insurance); motor insurance left to advisory.
     keywords: ["car insurance", "vehicle insurance", "motor insurance", "servicing", "car service", "periodic service", "denting", "painting"],
+    shortVerdict: "Vehicle repair and insurance are blocked under GST law.",
     verdict: "The GST on servicing or repairing a car whose own GST you couldn't claim is equally not claimable.",
+    followUpQuestion: "Which vehicle is this for?",
     exception: "Allowed where the underlying vehicle/vessel/aircraft is itself eligible, or where the supplier is in the business of such vehicles/insurance.",
   },
   {
@@ -87,7 +100,9 @@ export const BLOCKED_CATEGORIES: BlockedCategory[] = [
     section: "17(5)(b)(i)",
     hsnPrefixes: ["9963"], // restaurant/hotel-F&B/outdoor-catering SERVICES. Goods chapters 2106/2202 and trade 9962 REMOVED — food goods for resale are fully eligible.
     keywords: ["restaurant", "outdoor catering", "catering", "meals", "lunch", "dinner", "snacks", "canteen", "banquet", "refreshments", "tiffin", "sweets", "dhaba", "cafe", "café"],
-    verdict: "GST on restaurant meals, food and catering for your business is normally not claimable unless you are in the food business yourself or the law forces you to provide it to staff.",
+    shortVerdict: "Restaurant bills are blocked under GST law.",
+    verdict: "GST on restaurant meals, food and catering for your business is not claimable unless you are in the food business yourself or the law forces you to provide it to staff.",
+    followUpQuestion: "Business meal or personal?",
     exception: "Allowed where used to make an outward taxable supply of the same category, as part of a taxable composite/mixed supply, or where providing to employees is obligatory under law.",
   },
   {
@@ -96,7 +111,9 @@ export const BLOCKED_CATEGORIES: BlockedCategory[] = [
     section: "17(5)(b)(i)",
     hsnPrefixes: ["999721", "999722"], // hairdressing/beauty, physical well-being/spa. Broad 99972 REMOVED — it overlaps fitness 999723 and would mis-apply the resale exception to a gym.
     keywords: ["beauty treatment", "salon", "spa", "cosmetic surgery", "plastic surgery", "facial", "grooming", "makeup", "hairdressing", "massage"],
+    shortVerdict: "Salon and spa bills are blocked under GST law.",
     verdict: "GST on salon, spa, beauty or cosmetic-surgery services is not claimable unless your own business provides those very services.",
+    followUpQuestion: "Business expense or personal?",
     exception: "Allowed only where used to make an outward taxable supply of the same category. The resale carve-out does NOT extend to club/fitness memberships (those are 17(5)(b)(ii)).",
   },
   {
@@ -105,7 +122,9 @@ export const BLOCKED_CATEGORIES: BlockedCategory[] = [
     section: "17(5)(b)(i)",
     hsnPrefixes: [], // Broad 9993 REMOVED — most healthcare is GST-EXEMPT (no tax to block); keyword/context-led advisory only. The block genuinely bites on taxable cosmetic/plastic surgery.
     keywords: ["cosmetic surgery", "plastic surgery", "health treatment", "beauty clinic"],
+    shortVerdict: "Health service ITC is blocked under GST law.",
     verdict: "GST charged on health or cosmetic-surgery services is not claimable for your business, and most genuine healthcare is exempt anyway.",
+    followUpQuestion: "Business expense or personal?",
     exception: "Allowed only where used to make an outward taxable supply of the same category; exempt healthcare has no tax to claim in the first place.",
   },
   {
@@ -114,7 +133,9 @@ export const BLOCKED_CATEGORIES: BlockedCategory[] = [
     section: "17(5)(b)(ii)",
     hsnPrefixes: ["999723"], // physical well-being incl. health club & fitness centre — the only precise blocked code. 99979/999791 (membership orgs) REMOVED — trade/professional bodies are NOT blocked.
     keywords: ["club membership", "gym", "health centre", "fitness centre", "health and fitness", "sports club", "country club", "wellness club"],
+    shortVerdict: "Club and gym memberships are blocked under GST law.",
     verdict: "GST on club, gym or health-and-fitness memberships is not claimable unless a law specifically requires you to provide it to your employees.",
+    followUpQuestion: "Employee benefit or personal membership?",
     exception: "No same-category resale carve-out; allowed only where providing the membership to an employee is obligatory under law.",
   },
   {
@@ -123,7 +144,9 @@ export const BLOCKED_CATEGORIES: BlockedCategory[] = [
     section: "17(5)(b)(i) & (iii)",
     hsnPrefixes: ["997133", "998555"], // life insurance, travel arrangement. 997132 (accident & HEALTH incl. eligible business policies) and broad 9971/9985 left to advisory to avoid over-blocking eligible insurances.
     keywords: ["life insurance", "health insurance", "mediclaim", "group insurance", "employee insurance", "leave travel concession", "ltc", "home travel concession", "travel benefit", "group mediclaim"],
+    shortVerdict: "Employee insurance and travel benefits are blocked under GST law.",
     verdict: "GST on staff life or health insurance and leave-travel perks is not claimable unless the law obliges you to provide them.",
+    followUpQuestion: "Is this mandated by law or voluntary?",
     exception: "Allowed where providing such insurance/travel benefit to employees is obligatory for the employer under any law in force.",
   },
   {
@@ -132,7 +155,9 @@ export const BLOCKED_CATEGORIES: BlockedCategory[] = [
     section: "17(5)(c)",
     hsnPrefixes: ["99541", "99542"], // building / civil-engineering construction services. Bare 9954 left off the hard set (shared with own-account (d)); the specific sub-headings hard-block, keywords stay advisory.
     keywords: ["works contract", "construction", "civil work", "building work", "contractor", "renovation", "alteration", "repair of building", "fit-out", "interior work"],
+    shortVerdict: "Works contract for own premises is blocked under GST law.",
     verdict: "GST a contractor charges you to construct or renovate your own building is not claimable unless you are reselling that construction work or it is for plant and machinery.",
+    followUpQuestion: "Is this for your own premises or a client project?",
     exception: "Allowed where used for further supply of works-contract service, or where it relates to plant & machinery rather than a building/civil structure.",
   },
   {
@@ -141,7 +166,9 @@ export const BLOCKED_CATEGORIES: BlockedCategory[] = [
     section: "17(5)(d)",
     hsnPrefixes: [], // Goods chapters 2523/6810/7308 (cement/steel/concrete) DEMOTED to advisory — a dealer/manufacturer buying them has fully eligible ITC; only blocked when capitalised to own-account immovable property.
     keywords: ["cement", "steel", "tmt bars", "bricks", "rmc", "ready mix concrete", "construction material", "building materials", "construction of factory", "construction of office", "own account construction", "capitalised to building"],
+    shortVerdict: "Construction materials for own premises are blocked under GST law.",
     verdict: "GST on cement, steel and other goods you use to build your own factory, shop or office is not claimable, though items for plant and machinery are fine.",
+    followUpQuestion: "Is this going into your own building or a client project?",
     exception: "Allowed for construction of plant & machinery, or where not capitalised to immovable property; materials bought for resale or as manufacturing inputs are NOT blocked.",
   },
   {
@@ -150,7 +177,9 @@ export const BLOCKED_CATEGORIES: BlockedCategory[] = [
     section: "17(5)(g)",
     hsnPrefixes: [], // no reliable HSN signature — advisory/context only.
     keywords: ["personal use", "household", "private", "domestic", "non-business", "proprietor personal"],
+    shortVerdict: "Personal purchases are blocked under GST law.",
     verdict: "GST on anything bought for your own personal or household use, not for the business, is never claimable.",
+    followUpQuestion: "Business use or personal?",
     exception: "Allowed only to the extent actually used for business; the personal-use portion is permanently blocked.",
   },
   {
@@ -159,7 +188,9 @@ export const BLOCKED_CATEGORIES: BlockedCategory[] = [
     section: "17(5)(h)",
     hsnPrefixes: [], // detect via line-item wording, advisory only.
     keywords: ["free sample", "free gift", "complimentary", "promotional", "giveaway", "write off", "written off", "destroyed", "damaged stock", "stolen", "scrapped", "obsolete stock"],
+    shortVerdict: "Lost, gifted or written-off goods — ITC must be reversed.",
     verdict: "If goods are lost, stolen, destroyed, written off, or given away as gifts or free samples, the GST originally paid on them has to be reversed.",
+    followUpQuestion: "Were these goods already claimed in a previous return?",
     exception: "No statutory exception. Buy-one-get-one and on-invoice trade discounts are not 'free gifts' and stay eligible.",
   },
   {
@@ -168,7 +199,9 @@ export const BLOCKED_CATEGORIES: BlockedCategory[] = [
     section: "17(5)(e)",
     hsnPrefixes: [], // concerns the RECIPIENT being a composition dealer — never inferred from an inbound document.
     keywords: [],
+    shortVerdict: "Composition scheme tax cannot be claimed as ITC.",
     verdict: "If you yourself are under the composition scheme, the lump-sum tax you pay can never be taken as input credit.",
+    followUpQuestion: "Are you filing under the composition scheme?",
     exception: "No exception. Distinct from receiving a bill of supply FROM a composition dealer (see the composition scenario).",
   },
   {
@@ -177,7 +210,9 @@ export const BLOCKED_CATEGORIES: BlockedCategory[] = [
     section: "17(5)(fa)",
     hsnPrefixes: [], // no HSN signature — advisory/context only.
     keywords: ["csr", "corporate social responsibility", "csr activity", "csr donation", "csr project"],
+    shortVerdict: "CSR expenditure is blocked under GST law.",
     verdict: "GST on anything bought to carry out your mandatory CSR activities is not claimable.",
+    followUpQuestion: "Is this a mandatory CSR activity or voluntary?",
     exception: "No exception (inserted by Finance Act 2023, effective 01-10-2023).",
   },
 ]

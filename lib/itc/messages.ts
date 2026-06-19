@@ -128,16 +128,36 @@ function composeRaw(r: ExtractionResult, verdict: ItcVerdict, opts: { gstConnect
     }
 
     case "blocked": {
-      const lines = header(r, { emoji: "⚠️", noun: "Bill", withGst: true })
-      lines.push(
+      // Compact header: vendor name, inv · date, ₹total · GST ₹gst
+      const headerLines = [`📄 *${vendor(r)}*`]
+      const id = idLine(r)
+      if (id) headerLines.push(id)
+      const gst = totalGst(r)
+      const amtLine = [
+        r.total_amount !== null ? `*${inr(r.total_amount)}*` : null,
+        gst !== null ? `GST *${inr(gst)}*` : null,
+      ].filter(Boolean).join(" · ")
+      if (amtLine) headerLines.push(amtLine)
+
+      headerLines.push(
         "",
-        "You can't claim ITC on this purchase.",
-        // The verdict is plain-English and already carries the "unless …" carve-out.
-        verdict.category?.verdict ?? "This category is blocked under GST law.",
-        "",
-        "Saved as an expense for your CA 📋",
+        "❌ ITC not claimable.",
+        verdict.category?.shortVerdict ?? "This purchase is blocked under GST law.",
+        "Saved as expense record for your CA.",
       )
-      return { message2: lines.join("\n") }
+
+      // Second message: GSTIN flag (if absent) + category follow-up question.
+      // No GSTIN on the bill = not a valid tax invoice regardless of the block.
+      const noGstin = !r.vendor_gstin && !r.vendor_gstin_raw
+      const followUp = verdict.category?.followUpQuestion ?? "Business expense or personal?"
+      const msg3Lines: string[] = []
+      if (noGstin) {
+        msg3Lines.push("Also — no GSTIN on this bill.", "Not a valid tax invoice either way.")
+        msg3Lines.push("")
+      }
+      msg3Lines.push(followUp)
+
+      return { message2: headerLines.join("\n"), message3: msg3Lines.join("\n") }
     }
 
     case "invalid_gstin": {
