@@ -203,16 +203,26 @@ function DocCard({ doc, onClick, onDelete }: { doc: DocRow; onClick: () => void;
   const e = doc.extraction
   const ui = itcUi(e)
   const lowConf = e?.confidence != null && e.confidence < 0.65
+  const [confirm, setConfirm] = useState(false)
   const [deleting, setDeleting] = useState(false)
 
-  async function quickDelete(ev: React.MouseEvent) {
+  function onXClick(ev: React.MouseEvent) {
     ev.stopPropagation()
-    if (!confirm("Delete this document?")) return
+    setConfirm(true)
+  }
+
+  async function doDelete(ev: React.MouseEvent) {
+    ev.stopPropagation()
     setDeleting(true)
     try {
       const res = await fetch(`/api/documents/${doc.id}`, { method: "DELETE" })
       if (res.ok) onDelete(doc.id)
     } catch { /* silent */ } finally { setDeleting(false) }
+  }
+
+  function cancelDelete(ev: React.MouseEvent) {
+    ev.stopPropagation()
+    setConfirm(false)
   }
 
   return (
@@ -238,15 +248,49 @@ function DocCard({ doc, onClick, onDelete }: { doc: DocRow; onClick: () => void;
           </div>
         </div>
       </button>
-      {/* Quick delete — appears on hover */}
-      <button
-        onClick={quickDelete}
-        disabled={deleting}
-        title="Delete"
-        className="absolute top-2 right-2 w-7 h-7 rounded-full bg-white/90 border border-gray-200 text-gray-400 hover:text-red-600 hover:border-red-200 hover:bg-red-50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity disabled:opacity-50"
-      >
-        {deleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <X className="w-3.5 h-3.5" />}
-      </button>
+
+      {/* Quick delete — X appears on hover */}
+      {!confirm && (
+        <button
+          onClick={onXClick}
+          title="Delete"
+          className="absolute top-2 right-2 w-7 h-7 rounded-full bg-white/90 border border-gray-200 text-gray-400 hover:text-red-600 hover:border-red-200 hover:bg-red-50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity"
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      )}
+
+      {/* Inline confirmation overlay */}
+      {confirm && (
+        <div
+          className="absolute inset-0 bg-white/95 backdrop-blur-sm flex flex-col items-center justify-center gap-3 p-4 rounded-xl"
+          onClick={(ev) => ev.stopPropagation()}
+        >
+          <div className="w-9 h-9 rounded-full bg-red-50 flex items-center justify-center">
+            <Trash2 className="w-5 h-5 text-red-500" />
+          </div>
+          <div className="text-center">
+            <p className="text-sm font-semibold text-gray-900">Delete this document?</p>
+            <p className="text-xs text-gray-400 mt-0.5">This can&apos;t be undone.</p>
+          </div>
+          <div className="flex gap-2">
+            <button
+              onClick={cancelDelete}
+              className="px-3 py-1.5 text-sm rounded-lg border border-gray-200 text-gray-600 hover:bg-gray-50 transition-colors"
+            >
+              Cancel
+            </button>
+            <button
+              onClick={doDelete}
+              disabled={deleting}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-lg bg-red-600 text-white hover:bg-red-700 disabled:opacity-60 transition-colors"
+            >
+              {deleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+              Delete
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
