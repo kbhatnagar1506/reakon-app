@@ -88,7 +88,7 @@ export async function getConnectionView(userId: string): Promise<ConnectionView>
  * Step 1 — validate the GSTIN, trigger the GSTN OTP, stash pending state.
  * Returns whether an OTP was dispatched (it goes to the taxpayer's registered contact).
  */
-export async function startConnection(opts: { userId: string; gstin: string; gstUsername: string }): Promise<{ legalName: string | null }> {
+export async function startConnection(opts: { userId: string; gstin: string; gstUsername: string; clientIp?: string }): Promise<{ legalName: string | null }> {
   const gstin = opts.gstin.trim().toUpperCase()
   const gstUsername = opts.gstUsername.trim()
   if (!GSTIN_RE.test(gstin)) throw new GstError("bad_request", "Enter a valid 15-character GSTIN.")
@@ -103,7 +103,7 @@ export async function startConnection(opts: { userId: string; gstin: string; gst
   }
 
   const stateCd = deriveStateCd(gstin)
-  const otp = await provider.requestOtp({ gstin, gstUsername, stateCd })
+  const otp = await provider.requestOtp({ gstin, gstUsername, stateCd, clientIp: opts.clientIp })
 
   const supabase = createServerClient()
   // Persist legal_name on the user for display; create/refresh the pending credential row.
@@ -147,7 +147,7 @@ export async function startConnection(opts: { userId: string; gstin: string; gst
 }
 
 /** Step 2 — exchange the OTP for a live session (the validated txn). */
-export async function completeConnection(opts: { userId: string; otp: string }): Promise<ConnectionView> {
+export async function completeConnection(opts: { userId: string; otp: string; clientIp?: string }): Promise<ConnectionView> {
   const otp = opts.otp.trim()
   if (!/^\d{4,8}$/.test(otp)) throw new GstError("bad_request", "Enter the numeric OTP from your GST-registered mobile/email.")
 
@@ -162,7 +162,7 @@ export async function completeConnection(opts: { userId: string; otp: string }):
   const gstUsername = cred.gst_username_enc ? decryptSecret(cred.gst_username_enc) : ""
   const provider = getProvider()
   const session = await provider.exchangeOtp(
-    { gstin: cred.gstin, gstUsername, stateCd: cred.state_cd },
+    { gstin: cred.gstin, gstUsername, stateCd: cred.state_cd, clientIp: opts.clientIp },
     otp,
     cred.otp_txn,
   )

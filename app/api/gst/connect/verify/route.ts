@@ -3,6 +3,7 @@ export const runtime = "nodejs"
 import { NextRequest, NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
 import { completeConnection } from "@/lib/gst/auth"
+import { clientIpFrom } from "@/lib/gst/request-ip"
 import { GstError } from "@/lib/gst/errors"
 
 export async function POST(req: NextRequest) {
@@ -15,7 +16,7 @@ export async function POST(req: NextRequest) {
     const { otp } = await req.json()
     if (!otp) return NextResponse.json({ error: "OTP is required." }, { status: 400 })
 
-    const connection = await completeConnection({ userId: session.user_id, otp })
+    const connection = await completeConnection({ userId: session.user_id, otp, clientIp: clientIpFrom(req) })
     return NextResponse.json({ status: "connected", connection })
   } catch (err) {
     if (err instanceof GstError) {

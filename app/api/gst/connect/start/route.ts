@@ -3,6 +3,7 @@ export const runtime = "nodejs"
 import { NextRequest, NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
 import { startConnection } from "@/lib/gst/auth"
+import { clientIpFrom } from "@/lib/gst/request-ip"
 import { GstError } from "@/lib/gst/errors"
 
 export async function POST(req: NextRequest) {
@@ -17,7 +18,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "GSTIN and GST portal username are required." }, { status: 400 })
     }
 
-    const { legalName } = await startConnection({ userId: session.user_id, gstin, gstUsername })
+    const clientIp = clientIpFrom(req)
+    const { legalName } = await startConnection({ userId: session.user_id, gstin, gstUsername, clientIp })
     return NextResponse.json({ status: "otp_sent", legalName })
   } catch (err) {
     if (err instanceof GstError) {

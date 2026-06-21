@@ -107,10 +107,11 @@ export async function wbRequest(opts: WbRequestOpts): Promise<WbResponse> {
   const cfg = loadConfig()
   const url = buildUrl(cfg, opts.path, opts.query)
   const headers = buildHeaders(cfg, opts.ctx)
-  // WhiteBooks/GSTN require a non-empty ip_address header. Resolve the static
-  // egress IP through the proxy (cached after the first call) and declare it.
-  const egressIp = await resolveEgressIp()
-  if (egressIp) headers.ip_address = egressIp
+  // WhiteBooks/GSTN require a non-empty ip_address header declaring the source IP.
+  // Prefer the end-user's IP when the caller threaded it (interactive auth calls);
+  // otherwise fall back to the resolved static egress IP (background/data calls).
+  const ipAddress = opts.ctx?.clientIp || (await resolveEgressIp())
+  if (ipAddress) headers.ip_address = ipAddress
   if (opts.extraHeaders) Object.assign(headers, opts.extraHeaders)
   const maxRetries = opts.retries ?? (opts.method === "GET" ? 3 : 0)
   const dispatcher = whitebooksDispatcher()

@@ -24,6 +24,13 @@ export interface TaxpayerContext {
   authToken?: string
   /** Session encryption key, if the GSP returns one. */
   sek?: string | null
+  /**
+   * End-user (taxpayer) public IP for this request. GSTN requires a non-empty
+   * `ip_address` header declaring where the request originated; for interactive
+   * auth calls that's the taxpayer's IP, captured from the inbound request.
+   * Takes precedence over the resolved static egress IP.
+   */
+  clientIp?: string
 }
 
 export type GstinStatus =
@@ -108,9 +115,9 @@ export interface GstProvider {
   searchGstin(gstin: string): Promise<TaxpayerSearchResult>
 
   // ── Taxpayer auth chain ───────────────────────────────────────
-  requestOtp(ctx: Pick<TaxpayerContext, "gstin" | "gstUsername" | "stateCd">): Promise<AuthRequestResult>
+  requestOtp(ctx: Pick<TaxpayerContext, "gstin" | "gstUsername" | "stateCd" | "clientIp">): Promise<AuthRequestResult>
   exchangeOtp(
-    ctx: Pick<TaxpayerContext, "gstin" | "gstUsername" | "stateCd">,
+    ctx: Pick<TaxpayerContext, "gstin" | "gstUsername" | "stateCd" | "clientIp">,
     otp: string,
     txn: string,
   ): Promise<AuthSession>

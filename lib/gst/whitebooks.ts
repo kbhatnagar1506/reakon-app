@@ -95,12 +95,12 @@ export class WhiteBooksProvider implements GstProvider {
   }
 
   // ── Auth chain ────────────────────────────────────────────────
-  async requestOtp(ctx: Pick<TaxpayerContext, "gstin" | "gstUsername" | "stateCd">): Promise<AuthRequestResult> {
+  async requestOtp(ctx: Pick<TaxpayerContext, "gstin" | "gstUsername" | "stateCd" | "clientIp">): Promise<AuthRequestResult> {
     const { raw } = await wbRequest({
       method: "GET",
       path: "/authentication/otprequest",
       query: { gstin: ctx.gstin },
-      ctx: { gstUsername: ctx.gstUsername, stateCd: deriveStateCd(ctx.gstin) },
+      ctx: { gstUsername: ctx.gstUsername, stateCd: deriveStateCd(ctx.gstin), clientIp: ctx.clientIp },
     })
     const txn = str(pick(raw, "txn", "trans", "transaction_id", "txnId"))
     if (!txn) throw new GstError("gsp_error", "otprequest did not return a txn", { raw })
@@ -108,7 +108,7 @@ export class WhiteBooksProvider implements GstProvider {
   }
 
   async exchangeOtp(
-    ctx: Pick<TaxpayerContext, "gstin" | "gstUsername" | "stateCd">,
+    ctx: Pick<TaxpayerContext, "gstin" | "gstUsername" | "stateCd" | "clientIp">,
     otp: string,
     txn: string,
   ): Promise<AuthSession> {
@@ -117,7 +117,7 @@ export class WhiteBooksProvider implements GstProvider {
       method: "GET",
       path: "/authentication/authtoken",
       query: { gstin: ctx.gstin },
-      ctx: { gstUsername: ctx.gstUsername, stateCd: deriveStateCd(ctx.gstin), txn },
+      ctx: { gstUsername: ctx.gstUsername, stateCd: deriveStateCd(ctx.gstin), txn, clientIp: ctx.clientIp },
       extraHeaders: { otp },
     })
     return this.parseSession(raw, txn)
