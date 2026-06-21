@@ -1,0 +1,82 @@
+// Server read layer for the Documents page (A3). Joins each document with its
+// extraction + ITC verdict in one query so the client can filter/sort instantly.
+
+import { createServerClient } from "@/lib/supabase/server"
+
+export interface LineItem {
+  description?: string | null
+  hsn_sac?: string | null
+  quantity?: number | null
+  unit_price?: number | null
+  taxable_value?: number | null
+  gst_rate?: number | null
+}
+
+export interface DocExtraction {
+  status: "pending" | "processing" | "done" | "failed"
+  document_type: string | null
+  direction: "purchase" | "sales" | "unknown"
+  vendor_name: string | null
+  vendor_gstin: string | null
+  buyer_name: string | null
+  buyer_gstin: string | null
+  invoice_number: string | null
+  invoice_date: string | null
+  place_of_supply: string | null
+  line_items: LineItem[]
+  taxable_amount: number | null
+  cgst_amount: number | null
+  sgst_amount: number | null
+  igst_amount: number | null
+  cess_amount: number | null
+  total_amount: number | null
+  confidence: number | null
+  needs_review: boolean
+  itc_scenario: string | null
+  itc_blocked: boolean | null
+  itc_amount: number | null
+  blocked_category: string | null
+  flagged_for_review: boolean | null
+}
+
+export interface DocRow {
+  id: string
+  original_filename: string | null
+  mime_type: string
+  size_bytes: number
+  source: string
+  created_at: string
+  extraction: DocExtraction | null
+}
+
+const EXTRACTION_COLS =
+  "status, document_type, direction, vendor_name, vendor_gstin, buyer_name, buyer_gstin, " +
+  "invoice_number, invoice_date, place_of_supply, line_items, taxable_amount, cgst_amount, " +
+  "sgst_amount, igst_amount, cess_amount, total_amount, confidence, needs_review, " +
+  "itc_scenario, itc_blocked, itc_amount, blocked_category, flagged_for_review"
+
+export async function getUserDocuments(userId: string): Promise<DocRow[]> {
+  const supabase = createServerClient()
+  const { data, error } = await supabase
+    .from("documents")
+    .select(`id, original_filename, mime_type, size_bytes, source, created_at, document_extractions ( ${EXTRACTION_COLS} )`)
+    .eq("user_id", userId)
+    .is("deleted_at", null)
+    .is("storage_deleted_at", null)
+    .order("created_at", { ascending: false })
+
+  if (error) throw new Error(`getUserDocuments failed: ${error.message}`)
+
+  return (data ?? []).map((d) => {
+    const ext = Array.isArray(d.document_extractions) ? d.document_extractions[0] : d.document_extractions
+    return {
+      id: d.id as string,
+      original_filename: (d.original_filename as string) ?? null,
+      mime_type: d.mime_type as string,
+      size_bytes: Number(d.size_bytes ?? 0),
+      source: (d.source as string) ?? "whatsapp",
+      created_at: d.created_at as string,
+      extraction: ext ? ({ ...(ext as DocExtraction), line_items: Array.isArray((ext as DocExtraction).line_items) ? (ext as DocExtraction).line_items : [] }) : null,
+    }
+  })
+}
