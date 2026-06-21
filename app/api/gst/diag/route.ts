@@ -16,6 +16,9 @@ import { checkEgressIp, rawGstCall } from "@/lib/gst/diag"
 import { loadContextByGstin } from "@/lib/gst/auth"
 import { sync2bByGstin } from "@/lib/gst/sync2b"
 import { getProvider, GstError } from "@/lib/gst"
+import { createServerClient } from "@/lib/supabase/server"
+import { signedUrl } from "@/lib/storage"
+import { extractDocumentFields } from "@/lib/extract"
 
 function authorized(req: NextRequest): boolean {
   const auth = req.headers.get("authorization") ?? ""
@@ -74,7 +77,47 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(await sync2bByGstin(gstin, { months }))
     }
 
-    return NextResponse.json({ error: `unknown action '${action}' (use egress|search|raw|sync2b)` }, { status: 400 })
+    // Re-run extraction on a user's latest document (read-only, does NOT persist).
+    // Verifies OCR/needs_review behaviour on the real bytes. ?action=reextract&gstin=NN...
+    if (action === "reextract") {
+      const gstin = req.nextUrl.searchParams.get("gstin")
+      if (!gstin) return NextResponse.json({ error: "gstin query param required" }, { status: 400 })
+      const supabase = createServerClient()
+      const { data: cred } = await supabase
+        .from("gst_credentials").select("user_id").eq("gstin", gstin.toUpperCase()).maybeSingle()
+      const userId = cred?.user_id as string | undefined
+      if (!userId) return NextResponse.json({ error: `no user for ${gstin}` }, { status: 400 })
+
+      const { data: doc } = await supabase
+        .from("documents")
+        .select("id, mime_type, original_filename, created_at")
+        .eq("user_id", userId).is("deleted_at", null)
+        .order("created_at", { ascending: false }).limit(1).maybeSingle()
+      if (!doc) return NextResponse.json({ error: "no documents for user" }, { status: 400 })
+
+      const { data: user } = await supabase.from("users").select("gstin").eq("id", userId).maybeSingle()
+      const url = await signedUrl({ documentId: doc.id as string, requestingUserId: userId, ttlSeconds: 120 })
+      const resp = await fetch(url)
+      const bytes = Buffer.from(await resp.arrayBuffer())
+      const result = await extractDocumentFields({ bytes, mimeType: doc.mime_type as string, userGstin: (user?.gstin as string) ?? null })
+
+      return NextResponse.json({
+        document: { id: doc.id, filename: doc.original_filename, mime: doc.mime_type, received: doc.created_at },
+        userGstin: user?.gstin ?? null,
+        result: {
+          document_type: result.document_type, direction: result.direction,
+          confidence: result.confidence, needs_review: result.needs_review,
+          review_reason: result.review_reason,
+          vendor_name: result.vendor_name, vendor_gstin: result.vendor_gstin,
+          buyer_gstin: result.buyer_gstin, invoice_number: result.invoice_number,
+          invoice_date: result.invoice_date, total_amount: result.total_amount,
+          taxable_amount: result.taxable_amount, cgst_amount: result.cgst_amount,
+          sgst_amount: result.sgst_amount, igst_amount: result.igst_amount,
+        },
+      })
+    }
+
+    return NextResponse.json({ error: `unknown action '${action}' (use egress|search|raw|sync2b|reextract)` }, { status: 400 })
   } catch (e) {
     if (e instanceof GstError) {
       // Surface the typed kind/code + raw payload so bring-up failures are legible.

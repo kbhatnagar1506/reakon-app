@@ -81,13 +81,26 @@ function runExtractionAsync(opts: {
   hold?: boolean
 }) {
   const { documentId, userId, phone, bytes, mimeType, userGstin, hold } = opts
+  const tag = `[whatsapp/extract] doc=${documentId}`
+  const t0 = Date.now()
   ;(async () => {
     try {
+      console.log(`${tag} start mime=${mimeType} bytes=${bytes.length} hold=${!!hold} userGstin=${userGstin ?? "none"}`)
+
       const result = await extractDocumentFields({ bytes, mimeType, userGstin })
       await saveExtraction({ documentId, userId, result })
 
+      console.log(
+        `${tag} extracted in ${Date.now() - t0}ms — type=${result.document_type} dir=${result.direction} ` +
+        `conf=${result.confidence} needs_review=${result.needs_review}` +
+        `${result.review_reason ? ` reason=${result.review_reason}` : ""} ` +
+        `vendor="${result.vendor_name ?? "?"}" vgstin=${result.vendor_gstin ?? "none"} ` +
+        `inv=${result.invoice_number ?? "?"} total=${result.total_amount ?? "?"} model=${result.model}`,
+      )
+
       // Don't run the ITC verdict on figures we don't trust — ask for a clearer copy.
       if (result.needs_review) {
+        console.warn(`${tag} BOUNCED — needs_review (${result.review_reason}); ${hold ? "batch: no msg" : "sent LOW_CONFIDENCE_MESSAGE"}`)
         if (!hold) await sendMessage({ phone, body: LOW_CONFIDENCE_MESSAGE, userId })
         return
       }
@@ -100,9 +113,10 @@ function runExtractionAsync(opts: {
         checkGstinStatus: hold ? undefined : checkVendorGstinStatus,
       })
       await saveItcVerdict({ documentId, result, verdict })
+      console.log(`${tag} verdict=${verdict.scenario}${verdict.category ? ` cat=${verdict.category.key}` : ""}${duplicateOfDocId ? ` dupOf=${duplicateOfDocId}` : ""}`)
 
       // Batch mode: the summary covers this doc — no per-doc message or offer.
-      if (hold) return
+      if (hold) { console.log(`${tag} batch hold — no per-doc message`); return }
 
       const gstConnected = await isGstConnected(userId)
       const { message2 } = buildItcMessages(result, verdict, { gstConnected })
@@ -118,9 +132,10 @@ function runExtractionAsync(opts: {
         })
         if (followUp.isValueHook) await markFollowupSent(userId, followUp.action)
       }
+      console.log(`${tag} sent message2${followUp?.message3 ? "+message3" : ""}${followUp ? ` followup=${followUp.action}` : ""} — total ${Date.now() - t0}ms`)
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
-      console.error(`[extract] document ${documentId} failed:`, msg)
+      console.error(`${tag} FAILED after ${Date.now() - t0}ms:`, msg, err instanceof Error ? err.stack : "")
       await markExtractionFailed({ documentId, userId, error: msg })
       // In batch mode the summary reports unreadable docs; don't spam per-doc.
       if (!hold) {

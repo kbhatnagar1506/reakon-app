@@ -84,6 +84,8 @@ export type ExtractionFields = {
 export type ExtractionResult = ExtractionFields & {
   direction: "purchase" | "sales" | "unknown"
   needs_review: boolean
+  /** Why needs_review is true (e.g. "low_confidence:0.42", "no_total"). null when fine. For logs. */
+  review_reason: string | null
   model: string
 }
 
@@ -268,13 +270,25 @@ export async function extractDocument(opts: {
 
   const direction = deriveDirection(userGstin ?? null, fields.vendor_gstin, fields.buyer_gstin)
 
-  const needs_review =
-    fields.confidence < 0.65 ||
-    fields.total_amount === null ||
-    fields.invoice_number === null ||
-    (!!normGstin(userGstin ?? null) && direction === "unknown")
+  // needs_review gates the "couldn't read it clearly — resend" message, so it must
+  // mean the OCR is genuinely untrustworthy — NOT that the doc is merely ambiguous.
+  // A clear B2C retail receipt (no buyer GSTIN, so direction === "unknown") reads
+  // perfectly; bouncing it told users to "resend a sharper photo" of a sharp photo.
+  // Ambiguous direction / a missing invoice number are handled downstream by the
+  // verdict engine (unknown direction is treated as a purchase) + a follow-up question.
+  const review_reason =
+    fields.confidence < 0.65 ? `low_confidence:${fields.confidence}` :
+    fields.total_amount === null ? "no_total" :
+    null
+  const needs_review = review_reason !== null
 
-  return { ...fields, direction, needs_review, model: usedModel }
+  console.log(
+    `[gemini] extracted mime=${mimeType} bytes=${bytes.length} model=${usedModel} ` +
+    `type=${fields.document_type} conf=${fields.confidence} needs_review=${needs_review}` +
+    `${review_reason ? ` reason=${review_reason}` : ""}`,
+  )
+
+  return { ...fields, direction, needs_review, review_reason, model: usedModel }
 }
 
 export { normGstin }
