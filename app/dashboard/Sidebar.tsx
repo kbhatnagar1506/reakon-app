@@ -3,10 +3,11 @@
 import Link from "next/link"
 import Image from "next/image"
 import { usePathname, useRouter } from "next/navigation"
-import { LayoutDashboard, FileText, Plug, LogOut, ShieldCheck } from "lucide-react"
+import { LayoutDashboard, FileText, Plug, LogOut, ShieldCheck, Landmark } from "lucide-react"
 
 const NAV = [
   { href: "/dashboard",            label: "Overview",     icon: LayoutDashboard },
+  { href: "/dashboard/gst",        label: "My GST",       icon: Landmark },
   { href: "/dashboard/credit",     label: "ITC Tracking", icon: ShieldCheck },
   { href: "/dashboard/documents",  label: "Documents",    icon: FileText },
   { href: "/dashboard/connectors", label: "Connectors",   icon: Plug },
