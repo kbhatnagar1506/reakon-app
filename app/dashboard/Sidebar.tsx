@@ -3,12 +3,13 @@
 import Link from "next/link"
 import Image from "next/image"
 import { usePathname, useRouter } from "next/navigation"
-import { LayoutDashboard, FileText, Plug, LogOut } from "lucide-react"
+import { LayoutDashboard, FileText, Plug, LogOut, ShieldCheck } from "lucide-react"
 
 const NAV = [
-  { href: "/dashboard",            label: "Overview",   icon: LayoutDashboard },
-  { href: "/dashboard/documents",  label: "Documents",  icon: FileText },
-  { href: "/dashboard/connectors", label: "Connectors", icon: Plug },
+  { href: "/dashboard",            label: "Overview",     icon: LayoutDashboard },
+  { href: "/dashboard/credit",     label: "ITC Tracking", icon: ShieldCheck },
+  { href: "/dashboard/documents",  label: "Documents",    icon: FileText },
+  { href: "/dashboard/connectors", label: "Connectors",   icon: Plug },
 ]
 
 type User = { phone: string | null; name: string | null; role: string | null }

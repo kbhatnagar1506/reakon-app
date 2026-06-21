@@ -2,7 +2,8 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
-import { Loader2, RefreshCcw, ShieldCheck, AlertTriangle } from "lucide-react"
+import Link from "next/link"
+import { Loader2, RefreshCcw, ShieldCheck, AlertTriangle, ArrowRight } from "lucide-react"
 
 interface PeriodOverview {
   rtnprd: string
@@ -116,30 +117,30 @@ export default function ItcOverviewSection({ initial }: { initial: ItcOverview }
             </div>
           </div>
 
-          {/* Per-period table */}
+          {/* Recent periods preview (top 3) + link to full tracking */}
           <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs font-medium text-gray-500 uppercase tracking-wide border-b border-gray-100">
                   <th className="px-5 py-3">Period</th>
-                  <th className="px-5 py-3 text-right">Suppliers</th>
                   <th className="px-5 py-3 text-right">Invoices</th>
-                  <th className="px-5 py-3 text-right">Taxable</th>
                   <th className="px-5 py-3 text-right">ITC available</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
-                {periods.map((p) => (
+                {periods.slice(0, 3).map((p) => (
                   <tr key={p.rtnprd} className="hover:bg-gray-50/50">
                     <td className="px-5 py-3 font-medium text-gray-900">{p.label}</td>
-                    <td className="px-5 py-3 text-right text-gray-600">{p.supplierCount}</td>
                     <td className="px-5 py-3 text-right text-gray-600">{p.totalDocs}</td>
-                    <td className="px-5 py-3 text-right text-gray-600">{inr(p.totalTaxable)}</td>
                     <td className="px-5 py-3 text-right font-medium text-gray-900">{inr(p.itcAvailable)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            <Link href="/dashboard/credit"
+              className="flex items-center justify-center gap-1.5 px-5 py-3 text-sm font-medium text-gray-700 hover:text-black hover:bg-gray-50 border-t border-gray-100 transition-colors">
+              View full ITC tracking <ArrowRight className="w-4 h-4" />
+            </Link>
           </div>
         </>
       )}
