@@ -389,7 +389,48 @@ Clears all saved (unfiled) data for the period. This is the cleanup/undo for any
 
 **Reakon never calls retfile in testing** — filing is a deliberate, confirmed action.
 
-## Still to capture
-- `GET /gstr/retstatus` response shape (how the async `error_report` / reference_id comes back after `retsave`)
-- `GET /gstr/rettrack` shape
-- Exact `retsave` success response (whether it returns a reference_id to poll, or is synchronous)
+## Status: what we know vs. what's untested
+
+**Confirmed (safe to build the payload builder against):**
+- Full `retsave` body — all 19 sections, field names, types (above)
+- `b2b`/`cdnr`/etc. invoice shapes — **symmetric with our READ extractors**, so we
+  already both produce and parse this structure
+- Auth headers, paths, query params, and the reset/file mechanics
+
+**NOT yet verified — must be confirmed in sandbox before any real filing.**
+The schema alone does NOT guarantee error-free filing:
+1. **Conditional field validations** GSTN enforces but the schema doesn't show:
+   - intra-state → `camt` + `samt`; inter-state → `iamt` (never both)
+   - `val` must reconcile to `txval` + taxes within GSTN rounding tolerance
+   - `etin` valid only for e-commerce supplies; `pos` consistency rules
+   - date format `DD-MM-YYYY`, duplicate-invoice rejection
+2. **The `retfile` checksum handshake** — `chksum` + `sec_sum[]` must be computed
+   exactly as GSTN expects from the saved data (read it back from `/gstr1/retsum`
+   after save). Easiest thing to get wrong; not derivable from the schema example.
+3. **Response/error shapes** — `retsave` success body, `/gstr/retstatus`
+   `error_report`, and `/gstr/rettrack` are still uncaptured (the Swagger GSTR group
+   was collapsed). Without these we can save but can't read whether it worked.
+4. **WhiteBooks quirks** — every prior bring-up bug (otp-in-header, 2B double-nesting)
+   came from trusting their docs. Treat the write side the same: verify, don't assume.
+
+## Prod-testing caveats (when we do pick this up)
+- **Never test-save on a customer's GSTIN** — `retsave` writes the single live draft
+  for the period; `reset` would wipe the customer's/CA's real in-progress work too.
+- **Can't `reset` a FILED period** — Jan 2026 / Dec 2025 are filed; saving there
+  stages an amendment, not a wipeable draft. Only an *open, unfiled* period is testable.
+- **Safe prod smoke test** = own GSTIN (06AAJCV6335K1ZX) + current open period +
+  read `b2b` first to confirm the draft is empty → `retsave` → verify → `reset`.
+- **Sandbox is the right place for the build** (sandbox keys + GSTN test GSTIN, OTP
+  575757) — zero downside, no live taxpayer ledger touched.
+
+## Resume checklist (next time we work on GSTR-1 write)
+1. Expand the **GSTR** Swagger group → capture `/gstr/retstatus` + `/gstr/rettrack`
+   response shapes (the async result + per-invoice `error_report`).
+2. Capture the `retsave` success response (reference_id to poll, or synchronous?).
+3. Switch to sandbox keys; build the invoice → `retsave`-body mapper (reuse the read
+   extractor field map — it's symmetric).
+4. Save → `retsum` → inspect `chksum`/`sec_sum` to nail the `retfile` integrity gate.
+5. Only after sandbox is green: optional own-GSTIN open-period smoke test, never file.
+
+> **Scope note:** v1 is READ-ONLY (connect → 2B → ITC classification → display).
+> GSTR-1 filing is a later phase — this section is captured for future build, not v1.
