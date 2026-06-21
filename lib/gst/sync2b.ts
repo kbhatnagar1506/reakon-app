@@ -348,6 +348,18 @@ async function persist1Summary(
   const roll = summarize1(summary.data)
   if (!roll.filed) return false
 
+  // Pull invoice-level B2B sales for the drill-down — but only when the summary
+  // shows entries (a nil/unfiled period costs no extra call). Best-effort: a b2b
+  // miss still stores the summary. We keep the raw /gstr1/b2b response; the read
+  // layer (lib/gst/returns.ts) navigates data.b2b defensively.
+  let b2bPayload: unknown = null
+  if (roll.records > 0) {
+    try {
+      const b2b = await provider.fetch1(ctx as Parameters<typeof provider.fetch1>[0], "b2b", retperiod)
+      b2bPayload = b2b.raw ?? null
+    } catch { /* keep summary; invoice detail unavailable this run */ }
+  }
+
   // Demote any existing current row for this period, then insert the fresh one.
   await supabase
     .from("gstr1_summaries")
@@ -368,6 +380,7 @@ async function persist1Summary(
     gross_turnover: roll.grossTurnover,
     filed: true,
     raw_payload: summary.raw ?? {},
+    b2b_payload: b2bPayload,
     is_current: true,
     fetched_at: new Date().toISOString(),
   })

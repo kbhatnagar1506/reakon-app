@@ -1,14 +1,16 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from "recharts"
 import {
   TrendingUp, Receipt, Wallet, ShoppingCart, CheckCircle2, AlertTriangle,
   ChevronDown, Landmark, ArrowRight, Info, ShieldCheck, Clock,
+  X, Loader2, ArrowUpRight, ArrowDownLeft, Upload, ListChecks,
 } from "lucide-react"
-import type { GstReturns, GstMonth } from "@/lib/gst/returns"
+import type { GstReturns, GstMonth, MonthInvoices, SalesInvoice, UploadInvoice } from "@/lib/gst/returns"
+import type { CreditInvoice } from "@/lib/gst/invoices"
 
 // ── formatters ──────────────────────────────────────────────────────────────
 const inr = (n: number) =>
@@ -88,6 +90,8 @@ export default function GstView({ returns, gstin, legalName }: {
 }) {
   const { months, latest, filingsComplete, filingsTracked, mismatches, lastSynced } = returns
   const allGood = mismatches.length === 0
+  const [invoicesPeriod, setInvoicesPeriod] = useState<string | null>(null)
+  const openMonth = months.find((m) => m.period === invoicesPeriod) ?? null
 
   // Chart: sales (output) vs credit available, per month, oldest→newest.
   const chart = useMemo(
@@ -157,7 +161,7 @@ export default function GstView({ returns, gstin, legalName }: {
       </div>
 
       {/* Latest month spotlight */}
-      {latest && <LatestMonth m={latest} />}
+      {latest && <LatestMonth m={latest} onOpenInvoices={setInvoicesPeriod} />}
 
       {/* Trend */}
       {chart.length > 1 && (
@@ -194,7 +198,7 @@ export default function GstView({ returns, gstin, legalName }: {
       </div>
       <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
         {months.map((m, i) => (
-          <MonthRow key={m.period} m={m} last={i === months.length - 1} />
+          <MonthRow key={m.period} m={m} last={i === months.length - 1} onOpenInvoices={setInvoicesPeriod} />
         ))}
       </div>
 
@@ -202,12 +206,25 @@ export default function GstView({ returns, gstin, legalName }: {
         <Info className="w-3.5 h-3.5" />
         Read straight from the government GST portal. Reakon never files or changes anything without you.
       </p>
+
+      {invoicesPeriod && (
+        <InvoicesModal
+          period={invoicesPeriod}
+          label={openMonth?.label ?? periodToLabel(invoicesPeriod)}
+          onClose={() => setInvoicesPeriod(null)}
+        />
+      )}
     </div>
   )
 }
 
+function periodToLabel(p: string): string {
+  const M = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"]
+  return /^\d{6}$/.test(p) ? `${M[Number(p.slice(0,2)) - 1] ?? p.slice(0,2)} ${p.slice(2)}` : p
+}
+
 // ── latest month spotlight ────────────────────────────────────────────────────
-function LatestMonth({ m }: { m: GstMonth }) {
+function LatestMonth({ m, onOpenInvoices }: { m: GstMonth; onOpenInvoices: (p: string) => void }) {
   const recon = m.recon
   return (
     <div className="rounded-xl border border-gray-200 bg-gradient-to-br from-gray-50 to-white p-5 mb-8">
@@ -228,6 +245,13 @@ function LatestMonth({ m }: { m: GstMonth }) {
             : <><AlertTriangle className="w-3.5 h-3.5" /> GSTR-1 and GSTR-3B sales differ by {inr(Math.abs(recon.taxableDiff))} — worth a check.</>}
         </div>
       )}
+      <button
+        onClick={() => onOpenInvoices(m.period)}
+        className="mt-4 w-full inline-flex items-center justify-center gap-2 text-sm font-medium px-4 py-2.5 rounded-lg bg-black text-white hover:bg-gray-800 transition-colors"
+      >
+        <ListChecks className="w-4 h-4" /> View every invoice for {m.label}
+        <ArrowRight className="w-4 h-4" />
+      </button>
     </div>
   )
 }
@@ -266,7 +290,7 @@ function FiledChips({ m }: { m: GstMonth }) {
 }
 
 // ── expandable month row ──────────────────────────────────────────────────────
-function MonthRow({ m, last }: { m: GstMonth; last: boolean }) {
+function MonthRow({ m, last, onOpenInvoices }: { m: GstMonth; last: boolean; onOpenInvoices: (p: string) => void }) {
   const [open, setOpen] = useState(false)
   const mismatch = m.recon?.comparable && !m.recon.match
   return (
@@ -320,6 +344,12 @@ function MonthRow({ m, last }: { m: GstMonth; last: boolean }) {
                 : <><AlertTriangle className="w-4 h-4" /> GSTR-1 shows {inr(m.sales!.taxable)} of sales but GSTR-3B shows {inr(m.return3b!.outwardTaxable)} — a gap of {inr(Math.abs(m.recon.taxableDiff))}. This is the kind of mismatch that can trigger a GST notice.</>}
             </div>
           )}
+          <button
+            onClick={() => onOpenInvoices(m.period)}
+            className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50 transition-colors"
+          >
+            <ListChecks className="w-3.5 h-3.5" /> View every invoice for {m.label}
+          </button>
         </div>
       )}
     </div>
@@ -338,6 +368,187 @@ function Detail({ title, rows }: { title: string; rows: [string, string][] }) {
           </div>
         ))}
       </dl>
+    </div>
+  )
+}
+
+// ── month drill-down modal: every invoice for one period ──────────────────────
+function InvoicesModal({ period, label, onClose }: { period: string; label: string; onClose: () => void }) {
+  const [data, setData] = useState<MonthInvoices | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [err, setErr] = useState<string | null>(null)
+  const [tab, setTab] = useState<"sales" | "purchases" | "uploads">("sales")
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose() }
+    window.addEventListener("keydown", onKey)
+    let alive = true
+    fetch(`/api/gst/returns/${period}/invoices`)
+      .then((r) => r.json())
+      .then((d: MonthInvoices & { error?: string }) => {
+        if (!alive) return
+        if (d.error) { setErr(d.error); return }
+        setData(d)
+        const c = d.counts
+        setTab(c.sales >= c.purchases && c.sales >= c.uploads ? "sales" : c.purchases >= c.uploads ? "purchases" : "uploads")
+      })
+      .catch(() => { if (alive) setErr("Could not load invoices.") })
+      .finally(() => { if (alive) setLoading(false) })
+    return () => { alive = false; window.removeEventListener("keydown", onKey) }
+  }, [period, onClose])
+
+  const tabs = [
+    { key: "sales" as const, label: "Sales", Icon: ArrowUpRight, n: data?.counts.sales ?? 0 },
+    { key: "purchases" as const, label: "Purchases", Icon: ArrowDownLeft, n: data?.counts.purchases ?? 0 },
+    { key: "uploads" as const, label: "Your uploads", Icon: Upload, n: data?.counts.uploads ?? 0 },
+  ]
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+      <div className="bg-white rounded-2xl w-full max-w-4xl max-h-[88vh] overflow-hidden flex flex-col" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
+          <div>
+            <h2 className="font-semibold text-gray-900">Invoices — {label}</h2>
+            <p className="text-xs text-gray-400 mt-0.5">Your sales, purchases, and uploaded bills for this month</p>
+          </div>
+          <button onClick={onClose} className="p-1.5 text-gray-400 hover:text-gray-700 rounded-lg hover:bg-gray-100"><X className="w-5 h-5" /></button>
+        </div>
+
+        <div className="flex gap-1 px-4 pt-3 border-b border-gray-100">
+          {tabs.map((t) => (
+            <button key={t.key} onClick={() => setTab(t.key)}
+              className={`inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-t-lg border-b-2 -mb-px transition-colors ${
+                tab === t.key ? "border-black text-gray-900" : "border-transparent text-gray-400 hover:text-gray-700"}`}>
+              <t.Icon className="w-4 h-4" /> {t.label}
+              <span className={`text-[11px] px-1.5 py-0.5 rounded-full ${tab === t.key ? "bg-black text-white" : "bg-gray-100 text-gray-500"}`}>{t.n}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-4">
+          {loading ? (
+            <div className="flex items-center justify-center py-20"><Loader2 className="w-6 h-6 text-gray-300 animate-spin" /></div>
+          ) : err ? (
+            <div className="flex flex-col items-center py-20 text-center"><AlertTriangle className="w-8 h-8 text-amber-400 mb-3" /><p className="text-sm text-gray-500">{err}</p></div>
+          ) : !data ? null : tab === "sales" ? (
+            <SalesTable rows={data.sales} />
+          ) : tab === "purchases" ? (
+            <PurchasesTable rows={data.purchases} />
+          ) : (
+            <UploadsTable rows={data.uploads} />
+          )}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function EmptyTab({ text }: { text: string }) {
+  return (
+    <div className="flex flex-col items-center justify-center py-16 text-center">
+      <Receipt className="w-9 h-9 text-gray-200 mb-3" />
+      <p className="text-sm text-gray-400">{text}</p>
+    </div>
+  )
+}
+
+const Th = ({ children, right }: { children: React.ReactNode; right?: boolean }) =>
+  <th className={`px-3 py-2 font-medium ${right ? "text-right" : "text-left"}`}>{children}</th>
+const Td = ({ children, right, mono, strong }: { children: React.ReactNode; right?: boolean; mono?: boolean; strong?: boolean }) =>
+  <td className={`px-3 py-2 ${right ? "text-right" : ""} ${mono ? "font-mono text-xs" : ""} ${strong ? "font-semibold text-gray-900" : "text-gray-700"}`}>{children}</td>
+
+function SalesTable({ rows }: { rows: SalesInvoice[] }) {
+  if (rows.length === 0) return <EmptyTab text="No B2B sales invoices filed for this month." />
+  return (
+    <div className="rounded-lg border border-gray-200 overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead><tr className="text-xs text-gray-500 border-b border-gray-100 bg-gray-50/60">
+          <Th>Buyer GSTIN</Th><Th>Invoice</Th><Th>Date</Th><Th right>Taxable</Th><Th right>Tax</Th><Th right>Value</Th>
+        </tr></thead>
+        <tbody className="divide-y divide-gray-50">
+          {rows.map((r) => (
+            <tr key={r.id} className="hover:bg-gray-50/50">
+              <Td mono>{r.buyerGstin || "—"}</Td>
+              <Td>{r.invoiceNo || "—"}</Td>
+              <Td>{r.invoiceDate || "—"}</Td>
+              <Td right>{inr(r.taxable)}</Td>
+              <Td right>{inr(r.totalTax)}</Td>
+              <Td right strong>{inr(r.invoiceValue)}</Td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+function PurchasesTable({ rows }: { rows: CreditInvoice[] }) {
+  if (rows.length === 0) return <EmptyTab text="No purchase invoices in your GSTR-2B for this month." />
+  return (
+    <div className="rounded-lg border border-gray-200 overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead><tr className="text-xs text-gray-500 border-b border-gray-100 bg-gray-50/60">
+          <Th>Supplier</Th><Th>Invoice</Th><Th>Date</Th><Th right>Taxable</Th><Th right>Tax</Th><Th>Credit</Th>
+        </tr></thead>
+        <tbody className="divide-y divide-gray-50">
+          {rows.map((r) => (
+            <tr key={r.id} className="hover:bg-gray-50/50">
+              <Td><span className="block max-w-[180px] truncate text-gray-900">{r.supplierName}</span><span className="block font-mono text-[11px] text-gray-400">{r.supplierGstin}</span></Td>
+              <Td>{r.invoiceNo || "—"}</Td>
+              <Td>{r.invoiceDate || "—"}</Td>
+              <Td right>{inr(r.taxable)}</Td>
+              <Td right>{inr(r.totalTax)}</Td>
+              <td className="px-3 py-2">
+                <span className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full border ${
+                  r.itcAvailable ? "bg-green-50 text-green-700 border-green-200" : "bg-red-50 text-red-700 border-red-200"}`}>
+                  {r.itcAvailable ? <CheckCircle2 className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
+                  {r.itcAvailable ? "Available" : "Blocked"}
+                </span>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+const UPLOAD_ITC: Record<string, { label: string; cls: string }> = {
+  blocked: { label: "Blocked", cls: "bg-red-50 text-red-700 border-red-200" },
+  claimable_pending_connector: { label: "Claimable", cls: "bg-green-50 text-green-700 border-green-200" },
+  reverse_charge: { label: "RCM", cls: "bg-indigo-50 text-indigo-700 border-indigo-200" },
+  invalid_gstin: { label: "At risk", cls: "bg-amber-50 text-amber-700 border-amber-200" },
+  cancelled_gstin: { label: "At risk", cls: "bg-amber-50 text-amber-700 border-amber-200" },
+  duplicate: { label: "Duplicate", cls: "bg-gray-50 text-gray-500 border-gray-200" },
+}
+
+function UploadsTable({ rows }: { rows: UploadInvoice[] }) {
+  if (rows.length === 0) return <EmptyTab text="No bills you sent on WhatsApp are dated to this month." />
+  return (
+    <div className="rounded-lg border border-gray-200 overflow-x-auto">
+      <table className="w-full text-sm">
+        <thead><tr className="text-xs text-gray-500 border-b border-gray-100 bg-gray-50/60">
+          <Th>Vendor</Th><Th>Invoice</Th><Th>Date</Th><Th right>Total</Th><Th>ITC status</Th>
+        </tr></thead>
+        <tbody className="divide-y divide-gray-50">
+          {rows.map((r) => {
+            const itc = r.itcScenario ? UPLOAD_ITC[r.itcScenario] : null
+            return (
+              <tr key={r.id} className="hover:bg-gray-50/50">
+                <Td><span className="block max-w-[200px] truncate text-gray-900">{r.vendorName ?? "—"}</span></Td>
+                <Td>{r.invoiceNo ?? "—"}</Td>
+                <Td>{r.invoiceDate ?? "—"}</Td>
+                <Td right strong>{r.total == null ? "—" : inr(r.total)}</Td>
+                <td className="px-3 py-2">
+                  {itc
+                    ? <span className={`inline-flex text-[11px] font-medium px-2 py-0.5 rounded-full border ${itc.cls}`}>{itc.label}</span>
+                    : <span className="text-xs text-gray-400">Pending</span>}
+                </td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
     </div>
   )
 }

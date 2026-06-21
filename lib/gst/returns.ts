@@ -11,6 +11,7 @@
 
 import { createServerClient } from "@/lib/supabase/server"
 import { periodLabel } from "@/lib/gst/overview"
+import { getPeriod2bInvoices, type CreditInvoice } from "@/lib/gst/invoices"
 
 /** Indian FY for an MMYYYY period (Apr–Mar). "012026" → "2025-26". */
 function fiscalYear(period: string): string {
@@ -75,6 +76,147 @@ export interface GstReturns {
   filingsTracked: number             // months we have any portal data for
   mismatches: GstMonth[]             // months where GSTR-1 ≠ GSTR-3B sales
   lastSynced: string | null
+}
+
+// ── Month drill-down: every invoice for one period, from all three sources ──────
+
+/** A GSTR-1 B2B sales invoice (what you sold to a registered buyer). */
+export interface SalesInvoice {
+  id: string
+  buyerGstin: string
+  invoiceNo: string
+  invoiceDate: string        // DD-MM-YYYY (as filed)
+  dateKey: number
+  placeOfSupply: string
+  invoiceValue: number
+  taxable: number
+  igst: number
+  cgst: number
+  sgst: number
+  cess: number
+  totalTax: number
+}
+
+/** An uploaded bill (WhatsApp document) dated to this period. */
+export interface UploadInvoice {
+  id: string
+  vendorName: string | null
+  invoiceNo: string | null
+  invoiceDate: string | null
+  docType: string | null
+  total: number | null
+  itcScenario: string | null
+}
+
+export interface MonthInvoices {
+  period: string
+  label: string
+  sales: SalesInvoice[]        // GSTR-1 B2B
+  purchases: CreditInvoice[]   // GSTR-2B
+  uploads: UploadInvoice[]     // your WhatsApp bills
+  counts: { sales: number; purchases: number; uploads: number }
+}
+
+function nnum(v: unknown): number {
+  const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : 0
+  return Number.isFinite(n) ? n : 0
+}
+function ddmmyyyyKey(d: string): number {
+  const m = /^(\d{2})-(\d{2})-(\d{4})$/.exec(d ?? "")
+  return m ? Number(m[3] + m[2] + m[1]) : 0
+}
+
+/** Navigate the /gstr1/b2b payload to the b2b[] array, defensively. */
+function extractGstr1B2b(payload: unknown): Array<Record<string, unknown>> {
+  const rp = payload as Record<string, any> | null | undefined
+  const b2b = rp?.data?.data?.b2b ?? rp?.data?.b2b ?? rp?.b2b ?? null
+  return Array.isArray(b2b) ? b2b : []
+}
+
+/** Flatten a stored /gstr1/b2b payload into per-invoice sales rows. GSTR-1 nests
+ *  tax inside itms[].itm_det (rt/txval/iamt/camt/samt/csamt), unlike 2B's flat shape. */
+function flattenSales(payload: unknown, period: string): SalesInvoice[] {
+  const out: SalesInvoice[] = []
+  for (const buyer of extractGstr1B2b(payload)) {
+    const ctin = String(buyer.ctin ?? "")
+    const invs = Array.isArray(buyer.inv) ? buyer.inv : []
+    for (const raw of invs as Array<Record<string, unknown>>) {
+      const items = Array.isArray(raw.itms) ? raw.itms : []
+      let taxable = 0, igst = 0, cgst = 0, sgst = 0, cess = 0
+      for (const it of items as Array<Record<string, unknown>>) {
+        const det = (it.itm_det ?? {}) as Record<string, unknown>
+        taxable += nnum(det.txval)
+        igst += nnum(det.iamt); cgst += nnum(det.camt); sgst += nnum(det.samt); cess += nnum(det.csamt)
+      }
+      const invoiceNo = String(raw.inum ?? "")
+      out.push({
+        id: `${period}|${ctin}|${invoiceNo}`,
+        buyerGstin: ctin,
+        invoiceNo,
+        invoiceDate: String(raw.idt ?? ""),
+        dateKey: ddmmyyyyKey(String(raw.idt ?? "")),
+        placeOfSupply: String(raw.pos ?? ""),
+        invoiceValue: nnum(raw.val),
+        taxable: r2(taxable),
+        igst: r2(igst), cgst: r2(cgst), sgst: r2(sgst), cess: r2(cess),
+        totalTax: r2(igst + cgst + sgst + cess),
+      })
+    }
+  }
+  return out.sort((a, b) => b.dateKey - a.dateKey || b.totalTax - a.totalTax)
+}
+
+/** First day (incl.) and next-month first day (excl.) for an MMYYYY period. */
+function monthBounds(period: string): { start: string; end: string } {
+  const m = Number(period.slice(0, 2)), y = Number(period.slice(2))
+  const nm = m === 12 ? 1 : m + 1
+  const ny = m === 12 ? y + 1 : y
+  const p2 = (n: number) => String(n).padStart(2, "0")
+  return { start: `${y}-${p2(m)}-01`, end: `${ny}-${p2(nm)}-01` }
+}
+
+/** Every invoice for one period: GSTR-1 sales + 2B purchases + your uploaded bills. */
+export async function getMonthInvoices(userId: string, period: string): Promise<MonthInvoices> {
+  const supabase = createServerClient()
+  const { start, end } = monthBounds(period)
+
+  const [{ data: g1 }, purchases, { data: docs }] = await Promise.all([
+    supabase
+      .from("gstr1_summaries")
+      .select("b2b_payload")
+      .eq("user_id", userId).eq("retperiod", period).eq("is_current", true)
+      .maybeSingle(),
+    getPeriod2bInvoices(userId, period),
+    supabase
+      .from("document_extractions")
+      .select("document_id, vendor_name, invoice_number, invoice_date, document_type, total_amount, itc_scenario")
+      .eq("user_id", userId)
+      .is("deleted_at", null)
+      .eq("status", "done")
+      .gte("invoice_date", start)
+      .lt("invoice_date", end)
+      .order("invoice_date", { ascending: false }),
+  ])
+
+  const sales = g1?.b2b_payload ? flattenSales(g1.b2b_payload, period) : []
+  const uploads: UploadInvoice[] = (docs ?? []).map((d) => ({
+    id: d.document_id as string,
+    vendorName: (d.vendor_name as string) ?? null,
+    invoiceNo: (d.invoice_number as string) ?? null,
+    invoiceDate: (d.invoice_date as string) ?? null,
+    docType: (d.document_type as string) ?? null,
+    total: d.total_amount === null ? null : Number(d.total_amount),
+    itcScenario: (d.itc_scenario as string) ?? null,
+  }))
+
+  return {
+    period,
+    label: periodLabel(period),
+    sales,
+    purchases,
+    uploads,
+    counts: { sales: sales.length, purchases: purchases.length, uploads: uploads.length },
+  }
 }
 
 export async function getGstReturns(userId: string): Promise<GstReturns> {

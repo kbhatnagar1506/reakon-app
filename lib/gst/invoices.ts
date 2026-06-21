@@ -107,6 +107,45 @@ function periodKey(rtnprd: string): number {
 
 const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
+/** Flatten one snapshot's raw_payload into per-invoice rows (for the month drill-down). */
+function flatten2b(rawPayload: unknown, period: string): CreditInvoice[] {
+  const label = periodLabel(period)
+  const out: CreditInvoice[] = []
+  for (const supplier of extractB2b(rawPayload)) {
+    const ctin = String(supplier.ctin ?? "")
+    const name = String(supplier.trdnm ?? "") || ctin || "Unknown supplier"
+    const filedDate = String(supplier.supfildt ?? "")
+    const invs = Array.isArray(supplier.inv) ? supplier.inv : []
+    for (const raw of invs as Array<Record<string, unknown>>) {
+      const igst = num(raw.igst), cgst = num(raw.cgst), sgst = num(raw.sgst), cess = num(raw.cess)
+      const invoiceNo = String(raw.inum ?? "")
+      out.push({
+        id: `${period}|${ctin}|${invoiceNo}`,
+        period, periodLabel: label,
+        supplierGstin: ctin, supplierName: name,
+        invoiceNo, invoiceDate: String(raw.dt ?? ""), dateKey: dateKey(String(raw.dt ?? "")),
+        invoiceValue: num(raw.val), taxable: num(raw.txval),
+        igst, cgst, sgst, cess, totalTax: r2(igst + cgst + sgst + cess),
+        itcAvailable: String(raw.itcavl ?? "").toUpperCase() === "Y",
+        itcReason: String(raw.rsn ?? ""), imsStatus: mapIms(raw.imsStatus), filedDate,
+      })
+    }
+  }
+  return out.sort((a, b) => b.dateKey - a.dateKey || b.totalTax - a.totalTax)
+}
+
+/** Per-invoice 2B (purchase) list for ONE period — the drill-down's purchases tab. */
+export async function getPeriod2bInvoices(userId: string, period: string): Promise<CreditInvoice[]> {
+  const supabase = createServerClient()
+  const { data } = await supabase
+    .from("gstr2b_snapshots")
+    .select("raw_payload")
+    .eq("user_id", userId).eq("rtnprd", period)
+    .eq("is_current", true).eq("status", "ready")
+    .maybeSingle()
+  return data ? flatten2b(data.raw_payload, period) : []
+}
+
 export async function getCreditData(userId: string): Promise<CreditData> {
   const supabase = createServerClient()
   const { data } = await supabase
