@@ -9,6 +9,7 @@
 import type { Dispatcher } from "undici"
 import { whitebooksDispatcher, isProxied } from "@/lib/gst/proxy"
 import { wbRequest } from "@/lib/gst/http"
+import { redactSecrets } from "@/lib/gst/errors"
 import type { TaxpayerContext } from "@/lib/gst/types"
 
 // Read-only GST return paths we allow the raw diag to hit. Keeps the generic
@@ -45,7 +46,9 @@ export async function rawGstCall(opts: {
     rawEnvelope: true,
     retries: 0,
   })
-  return { path: opts.path, query: opts.query, httpStatus: res.httpStatus, raw: res.raw }
+  // WhiteBooks echoes the request headers (incl. client_secret/txn) back in the
+  // body — redact those before this leaves the server.
+  return { path: opts.path, query: opts.query, httpStatus: res.httpStatus, raw: redactSecrets(res.raw) }
 }
 
 export interface EgressCheck {

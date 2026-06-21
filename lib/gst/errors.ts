@@ -94,7 +94,7 @@ function firstString(...vals: unknown[]): string | null {
 }
 
 // Keys that may carry secrets — redacted before a body is put into a log/message.
-const SECRET_KEYS = new Set(["otp", "sek", "auth_token", "authtoken", "authToken", "token", "password", "client_secret"])
+const SECRET_KEYS = new Set(["otp", "sek", "auth_token", "authtoken", "authToken", "token", "password", "client_secret", "txn"])
 
 /** Compact, secret-redacted JSON excerpt of a GSP body, for surfacing the real cause. */
 export function bodyExcerpt(body: unknown, max = 300): string {
@@ -104,6 +104,15 @@ export function bodyExcerpt(body: unknown, max = 300): string {
     return s.length > max ? s.slice(0, max) + "…" : s
   } catch {
     return ""
+  }
+}
+
+/** Deep-clone a value with any secret-keyed field replaced by "***" (structure preserved). */
+export function redactSecrets<T>(value: T): T {
+  try {
+    return JSON.parse(JSON.stringify(value, (k, v) => (SECRET_KEYS.has(k) ? "***" : v))) as T
+  } catch {
+    return value
   }
 }
 
