@@ -5,6 +5,7 @@ import { redirect } from "next/navigation"
 import { getSession } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
 import Sidebar from "./Sidebar"
+import AccountMenu from "./AccountMenu"
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const cookieStore = await cookies()
@@ -17,7 +18,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
   const supabase = createServerClient()
   const { data: user } = await supabase
     .from("users")
-    .select("phone, name, role")
+    .select("phone, name, email, role")
     .eq("id", session.user_id)
     .single()
 
@@ -29,6 +30,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
       <div className="flex-1 min-w-0 overflow-auto">
         {children}
       </div>
+      <AccountMenu user={user} />
     </div>
   )
 }

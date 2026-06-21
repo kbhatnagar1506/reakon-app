@@ -185,7 +185,7 @@ export default function DocumentsView({ initialDocs }: { initialDocs: DocRow[] }
         </div>
       ) : view === "grid" ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {filtered.map((d) => <DocCard key={d.id} doc={d} onClick={() => setSelected(d)} />)}
+          {filtered.map((d) => <DocCard key={d.id} doc={d} onClick={() => setSelected(d)} onDelete={onDeleted} />)}
         </div>
       ) : (
         <DocList docs={filtered} onSelect={setSelected} />
@@ -199,35 +199,55 @@ export default function DocumentsView({ initialDocs }: { initialDocs: DocRow[] }
 }
 
 // ── grid card ───────────────────────────────────────────────────────────────
-function DocCard({ doc, onClick }: { doc: DocRow; onClick: () => void }) {
+function DocCard({ doc, onClick, onDelete }: { doc: DocRow; onClick: () => void; onDelete: (id: string) => void }) {
   const e = doc.extraction
   const ui = itcUi(e)
   const lowConf = e?.confidence != null && e.confidence < 0.65
+  const [deleting, setDeleting] = useState(false)
+
+  async function quickDelete(ev: React.MouseEvent) {
+    ev.stopPropagation()
+    if (!confirm("Delete this document?")) return
+    setDeleting(true)
+    try {
+      const res = await fetch(`/api/documents/${doc.id}`, { method: "DELETE" })
+      if (res.ok) onDelete(doc.id)
+    } catch { /* silent */ } finally { setDeleting(false) }
+  }
+
   return (
-    <button onClick={onClick} className="text-left bg-white border border-gray-200 rounded-xl overflow-hidden hover:border-gray-300 hover:shadow-sm transition-all">
-      <div className="relative">
-        <Thumb doc={doc} />
-        <div className="absolute top-2 left-2 flex gap-1.5">
-          <span className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full border ${ui.cls}`}><ui.Icon className="w-3 h-3" />{ui.label}</span>
+    <div className="group relative text-left bg-white border border-gray-200 rounded-xl overflow-hidden hover:border-gray-300 hover:shadow-sm transition-all">
+      <button onClick={onClick} className="w-full text-left">
+        <div className="relative">
+          <Thumb doc={doc} />
+          <div className="absolute top-2 left-2 flex gap-1.5">
+            <span className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full border ${ui.cls}`}><ui.Icon className="w-3 h-3" />{ui.label}</span>
+          </div>
         </div>
-        {(e?.itc_scenario === "duplicate") && (
-          <span className="absolute top-2 right-2 inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full border bg-white/90 border-gray-200 text-gray-500"><Copy className="w-3 h-3" />Duplicate</span>
-        )}
-      </div>
-      <div className="px-4 py-3">
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-sm font-medium text-gray-900 truncate">{e?.vendor_name ?? doc.original_filename ?? "Document"}</p>
-          {e?.document_type && <span className="text-[10px] font-semibold uppercase tracking-wide text-gray-400 flex-shrink-0">{DOC_TYPE_LABELS[e.document_type] ?? e.document_type}</span>}
+        <div className="px-4 py-3">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-sm font-medium text-gray-900 truncate">{e?.vendor_name ?? doc.original_filename ?? "Document"}</p>
+            {e?.document_type && <span className="text-[10px] font-semibold uppercase tracking-wide text-gray-400 flex-shrink-0">{DOC_TYPE_LABELS[e.document_type] ?? e.document_type}</span>}
+          </div>
+          <p className="text-xs text-gray-400 mt-0.5 truncate">
+            {e?.invoice_number ? `#${e.invoice_number} · ` : ""}{fmtDate(e?.invoice_date ?? null)}
+          </p>
+          <div className="flex items-center justify-between mt-2">
+            <span className="text-sm font-semibold text-gray-900">{money(e?.total_amount)}</span>
+            {lowConf && <span className="inline-flex items-center gap-1 text-[11px] text-amber-600"><AlertTriangle className="w-3 h-3" />Low confidence</span>}
+          </div>
         </div>
-        <p className="text-xs text-gray-400 mt-0.5 truncate">
-          {e?.invoice_number ? `#${e.invoice_number} · ` : ""}{fmtDate(e?.invoice_date ?? null)}
-        </p>
-        <div className="flex items-center justify-between mt-2">
-          <span className="text-sm font-semibold text-gray-900">{money(e?.total_amount)}</span>
-          {lowConf && <span className="inline-flex items-center gap-1 text-[11px] text-amber-600"><AlertTriangle className="w-3 h-3" />Low confidence</span>}
-        </div>
-      </div>
-    </button>
+      </button>
+      {/* Quick delete — appears on hover */}
+      <button
+        onClick={quickDelete}
+        disabled={deleting}
+        title="Delete"
+        className="absolute top-2 right-2 w-7 h-7 rounded-full bg-white/90 border border-gray-200 text-gray-400 hover:text-red-600 hover:border-red-200 hover:bg-red-50 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity disabled:opacity-50"
+      >
+        {deleting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <X className="w-3.5 h-3.5" />}
+      </button>
+    </div>
   )
 }
 
@@ -269,6 +289,38 @@ function DocList({ docs, onSelect }: { docs: DocRow[]; onSelect: (d: DocRow) => 
   )
 }
 
+// ── verdict options ─────────────────────────────────────────────────────────
+const ITC_SCENARIO_OPTIONS = [
+  { value: "", label: "— unset —" },
+  { value: "claimable_pending_connector", label: "Claimable" },
+  { value: "blocked", label: "Blocked (§17(5))" },
+  { value: "reverse_charge", label: "Reverse Charge (RCM)" },
+  { value: "invalid_gstin", label: "At Risk — Invalid GSTIN" },
+  { value: "cancelled_gstin", label: "At Risk — Cancelled GSTIN" },
+  { value: "duplicate", label: "Duplicate" },
+  { value: "sales_receipt", label: "Sales Receipt" },
+  { value: "composition", label: "No Credit (Composition)" },
+  { value: "superseded", label: "Superseded" },
+]
+
+const BLOCKED_CAT_OPTIONS = [
+  { value: "", label: "— unset —" },
+  { value: "motor_vehicles", label: "Motor Vehicles" },
+  { value: "vessels_aircraft", label: "Vessels & Aircraft" },
+  { value: "vehicle_insurance_repair", label: "Vehicle Insurance / Repair" },
+  { value: "food_beverage", label: "Food & Beverage" },
+  { value: "beauty_wellness", label: "Beauty / Wellness" },
+  { value: "health_services", label: "Health Services" },
+  { value: "club_fitness_membership", label: "Club / Fitness Membership" },
+  { value: "employee_insurance_ltc", label: "Employee Insurance / LTC" },
+  { value: "works_contract_immovable", label: "Works Contract (Immovable)" },
+  { value: "construction_own_account", label: "Construction (Own Account)" },
+  { value: "personal_consumption", label: "Personal Consumption" },
+  { value: "lost_stolen_gifts_samples", label: "Lost / Stolen / Gifts / Samples" },
+  { value: "composition_tax_paid", label: "Composition Tax Paid" },
+  { value: "csr", label: "CSR" },
+]
+
 // ── detail modal (view / edit / delete) ─────────────────────────────────────
 const EDIT_FIELDS: { key: keyof DocExtraction; label: string; type: "text" | "date" | "number" }[] = [
   { key: "vendor_name", label: "Vendor", type: "text" },
@@ -307,6 +359,8 @@ function DetailModal({ doc, onClose, onDeleted, onUpdated }: {
     const f: Record<string, string> = {}
     for (const { key } of EDIT_FIELDS) { const v = e?.[key]; f[key] = v == null ? "" : String(v) }
     if (e?.document_type) f.document_type = e.document_type
+    f.itc_scenario = e?.itc_scenario ?? ""
+    f.blocked_category = e?.blocked_category ?? ""
     setForm(f); setEditing(true)
   }
 
@@ -406,14 +460,46 @@ function DetailModal({ doc, onClose, onDeleted, onUpdated }: {
                 )}
               </>
             ) : (
-              <div className="grid grid-cols-2 gap-3">
-                {EDIT_FIELDS.map(({ key, label, type }) => (
-                  <label key={key} className="text-xs">
-                    <span className="text-gray-400">{label}</span>
-                    <input type={type} value={form[key] ?? ""} onChange={(ev) => setForm((f) => ({ ...f, [key]: ev.target.value }))}
-                      className="mt-1 w-full px-2.5 py-1.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-black/10" />
-                  </label>
-                ))}
+              <div className="space-y-4">
+                {/* Document fields */}
+                <div className="grid grid-cols-2 gap-3">
+                  {EDIT_FIELDS.map(({ key, label, type }) => (
+                    <label key={key} className="text-xs">
+                      <span className="text-gray-400">{label}</span>
+                      <input type={type} value={form[key] ?? ""} onChange={(ev) => setForm((f) => ({ ...f, [key]: ev.target.value }))}
+                        className="mt-1 w-full px-2.5 py-1.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-black/10" />
+                    </label>
+                  ))}
+                </div>
+
+                {/* Verdict override */}
+                <div className="border-t border-gray-100 pt-4">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-3">ITC Classification</p>
+                  <div className="grid grid-cols-1 gap-3">
+                    <label className="text-xs">
+                      <span className="text-gray-400">Verdict</span>
+                      <select
+                        value={form.itc_scenario ?? ""}
+                        onChange={(ev) => setForm((f) => ({ ...f, itc_scenario: ev.target.value, blocked_category: ev.target.value !== "blocked" ? "" : f.blocked_category }))}
+                        className="mt-1 w-full px-2.5 py-1.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-black/10 bg-white"
+                      >
+                        {ITC_SCENARIO_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                      </select>
+                    </label>
+                    {form.itc_scenario === "blocked" && (
+                      <label className="text-xs">
+                        <span className="text-gray-400">Blocked category (§17(5))</span>
+                        <select
+                          value={form.blocked_category ?? ""}
+                          onChange={(ev) => setForm((f) => ({ ...f, blocked_category: ev.target.value }))}
+                          className="mt-1 w-full px-2.5 py-1.5 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-black/10 bg-white"
+                        >
+                          {BLOCKED_CAT_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                        </select>
+                      </label>
+                    )}
+                  </div>
+                </div>
               </div>
             )}
           </div>

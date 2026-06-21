@@ -42,14 +42,29 @@ export async function GET(
   }
 }
 
-// Editable fields a user may correct on an extraction. Tax/identity fields only —
-// status/itc_scenario/raw_ocr stay system-owned.
 const EDITABLE = new Set([
   "document_type", "vendor_name", "vendor_gstin", "buyer_name", "invoice_number",
   "invoice_date", "place_of_supply", "taxable_amount", "cgst_amount", "sgst_amount",
   "igst_amount", "cess_amount", "total_amount",
+  // Verdict overrides — user may correct the ITC classification.
+  "itc_scenario", "blocked_category",
 ])
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
+
+const VALID_ITC_SCENARIOS = new Set([
+  "claimable_pending_connector", "blocked", "reverse_charge",
+  "invalid_gstin", "cancelled_gstin", "duplicate",
+  "sales_receipt", "composition", "superseded",
+])
+
+const VALID_BLOCKED_CATS = new Set([
+  "motor_vehicles", "vessels_aircraft", "vehicle_insurance_repair",
+  "food_beverage", "beauty_wellness", "health_services",
+  "club_fitness_membership", "employee_insurance_ltc",
+  "works_contract_immovable", "construction_own_account",
+  "personal_consumption", "lost_stolen_gifts_samples",
+  "composition_tax_paid", "csr",
+])
 
 export async function PATCH(
   req: NextRequest,
@@ -78,6 +93,15 @@ export async function PATCH(
       } else if (k.endsWith("_amount")) {
         const n = v === "" || v == null ? null : Number(v)
         patch[k] = Number.isFinite(n as number) ? n : null
+      } else if (k === "itc_scenario") {
+        if (v === "" || v == null) { patch[k] = null; continue }
+        if (!VALID_ITC_SCENARIOS.has(v as string)) continue
+        patch[k] = v
+        patch.itc_blocked = v === "blocked"
+      } else if (k === "blocked_category") {
+        if (v === "" || v == null) { patch[k] = null; continue }
+        if (!VALID_BLOCKED_CATS.has(v as string)) continue
+        patch[k] = v
       } else {
         patch[k] = v === "" ? null : v
       }

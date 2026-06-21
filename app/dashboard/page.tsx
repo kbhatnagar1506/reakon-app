@@ -70,31 +70,6 @@ export default async function DashboardPage() {
         </div>
       )}
 
-      <div className="bg-white border border-gray-200 rounded-xl divide-y divide-gray-100">
-        {user?.name && (
-          <div className="flex justify-between items-center px-5 py-3.5 text-sm">
-            <span className="text-gray-500">Name</span>
-            <span className="font-medium text-gray-900">{user.name}</span>
-          </div>
-        )}
-        {user?.phone && (
-          <div className="flex justify-between items-center px-5 py-3.5 text-sm">
-            <span className="text-gray-500">WhatsApp</span>
-            <span className="font-medium text-gray-900">+91 {user.phone}</span>
-          </div>
-        )}
-        {user?.email && (
-          <div className="flex justify-between items-center px-5 py-3.5 text-sm">
-            <span className="text-gray-500">Email</span>
-            <span className="font-medium text-gray-900">{user.email}</span>
-          </div>
-        )}
-        <div className="flex justify-between items-center px-5 py-3.5 text-sm">
-          <span className="text-gray-500">Role</span>
-          <span className="font-medium text-gray-900 capitalize">{user?.role?.replace("_", " ")}</span>
-        </div>
-      </div>
-
       {gstActive && itcOverview && <ItcOverviewSection initial={itcOverview} />}
 
       {gstActive && (
