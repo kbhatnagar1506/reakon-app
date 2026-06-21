@@ -14,6 +14,7 @@ export const runtime = "nodejs"
 import { NextRequest, NextResponse } from "next/server"
 import { checkEgressIp, rawGstCall } from "@/lib/gst/diag"
 import { loadContextByGstin } from "@/lib/gst/auth"
+import { sync2bByGstin } from "@/lib/gst/sync2b"
 import { getProvider, GstError } from "@/lib/gst"
 
 function authorized(req: NextRequest): boolean {
@@ -64,7 +65,16 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(await rawGstCall({ ctx, path, query }))
     }
 
-    return NextResponse.json({ error: `unknown action '${action}' (use egress|search|raw)` }, { status: 400 })
+    // Backfill the 12-month 2B store for a GSTIN (ops/verification).
+    //   ?action=sync2b&gstin=NN...&months=12
+    if (action === "sync2b") {
+      const gstin = req.nextUrl.searchParams.get("gstin")
+      if (!gstin) return NextResponse.json({ error: "gstin query param required" }, { status: 400 })
+      const months = Number(req.nextUrl.searchParams.get("months") ?? 12) || 12
+      return NextResponse.json(await sync2bByGstin(gstin, { months }))
+    }
+
+    return NextResponse.json({ error: `unknown action '${action}' (use egress|search|raw|sync2b)` }, { status: 400 })
   } catch (e) {
     if (e instanceof GstError) {
       // Surface the typed kind/code + raw payload so bring-up failures are legible.

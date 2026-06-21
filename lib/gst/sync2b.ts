@@ -142,6 +142,18 @@ async function persistSnapshot(
   return "ready"
 }
 
+/** Resolve a user by GSTIN and sync (ops/diag backfill — diag is CRON_SECRET-gated). */
+export async function sync2bByGstin(gstin: string, opts: { months?: number } = {}): Promise<SyncResult> {
+  const supabase = createServerClient()
+  const { data } = await supabase
+    .from("gst_credentials")
+    .select("user_id")
+    .eq("gstin", gstin.trim().toUpperCase())
+    .maybeSingle()
+  if (!data?.user_id) throw new GstError("auth_required", `no GST session for ${gstin}`)
+  return sync2bForUser(data.user_id as string, opts)
+}
+
 /** Sync the last `months` (default 12) return periods of GSTR-2B for one user. */
 export async function sync2bForUser(userId: string, opts: { months?: number } = {}): Promise<SyncResult> {
   const months = opts.months ?? 12
