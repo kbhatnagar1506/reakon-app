@@ -21,6 +21,7 @@ import type {
   Gen2bStatus,
   Gstr2aSection,
   Gstr1Section,
+  Gstr3bSummary,
 } from "@/lib/gst/types"
 
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000
@@ -169,15 +170,19 @@ export class WhiteBooksProvider implements GstProvider {
       query: { gstin: ctx.gstin, rtnprd, filenum: fileNum },
       ctx,
     })
+    // Real shape (confirmed Jan+Dec 2026): raw.data.chksum, raw.data.data.{rtnprd,version,docdata,itcsumm,cpsumm}
+    const outer = rec(raw)
+    const outerData = rec(outer?.data)
+    const inner = rec(outerData?.data) ?? outerData // graceful fallback if shape changes
     return {
-      rtnprd: str(pick(raw, "rtnprd", "retperiod")) ?? rtnprd,
-      gendt: str(pick(raw, "gendt", "genDate")),
-      chksum: str(pick(raw, "chksum", "checksum")),
-      fileCount: Number(pick(raw, "fc", "fileCount") ?? 1),
+      rtnprd: str(inner?.rtnprd) ?? rtnprd,
+      gendt: str(inner?.gendt),
+      chksum: str(outerData?.chksum ?? inner?.chksum),
+      fileCount: Number(inner?.fc ?? inner?.fileCount ?? 1),
       fileNum,
-      cpsumm: pick(raw, "cpsumm"),
-      docdata: pick(raw, "docdata"),
-      itcsumm: pick(raw, "itcsumm"),
+      cpsumm: inner?.cpsumm ?? null,
+      docdata: inner?.docdata ?? null,
+      itcsumm: inner?.itcsumm ?? null,
       raw,
     }
   }
@@ -233,7 +238,28 @@ export class WhiteBooksProvider implements GstProvider {
       query: { gstin: ctx.gstin, retperiod, ctin: opts?.ctin },
       ctx,
     })
-    const rows = pick(raw, section, "data")
-    return { section, retperiod, rows: Array.isArray(rows) ? rows : [], raw }
+    let rows: unknown[]
+    if (section === "hsnsum") {
+      // hsnsum response: raw.data.hsn.hsn_b2b — the key in data is "hsn", not "hsnsum"
+      const hsn = rec(pick(raw, "hsn"))
+      rows = (hsn?.hsn_b2b as unknown[]) ?? []
+    } else {
+      const found = pick(raw, section, "data")
+      rows = Array.isArray(found) ? found : []
+    }
+    return { section, retperiod, rows, raw }
+  }
+
+  async fetch3B(ctx: TaxpayerContext, retperiod: string): Promise<Gstr3bSummary> {
+    const cfg = (await import("@/lib/gst/http")).loadConfig()
+    const { raw } = await wbRequest({
+      method: "GET",
+      path: "/gstr3b/retsum",
+      // 3B uses "retperiod" (not "rtnprd") and requires the ASP developer email
+      query: { gstin: ctx.gstin, retperiod, email: cfg.email },
+      ctx,
+    })
+    // Real shape (confirmed Jan+Dec 2026): raw.data is the full 3B summary object
+    return { retperiod, data: rec(raw)?.data ?? null, raw }
   }
 }

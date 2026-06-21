@@ -104,6 +104,13 @@ export interface Gstr1Section {
   raw: unknown
 }
 
+export interface Gstr3bSummary {
+  retperiod: string
+  /** raw.data — the full GSTR-3B summary object as filed */
+  data: unknown
+  raw: unknown
+}
+
 /**
  * GSP-swappable connector surface. WhiteBooks is one implementation.
  * Public lookups need only client creds; everything else needs a live TaxpayerContext.
@@ -130,4 +137,5 @@ export interface GstProvider {
   poll2B(ctx: TaxpayerContext, intTranId: string): Promise<Gen2bStatus>
   fetch2A(ctx: TaxpayerContext, section: string, retperiod: string, opts?: { ctin?: string }): Promise<Gstr2aSection>
   fetch1(ctx: TaxpayerContext, section: string, retperiod: string, opts?: { ctin?: string }): Promise<Gstr1Section>
+  fetch3B(ctx: TaxpayerContext, retperiod: string): Promise<Gstr3bSummary>
 }
