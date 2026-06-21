@@ -277,7 +277,7 @@ raw
 
 ---
 
-## Param Key Quick Reference
+## Param Key Quick Reference (READS)
 
 | Return | Path | Period param | Extra required |
 |--------|------|-------------|----------------|
@@ -286,3 +286,110 @@ raw
 | GSTR-1 | `/gstr1/b2b` | `retperiod` | — |
 | GSTR-1 HSN | `/gstr1/hsnsum` | `retperiod` | — |
 | GSTR-3B | `/gstr3b/retsum` | `retperiod` | `email` (ASP dev email) |
+
+---
+
+# GSTR-1 WRITE Flow (filing on behalf of customers)
+
+The safe-test loop. **`retsave` is a draft — nothing is filed until `retfile`.**
+
+```
+PUT  /gstr1/retsave  → save invoices as DRAFT (validated, not filed)
+GET  /gstr1/retsum   → recompute the summary + chksum after save
+GET  /gstr/retstatus → async GSTN processing result + error_report (per-invoice errors)
+POST /gstr1/reset    → WIPE the draft clean (full reversibility before file)
+POST /gstr1/retfile  → FILE (permanent, requires chksum + PAN — CA/customer-confirmed ONLY)
+```
+
+**Safety tiers:**
+| Tier | Mechanism | Risk |
+|------|-----------|------|
+| Sandbox | WhiteBooks sandbox keys + GSTN test GSTIN (OTP 575757) | Zero — throwaway |
+| Validate-only | `GET /gstr1/validatehsnsum` | Zero — no write |
+| Draft + inspect + wipe | `retsave` → `retstatus` → `reset` | Zero — reversible until file |
+| Commit | `retfile` (needs PAN + chksum) | PERMANENT |
+
+## `PUT /gstr1/retsave`
+
+**Query:** `email`  
+**Headers:** `gstin`, `ret_period` (MMYYYY), `gst_username`, `state_cd`, `ip_address`, `txn`, `client_id`, `client_secret`  
+**Body:** full GSTR-1 object. Top-level keys:
+
+```json
+{
+  "gstin": "27AHQPA7588L1ZJ",
+  "fp": "122016",            // filing period (body) — distinct from ret_period (header)
+  "gt": 3782969.01,          // gross turnover
+  "cur_gt": 3782969.01,      // current-period gross turnover
+  "b2b": [ ... ],            // ← symmetric with /gstr1/b2b READ shape (see above)
+  "b2ba": [ ... ],           // B2B amendments (adds oinum/oidt = original inv ref)
+  "b2cl": [ ... ],           // B2C large (inter-state > threshold)
+  "b2cla": [ ... ],
+  "cdnr": [ ... ],           // credit/debit notes (registered)
+  "cdnra": [ ... ],
+  "b2cs": [ ... ],           // B2C small (rate-wise summary, not invoice-wise)
+  "b2csa": [ ... ],
+  "exp": [ ... ],            // exports
+  "expa": [ ... ],
+  "hsn": { "data": [ ... ] },// NOTE: write key is hsn.data[]; READ returns hsn.hsn_b2b[]
+  "nil": { "inv": [ ... ] }, // nil/exempt/non-GST
+  "txpd": [ ... ],           // tax paid on advances adjusted
+  "txpda": [ ... ],
+  "at": [ ... ],             // advances received
+  "ata": [ ... ],
+  "doc_issue": { "doc_det": [ ... ] },  // documents issued
+  "cdnur": [ ... ],          // credit/debit notes (unregistered)
+  "cdnura": [ ... ]
+}
+```
+
+### `b2b[]` save entry (symmetric with read, plus write-only fields)
+
+```json
+{
+  "ctin": "01AABCE2207R1Z5",        // buyer GSTIN
+  "inv": [
+    {
+      "inum": "S008400",
+      "idt": "24-11-2016",          // DD-MM-YYYY
+      "val": 729248.16,
+      "pos": "06",
+      "rchrg": "N",
+      "inv_typ": "R",
+      "etin": "01AABCE5507R1C4",    // e-commerce GSTIN (write-only; optional)
+      "diff_percent": 0.65,          // differential % for rate-revision cases (optional)
+      "itms": [
+        {
+          "num": 1,
+          "itm_det": {
+            "rt": 5,                 // rate %
+            "txval": 10000,
+            "iamt": 325,             // inter-state → iamt; intra-state → camt + samt
+            "csamt": 500             // cess
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+Amendment sections (`*a`) add the **original** invoice reference: `oinum` + `oidt` (or `ont_num`/`ont_dt` for notes, `omon` for the original month on summary sections).
+
+## `POST /gstr1/reset` — wipe the draft
+
+**Query:** `email` · **Headers:** full auth set  
+**Body:** `{ "gstin": "...", "ret_period": "072017" }`  
+Clears all saved (unfiled) data for the period. This is the cleanup/undo for any test save.
+
+## `POST /gstr1/retfile` — file (irreversible)
+
+**Query:** `email`, **`pan`** (extra vs save) · **Headers:** full auth set  
+**Body:** requires `chksum` + `sec_sum[]` (per-section checksums computed from the saved data) + `newSumFlag`. The chksum is GSTN's integrity gate — you get it from `/gstr1/retsum` after saving. The `retevcfile` variant additionally needs `evcotp` (EVC OTP).
+
+**Reakon never calls retfile in testing** — filing is a deliberate, confirmed action.
+
+## Still to capture
+- `GET /gstr/retstatus` response shape (how the async `error_report` / reference_id comes back after `retsave`)
+- `GET /gstr/rettrack` shape
+- Exact `retsave` success response (whether it returns a reference_id to poll, or is synchronous)
