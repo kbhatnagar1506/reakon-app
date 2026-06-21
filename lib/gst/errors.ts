@@ -93,6 +93,20 @@ function firstString(...vals: unknown[]): string | null {
   return null
 }
 
+// Keys that may carry secrets — redacted before a body is put into a log/message.
+const SECRET_KEYS = new Set(["otp", "sek", "auth_token", "authtoken", "authToken", "token", "password", "client_secret"])
+
+/** Compact, secret-redacted JSON excerpt of a GSP body, for surfacing the real cause. */
+export function bodyExcerpt(body: unknown, max = 300): string {
+  try {
+    const redacted = JSON.parse(JSON.stringify(body, (k, v) => (SECRET_KEYS.has(k) ? "***" : v)))
+    const s = typeof redacted === "string" ? redacted : JSON.stringify(redacted)
+    return s.length > max ? s.slice(0, max) + "…" : s
+  } catch {
+    return ""
+  }
+}
+
 /** Map a provider error code to a kind. */
 export function kindForCode(code: string | null): GstErrorKind {
   if (!code) return "gsp_error"
@@ -132,6 +146,20 @@ export function classifyGstnEnvelope(body: unknown, httpStatus: number): Envelop
     }
   }
 
+  // 0) Some GSPs (WhiteBooks among them) put the error as a STRING, not an object —
+  //    e.g. {status_cd:"0", error:"Invalid GSTIN/Username"} or {error_msg:"..."}.
+  const stringErr = firstString(root.error, root.error_msg, root.errorMsg, root.message, root.status_desc, root.statusDesc)
+  // Only treat a top-level string as an error when it isn't paired with a success flag.
+  const topStatus = firstString(root.status_cd, root.status, root.statusCode)?.toLowerCase()
+  if (stringErr && topStatus !== "1" && topStatus !== "success" && topStatus !== "ok") {
+    const code = firstString(root.error_cd, root.errorCode, root.code)
+    return {
+      ok: false,
+      data: null,
+      error: new GstError(kindForCode(code), stringErr, { code, httpStatus, raw: body }),
+    }
+  }
+
   // 1) Find an error object in any of the known locations.
   const errLocations: unknown[] = [
     root.error,
@@ -164,10 +192,11 @@ export function classifyGstnEnvelope(body: unknown, httpStatus: number): Envelop
   }
   const FAILURE = new Set(["0", "fail", "failure", "error", "false"])
   if (statusFlag && FAILURE.has(statusFlag.toLowerCase())) {
+    const excerpt = bodyExcerpt(body)
     return {
       ok: false,
       data: null,
-      error: new GstError("gsp_error", "GSP reported failure with no error detail", { httpStatus, raw: body }),
+      error: new GstError("gsp_error", `GSP reported failure${excerpt ? `: ${excerpt}` : " with no error detail"}`, { httpStatus, raw: body }),
     }
   }
 
@@ -177,9 +206,10 @@ export function classifyGstnEnvelope(body: unknown, httpStatus: number): Envelop
   }
 
   // 4) Fail closed — we cannot confirm success.
+  const excerpt = bodyExcerpt(body)
   return {
     ok: false,
     data: null,
-    error: new GstError("unknown", "Could not classify GSP response (no success marker, no error)", { httpStatus, raw: body }),
+    error: new GstError("unknown", `Could not classify GSP response${excerpt ? `: ${excerpt}` : " (no success marker, no error)"}`, { httpStatus, raw: body }),
   }
 }

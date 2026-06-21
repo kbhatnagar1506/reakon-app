@@ -1,10 +1,11 @@
 "use client"
 
 import { useEffect, useState } from "react"
+import Image from "next/image"
 import {
-  Loader2, AlertTriangle, CheckCircle2, ArrowLeft, Clock,
+  Loader2, AlertTriangle, CheckCircle2, ArrowLeft,
   Shield, Zap, BarChart3, ChevronDown, ChevronUp, RefreshCcw,
-  Plug, Building2
+  Building2
 } from "lucide-react"
 
 type ConnStatus = "none" | "pending_otp" | "active" | "expired" | "revoked"
@@ -240,8 +241,8 @@ export default function ConnectorsSection() {
             {/* Integration header */}
             <div className="flex items-center gap-4 mb-6">
               <div className="relative">
-                <div className="w-12 h-12 rounded-xl bg-black flex items-center justify-center">
-                  <Plug className="w-6 h-6 text-white" />
+                <div className="w-12 h-12 rounded-xl bg-white border border-gray-100 flex items-center justify-center overflow-hidden">
+                  <Image src="/gst-logo.png" alt="GST" width={40} height={40} className="object-contain" />
                 </div>
                 <div className="absolute -bottom-1 -right-1 w-5 h-5 bg-green-500 rounded-full flex items-center justify-center">
                   <CheckCircle2 className="w-3 h-3 text-white" />
@@ -291,8 +292,8 @@ export default function ConnectorsSection() {
         <div className="bg-white border border-gray-200 rounded-2xl overflow-hidden">
           {/* Integration bar */}
           <div className="flex items-center gap-3 px-6 py-5 border-b border-gray-100">
-            <div className="w-10 h-10 rounded-xl bg-black flex items-center justify-center flex-shrink-0">
-              <Plug className="w-5 h-5 text-white" />
+            <div className="w-10 h-10 rounded-xl bg-white border border-gray-100 flex items-center justify-center flex-shrink-0 overflow-hidden">
+              <Image src="/gst-logo.png" alt="GST" width={34} height={34} className="object-contain" />
             </div>
             <div className="flex-1">
               <p className="font-semibold text-gray-900 text-sm">GST Portal</p>
@@ -370,8 +371,8 @@ export default function ConnectorsSection() {
               <ArrowLeft className="w-4 h-4 text-gray-600" />
             </button>
             <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-lg bg-black flex items-center justify-center">
-                <Plug className="w-4 h-4 text-white" />
+              <div className="w-8 h-8 rounded-lg bg-white border border-gray-100 flex items-center justify-center overflow-hidden">
+                <Image src="/gst-logo.png" alt="GST" width={26} height={26} className="object-contain" />
               </div>
               <span className="font-semibold text-gray-900 text-sm">Connect GST Portal</span>
             </div>
@@ -451,8 +452,8 @@ export default function ConnectorsSection() {
             <ArrowLeft className="w-4 h-4 text-gray-600" />
           </button>
           <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-lg bg-black flex items-center justify-center">
-              <Plug className="w-4 h-4 text-white" />
+            <div className="w-8 h-8 rounded-lg bg-white border border-gray-100 flex items-center justify-center overflow-hidden">
+              <Image src="/gst-logo.png" alt="GST" width={26} height={26} className="object-contain" />
             </div>
             <span className="font-semibold text-gray-900 text-sm">Connect GST Portal</span>
           </div>

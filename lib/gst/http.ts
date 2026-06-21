@@ -8,7 +8,7 @@
 
 import type { Dispatcher } from "undici"
 import { whitebooksDispatcher } from "@/lib/gst/proxy"
-import { GstError, classifyHttp, classifyGstnEnvelope } from "@/lib/gst/errors"
+import { GstError, classifyHttp, classifyGstnEnvelope, bodyExcerpt } from "@/lib/gst/errors"
 import type { TaxpayerContext } from "@/lib/gst/types"
 
 const TIMEOUT_MS = 20_000
@@ -183,7 +183,7 @@ export async function wbRequest(opts: WbRequestOpts): Promise<WbResponse> {
         await sleep(300 * 2 ** (attempt - 1))
         continue
       }
-      console.error(`${logLine(opts.method, opts.path, opts.ctx)} -> 200/body-error kind=${err.kind} code=${err.code ?? "-"}`)
+      console.error(`${logLine(opts.method, opts.path, opts.ctx)} -> 200/body-error kind=${err.kind} code=${err.code ?? "-"} body=${bodyExcerpt(parsed)}`)
       throw err
     }
 
