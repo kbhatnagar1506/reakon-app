@@ -140,10 +140,18 @@ function pickNum(o: Record<string, unknown>, ...keys: string[]): number {
 /**
  * Roll up the GSTR-1 return summary (`sec_sum[]`) into outward totals.
  *
- * NOTE: the WhiteBooks /gstr1/retsum read shape is UNVERIFIED — this parser
- * targets the GSTN-standard `sec_sum` fields (ttl_txval / ttl_igst / …) with
- * key fallbacks and is defensive (missing keys → 0, never throws). raw_payload
- * is always stored so the rollup can be corrected against live Jan/Dec 2026.
+ * Shape verified against live filed periods (06AAJCV6335K1ZX, Dec'25 + Jan'26):
+ *   - GSTN emits a computed grand-total liability row, sec_nm "TTL_LIAB", that
+ *     aggregates every outward section and matches GSTR-3B `osup_det` exactly.
+ *     We use it alone — summing all rows triple-counts (B2B + B2B_4A + HSN +
+ *     HSN_B2B + TTL_LIAB all repeat the same figures).
+ *   - In this summary `ttl_tax` is the TAXABLE value (NOT the tax); the tax
+ *     components are `ttl_igst/cgst/sgst/cess`; `ttl_val` is gross (incl. tax).
+ *   - There is no `gt` in retsum, so gross turnover stays 0.
+ *
+ * Fallback (should never fire for a filed return): sum the 6 core outward PARENT
+ * sections only — each already rolls up its own 4A/4B/6C/SEZ subsections, so this
+ * avoids the HSN + per-table double-counting. Defensive: missing keys → 0.
  */
 export function summarize1(data: unknown): Gstr1Rollup {
   const empty: Gstr1Rollup = {
@@ -153,19 +161,20 @@ export function summarize1(data: unknown): Gstr1Rollup {
   if (!d) return empty
 
   const secSum = Array.isArray(d.sec_sum) ? (d.sec_sum as Record<string, unknown>[]) : []
-  // A grand-total row (sec_nm "TTL") is authoritative; otherwise sum the sections.
-  const isTtl = (r: Record<string, unknown>) => /^(ttl|total)$/i.test(String(r.sec_nm ?? r.secnm ?? ""))
-  const ttlRow = secSum.find(isTtl)
-  const src = ttlRow ? [ttlRow] : secSum
+  const norm = (r: Record<string, unknown>) => String(r.sec_nm ?? r.secnm ?? "").toUpperCase()
+
+  const liab = secSum.find((r) => norm(r) === "TTL_LIAB")
+  const OUTWARD_PRIMARY = new Set(["B2B", "B2CL", "B2CS", "CDNR", "CDNUR", "EXP"])
+  const src = liab ? [liab] : secSum.filter((r) => OUTWARD_PRIMARY.has(norm(r)))
 
   const roll: Gstr1Rollup = { ...empty, filed: true, grossTurnover: num(d.gt ?? d.cur_gt) }
   for (const r of src) {
-    roll.taxable += pickNum(r, "ttl_txval", "ttl_tax_val", "ttl_taxable_val", "txval")
-    roll.igst    += pickNum(r, "ttl_igst", "ttl_iamt", "iamt")
-    roll.cgst    += pickNum(r, "ttl_cgst", "ttl_camt", "camt")
-    roll.sgst    += pickNum(r, "ttl_sgst", "ttl_samt", "samt")
-    roll.cess    += pickNum(r, "ttl_cess", "ttl_csamt", "csamt")
-    roll.records += pickNum(r, "ttl_rec", "ttl_count", "rec")
+    roll.taxable += pickNum(r, "ttl_tax", "ttl_txval", "txval")  // ttl_tax = taxable value
+    roll.igst    += pickNum(r, "ttl_igst", "iamt")
+    roll.cgst    += pickNum(r, "ttl_cgst", "camt")
+    roll.sgst    += pickNum(r, "ttl_sgst", "samt")
+    roll.cess    += pickNum(r, "ttl_cess", "csamt")
+    roll.records += pickNum(r, "ttl_rec", "rec")
   }
   roll.tax = roll.igst + roll.cgst + roll.sgst + roll.cess
   roll.taxable = r2(roll.taxable)

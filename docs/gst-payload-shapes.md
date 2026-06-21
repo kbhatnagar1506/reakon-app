@@ -281,32 +281,39 @@ raw
 
 **WhiteBooks path:** `GET /gstr1/retsum`
 **Query params:** `gstin`, `retperiod` (MMYYYY); `email` passed defensively (same "retsum"
-family as 3B, which requires it).
+family as 3B).
 
-⚠️ **SHAPE UNVERIFIED.** Built parallel to 3B for the 12-month store
-(`gstr1_summaries` table; `summarize1()` + `persist1Summary()` in `lib/gst/sync2b.ts`).
-The parser targets the GSTN-standard `sec_sum[]` section-summary shape:
+✅ **VERIFIED** against live filed periods (06AAJCV6335K1ZX, Dec'25 + Jan'26). Drives the
+12-month store (`gstr1_summaries`; `summarize1()` + `persist1Summary()` in
+`lib/gst/sync2b.ts`).
+
+### Nesting
 
 ```
 raw
-└─ data
-   ├─ gt        ← declared aggregate turnover (gross_turnover)
-   ├─ cur_gt
-   └─ sec_sum[] ← per-section totals; a sec_nm "TTL" row, if present, is the grand total
-        └─ { sec_nm, ttl_rec, ttl_txval, ttl_igst, ttl_cgst, ttl_sgst, ttl_cess, … }
+└─ data            ← { chksum, gstin, newSumFlag, ret_period, sec_sum }  (no `gt`)
+   └─ sec_sum[]    ← per-section summary rows
+        └─ { sec_nm, ttl_rec, ttl_tax, ttl_igst, ttl_cgst, ttl_sgst, ttl_cess, ttl_val }
 ```
 
-`summarize1()` uses a TTL row when present, else sums the sections, with key
-fallbacks (`ttl_txval`→`txval`, `ttl_igst`→`iamt`, …). raw_payload is always
-stored. **VERIFY before trusting** against a filed period (Jan/Dec 2026):
+### TWO TRAPS (both burned us on the first parser)
+
+1. **`ttl_tax` is the TAXABLE value, not the tax.** Tax components are
+   `ttl_igst/cgst/sgst/cess`; `ttl_val` is the gross (taxable + tax). For B2B,
+   `ttl_tax = 1713587` exactly matched the period's GSTR-3B `osup_det.txval`.
+2. **The grand total is `TTL_LIAB`, and rows OVERLAP.** `B2B`, `B2B_4A`, `HSN`,
+   `HSN_B2B`, and `TTL_LIAB` all repeat the same figures — summing the array
+   triple-counts. `summarize1()` uses the `TTL_LIAB` row alone (it aggregates every
+   outward section and ties to 3B). Section names: AT/ATA, B2B(+_4A/_4B/_6C/_SEZ*),
+   B2BA, B2CL(A), B2CS(A), CDNR(A)/CDNUR(A), EXP(A), ECOM*, HSN(_B2B/_B2C), NIL
+   (uses `ttl_*_amt`), DOC_ISSUE, TXPD(A), SUPECOM(A), **TTL_LIAB** (grand total).
+
+Verify any time with the read-only diag (compare `parsed.taxable` to 3B `osup_det.txval`):
 
 ```
 curl -H "Authorization: Bearer $CRON_SECRET" \
   "https://reakon-auth-82d7cb8eea61.herokuapp.com/api/gst/diag?action=gstr1&gstin=<GSTIN>&retperiod=012026"
 ```
-
-Returns `{ parsed, data }` — compare `parsed.taxable` against the GSTR-3B
-`osup_det.txval` for the same period; correct the field keys if they differ.
 
 ---
 
