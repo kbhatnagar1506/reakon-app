@@ -15,7 +15,7 @@
 // When QUOTAGUARDSTATIC_URL is unset (local/dev, or a future sandbox that doesn't
 // enforce allowlisting) we return undefined and egress goes direct.
 
-import { ProxyAgent } from "undici"
+import { ProxyAgent, type Dispatcher } from "undici"
 
 let cached: ProxyAgent | undefined
 let cachedFor: string | undefined
@@ -33,4 +33,34 @@ export function whitebooksDispatcher(): ProxyAgent | undefined {
 /** True when WhiteBooks egress is being routed through the static-IP proxy. */
 export function isProxied(): boolean {
   return !!process.env.QUOTAGUARDSTATIC_URL
+}
+
+// WhiteBooks/GSTN require a non-empty `ip_address` header declaring the source IP
+// of the request. Behind the QuotaGuard proxy that's the static egress IP — which
+// we resolve once at runtime (through the proxy, so it reflects the real egress)
+// and cache. GST_EGRESS_IP overrides this if an operator pins it explicitly.
+let cachedEgressIp: string | undefined
+
+export async function resolveEgressIp(): Promise<string> {
+  const override = process.env.GST_EGRESS_IP
+  if (override) return override
+  if (cachedEgressIp !== undefined) return cachedEgressIp
+
+  const dispatcher = whitebooksDispatcher()
+  if (!dispatcher) {
+    // Direct egress (local/dev): no stable IP to declare.
+    cachedEgressIp = ""
+    return cachedEgressIp
+  }
+  try {
+    const res = await fetch("https://api.ipify.org?format=text", {
+      signal: AbortSignal.timeout(8000),
+      dispatcher,
+    } as RequestInit & { dispatcher?: Dispatcher })
+    const ip = (await res.text()).trim()
+    cachedEgressIp = /^(\d{1,3}\.){3}\d{1,3}$/.test(ip) ? ip : ""
+  } catch {
+    cachedEgressIp = "" // leave empty rather than block; the call will surface the GSP error
+  }
+  return cachedEgressIp
 }

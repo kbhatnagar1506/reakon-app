@@ -7,7 +7,7 @@
 // No business logic and no WhiteBooks paths live here — those are in whitebooks.ts.
 
 import type { Dispatcher } from "undici"
-import { whitebooksDispatcher } from "@/lib/gst/proxy"
+import { whitebooksDispatcher, resolveEgressIp } from "@/lib/gst/proxy"
 import { GstError, classifyHttp, classifyGstnEnvelope, bodyExcerpt } from "@/lib/gst/errors"
 import type { TaxpayerContext } from "@/lib/gst/types"
 
@@ -81,6 +81,8 @@ function buildHeaders(cfg: WbConfig, ctx?: Partial<TaxpayerContext>): Record<str
     client_secret: cfg.clientSecret,
     Accept: "application/json",
   }
+  // ip_address is resolved per-request in wbRequest (async) and injected there;
+  // a statically-configured cfg.egressIp still seeds it as a fast path.
   if (cfg.egressIp) h.ip_address = cfg.egressIp
   if (ctx?.gstUsername) h.gst_username = ctx.gstUsername
   if (ctx?.stateCd) h.state_cd = ctx.stateCd
@@ -105,6 +107,10 @@ export async function wbRequest(opts: WbRequestOpts): Promise<WbResponse> {
   const cfg = loadConfig()
   const url = buildUrl(cfg, opts.path, opts.query)
   const headers = buildHeaders(cfg, opts.ctx)
+  // WhiteBooks/GSTN require a non-empty ip_address header. Resolve the static
+  // egress IP through the proxy (cached after the first call) and declare it.
+  const egressIp = await resolveEgressIp()
+  if (egressIp) headers.ip_address = egressIp
   if (opts.extraHeaders) Object.assign(headers, opts.extraHeaders)
   const maxRetries = opts.retries ?? (opts.method === "GET" ? 3 : 0)
   const dispatcher = whitebooksDispatcher()
