@@ -318,6 +318,18 @@ async function refreshOneSession(userId: string): Promise<void> {
     .eq("user_id", userId)
 }
 
+/** Load a live context by GSTIN (bring-up/diag only — diag is CRON_SECRET-gated). */
+export async function loadContextByGstin(gstin: string): Promise<TaxpayerContext | null> {
+  const supabase = createServerClient()
+  const { data } = await supabase
+    .from("gst_credentials")
+    .select("user_id")
+    .eq("gstin", gstin.trim().toUpperCase())
+    .maybeSingle()
+  if (!data?.user_id) return null
+  return loadContext(data.user_id as string)
+}
+
 /** Disconnect: best-effort GSTN logout, then mark revoked + wipe the session. */
 export async function disconnect(userId: string): Promise<void> {
   const ctx = await loadContext(userId)

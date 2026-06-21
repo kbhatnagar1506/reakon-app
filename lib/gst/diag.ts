@@ -8,6 +8,45 @@
 
 import type { Dispatcher } from "undici"
 import { whitebooksDispatcher, isProxied } from "@/lib/gst/proxy"
+import { wbRequest } from "@/lib/gst/http"
+import type { TaxpayerContext } from "@/lib/gst/types"
+
+// Read-only GST return paths we allow the raw diag to hit. Keeps the generic
+// passthrough from ever touching a save/offset/file (mutating) endpoint.
+const RAW_PATH_ALLOW = /^\/(gstr2b|gstr2a|gstr1|gstr3b|public)\//
+
+export interface RawDump {
+  path: string
+  query: Record<string, string>
+  httpStatus: number | null
+  /** The verbatim parsed JSON body (rawEnvelope — never classified, never thrown on). */
+  raw: unknown
+}
+
+/**
+ * Bring-up shape capture: call a single GST READ endpoint and return the verbatim
+ * body. Uses rawEnvelope so the GSTN "error-inside-200" envelope and any unexpected
+ * shape come back untouched instead of being classified/thrown. GET-only, path
+ * allowlisted — this never mutates returns.
+ */
+export async function rawGstCall(opts: {
+  ctx?: Partial<TaxpayerContext>
+  path: string
+  query: Record<string, string>
+}): Promise<RawDump> {
+  if (!RAW_PATH_ALLOW.test(opts.path)) {
+    throw new Error(`path not allowed for raw diag: ${opts.path}`)
+  }
+  const res = await wbRequest({
+    method: "GET",
+    path: opts.path,
+    query: opts.query,
+    ctx: opts.ctx,
+    rawEnvelope: true,
+    retries: 0,
+  })
+  return { path: opts.path, query: opts.query, httpStatus: res.httpStatus, raw: res.raw }
+}
 
 export interface EgressCheck {
   egressIp: string

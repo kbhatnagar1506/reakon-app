@@ -12,7 +12,8 @@ export const runtime = "nodejs"
 //     "https://reakon-auth-82d7cb8eea61.herokuapp.com/api/gst/diag?action=egress"
 
 import { NextRequest, NextResponse } from "next/server"
-import { checkEgressIp } from "@/lib/gst/diag"
+import { checkEgressIp, rawGstCall } from "@/lib/gst/diag"
+import { loadContextByGstin } from "@/lib/gst/auth"
 import { getProvider, GstError } from "@/lib/gst"
 
 function authorized(req: NextRequest): boolean {
@@ -42,7 +43,28 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ result })
     }
 
-    return NextResponse.json({ error: `unknown action '${action}' (use egress|search)` }, { status: 400 })
+    // Generic raw shape-capture: hit ONE GST read endpoint verbatim.
+    //   ?action=raw&gstin=NN...&path=/gstr2b/all&rtnprd=042026&filenum=1
+    // All query params except action & path are forwarded to the GST call;
+    // gstin is also used to load the live session context for auth headers.
+    if (action === "raw") {
+      const gstin = req.nextUrl.searchParams.get("gstin")
+      const path = req.nextUrl.searchParams.get("path")
+      if (!gstin || !path) {
+        return NextResponse.json({ error: "gstin and path query params required" }, { status: 400 })
+      }
+      const ctx = await loadContextByGstin(gstin)
+      if (!ctx) {
+        return NextResponse.json({ error: `no active GST session for ${gstin}` }, { status: 400 })
+      }
+      const query: Record<string, string> = {}
+      for (const [k, v] of req.nextUrl.searchParams) {
+        if (k !== "action" && k !== "path") query[k] = v
+      }
+      return NextResponse.json(await rawGstCall({ ctx, path, query }))
+    }
+
+    return NextResponse.json({ error: `unknown action '${action}' (use egress|search|raw)` }, { status: 400 })
   } catch (e) {
     if (e instanceof GstError) {
       // Surface the typed kind/code + raw payload so bring-up failures are legible.
