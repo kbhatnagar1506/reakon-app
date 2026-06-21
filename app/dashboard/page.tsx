@@ -4,6 +4,8 @@ import { cookies } from "next/headers"
 import { getSession } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
 import { getConnectionView } from "@/lib/gst/auth"
+import { getItcOverview } from "@/lib/gst/overview"
+import ItcOverviewSection from "./ItcOverviewSection"
 import Link from "next/link"
 import { Plug, ShieldAlert } from "lucide-react"
 
@@ -21,8 +23,10 @@ export default async function DashboardPage() {
   const gstActive  = conn?.status === "active"
   const gstExpired = conn?.status === "expired"
 
+  const itcOverview = gstActive ? await getItcOverview(session!.user_id).catch(() => null) : null
+
   return (
-    <div className="p-8 max-w-xl">
+    <div className="p-8 max-w-4xl">
       <h1 className="text-2xl font-semibold text-gray-900 mb-6">Overview</h1>
 
       {/* GST connect banner — hidden once active */}
@@ -90,6 +94,8 @@ export default async function DashboardPage() {
           <span className="font-medium text-gray-900 capitalize">{user?.role?.replace("_", " ")}</span>
         </div>
       </div>
+
+      {gstActive && itcOverview && <ItcOverviewSection initial={itcOverview} />}
 
       {gstActive && (
         <div className="mt-6 bg-gray-50 border border-gray-200 rounded-xl px-5 py-4">

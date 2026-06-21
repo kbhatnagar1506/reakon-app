@@ -1,0 +1,175 @@
+// 12-month GSTR-2B sync: fetch each of the last N return periods, roll up the
+// invoice totals, and persist a versioned snapshot per period. Backs the
+// dashboard's ITC overview so page loads never re-hit the GSP.
+//
+// Periods that aren't generated yet / filed nothing come back as a typed GstError
+// (no_data / generating) — we record/skip them and keep going, never aborting the
+// whole sweep. Only successful pulls are persisted as `ready`.
+
+import { createServerClient } from "@/lib/supabase/server"
+import { getProvider } from "@/lib/gst"
+import { GstError } from "@/lib/gst/errors"
+import { loadContext } from "@/lib/gst/auth"
+
+export interface PeriodSyncResult {
+  rtnprd: string
+  status: "ready" | "no_data" | "generating" | "error" | "unchanged"
+  docs?: number
+  itcAvailable?: number
+  error?: string
+}
+
+export interface SyncResult {
+  gstin: string
+  periods: PeriodSyncResult[]
+  readyCount: number
+}
+
+interface Rollup {
+  supplierCount: number
+  totalDocs: number
+  totalTaxable: number
+  totalCgst: number
+  totalSgst: number
+  totalIgst: number
+  totalCess: number
+  itcAvailable: number
+  itcUnavailable: number
+}
+
+function num(v: unknown): number {
+  const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : 0
+  return Number.isFinite(n) ? n : 0
+}
+
+/**
+ * The last `n` return periods as MMYYYY, newest first, ending with the most
+ * recent COMPLETED month (the current month's 2B is never generated yet).
+ */
+export function lastNPeriods(n: number, now: Date = new Date()): string[] {
+  const out: string[] = []
+  // Start at the first day of the previous month, in UTC, to avoid TZ drift.
+  let d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1))
+  for (let i = 0; i < n; i++) {
+    const mm = String(d.getUTCMonth() + 1).padStart(2, "0")
+    out.push(`${mm}${d.getUTCFullYear()}`)
+    d = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1))
+  }
+  return out
+}
+
+/** Roll up the b2b section of a 2B docdata payload (v1: b2b only). */
+export function summarize2b(docdata: unknown): Rollup {
+  const r: Rollup = {
+    supplierCount: 0, totalDocs: 0, totalTaxable: 0,
+    totalCgst: 0, totalSgst: 0, totalIgst: 0, totalCess: 0,
+    itcAvailable: 0, itcUnavailable: 0,
+  }
+  const dd = docdata as { b2b?: Array<{ inv?: unknown[] }> } | null | undefined
+  const b2b = Array.isArray(dd?.b2b) ? dd!.b2b : []
+  for (const supplier of b2b) {
+    const invs = Array.isArray(supplier?.inv) ? supplier.inv : []
+    if (invs.length) r.supplierCount++
+    for (const raw of invs) {
+      const inv = raw as Record<string, unknown>
+      r.totalDocs++
+      r.totalTaxable += num(inv.txval)
+      const cgst = num(inv.cgst), sgst = num(inv.sgst), igst = num(inv.igst), cess = num(inv.cess)
+      r.totalCgst += cgst; r.totalSgst += sgst; r.totalIgst += igst; r.totalCess += cess
+      const tax = cgst + sgst + igst + cess
+      if (String(inv.itcavl).toUpperCase() === "Y") r.itcAvailable += tax
+      else r.itcUnavailable += tax
+    }
+  }
+  // Round to paise to keep numeric(15,2) clean.
+  for (const k of Object.keys(r) as (keyof Rollup)[]) {
+    if (k !== "supplierCount" && k !== "totalDocs") r[k] = Math.round(r[k] * 100) / 100
+  }
+  return r
+}
+
+/** Persist one period's snapshot with chksum-based idempotency + is_current flip. */
+async function persistSnapshot(
+  supabase: ReturnType<typeof createServerClient>,
+  userId: string,
+  gstin: string,
+  rtnprd: string,
+  page: { chksum: string | null; gendt: string | null; docdata: unknown; raw: unknown; rtnprd: string },
+  roll: Rollup,
+): Promise<"ready" | "unchanged"> {
+  const chksum = page.chksum ?? ""
+
+  // Existing current snapshot for this period?
+  const { data: current } = await supabase
+    .from("gstr2b_snapshots")
+    .select("id, chksum")
+    .eq("user_id", userId).eq("gstin", gstin).eq("rtnprd", rtnprd)
+    .eq("is_current", true)
+    .maybeSingle()
+
+  // Identical chksum → idempotent no-op (just refresh fetched_at).
+  if (current && (current.chksum ?? "") === chksum) {
+    await supabase.from("gstr2b_snapshots").update({ fetched_at: new Date().toISOString() }).eq("id", current.id)
+    return "unchanged"
+  }
+
+  // New/changed chksum → demote the old current row, insert the new one.
+  if (current) {
+    await supabase.from("gstr2b_snapshots").update({ is_current: false }).eq("id", current.id)
+  }
+
+  const { error } = await supabase.from("gstr2b_snapshots").insert({
+    user_id: userId,
+    gstin,
+    rtnprd,
+    gendt: page.gendt,
+    chksum: page.chksum,
+    raw_payload: page.raw ?? {},
+    supplier_count: roll.supplierCount,
+    total_docs: roll.totalDocs,
+    total_taxable: roll.totalTaxable,
+    total_cgst: roll.totalCgst,
+    total_sgst: roll.totalSgst,
+    total_igst: roll.totalIgst,
+    total_cess: roll.totalCess,
+    itc_available: roll.itcAvailable,
+    itc_unavailable: roll.itcUnavailable,
+    status: "ready",
+    is_current: true,
+    fetched_at: new Date().toISOString(),
+  })
+  if (error) throw new Error(`gstr2b_snapshots insert failed (${rtnprd}): ${error.message}`)
+  return "ready"
+}
+
+/** Sync the last `months` (default 12) return periods of GSTR-2B for one user. */
+export async function sync2bForUser(userId: string, opts: { months?: number } = {}): Promise<SyncResult> {
+  const months = opts.months ?? 12
+  const ctx = await loadContext(userId)
+  if (!ctx) throw new GstError("auth_required", "No active GST session — connect or reconnect first.")
+
+  const provider = getProvider()
+  const supabase = createServerClient()
+  const periods = lastNPeriods(months)
+  const results: PeriodSyncResult[] = []
+  let readyCount = 0
+
+  for (const rtnprd of periods) {
+    try {
+      const page = await provider.fetch2B(ctx, rtnprd, 1)
+      const roll = summarize2b(page.docdata)
+      const outcome = await persistSnapshot(supabase, userId, ctx.gstin, rtnprd, page, roll)
+      if (outcome === "ready") readyCount++
+      results.push({ rtnprd, status: outcome, docs: roll.totalDocs, itcAvailable: roll.itcAvailable })
+    } catch (e) {
+      if (e instanceof GstError) {
+        const status = e.kind === "no_data" ? "no_data" : e.kind === "generating" ? "generating" : "error"
+        results.push({ rtnprd, status, error: e.message })
+      } else {
+        results.push({ rtnprd, status: "error", error: e instanceof Error ? e.message : String(e) })
+      }
+    }
+  }
+
+  return { gstin: ctx.gstin, periods: results, readyCount }
+}
