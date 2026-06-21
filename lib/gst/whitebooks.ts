@@ -112,13 +112,14 @@ export class WhiteBooksProvider implements GstProvider {
     otp: string,
     txn: string,
   ): Promise<AuthSession> {
-    // WhiteBooks demo: email in query, everything else (otp, txn, username, state_cd) in headers.
+    // WhiteBooks authtoken: email + otp go in the QUERY (per the reference curl
+    // `-G --data-urlencode 'otp=...'`); txn/username/state_cd/ip_address are headers.
+    // Sending otp as a header yields an empty 200 body (GSP sees no OTP).
     const { raw } = await wbRequest({
       method: "GET",
       path: "/authentication/authtoken",
-      query: { gstin: ctx.gstin },
+      query: { gstin: ctx.gstin, otp },
       ctx: { gstUsername: ctx.gstUsername, stateCd: deriveStateCd(ctx.gstin), txn, clientIp: ctx.clientIp },
-      extraHeaders: { otp },
     })
     return this.parseSession(raw, txn)
   }
