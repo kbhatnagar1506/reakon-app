@@ -84,6 +84,14 @@ export async function PATCH(
     if (!doc) return NextResponse.json({ error: "Document not found." }, { status: 404 })
     if (doc.user_id !== session.user_id) return NextResponse.json({ error: "Access denied." }, { status: 403 })
 
+    // Current verdict state — needed to validate the FINAL scenario/category when a
+    // PATCH touches only one of the two verdict fields.
+    const { data: current } = await supabase
+      .from("document_extractions")
+      .select("itc_scenario, blocked_category")
+      .eq("document_id", id)
+      .maybeSingle()
+
     const body = (await req.json()) as Record<string, unknown>
     const patch: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(body)) {
@@ -95,12 +103,15 @@ export async function PATCH(
         patch[k] = Number.isFinite(n as number) ? n : null
       } else if (k === "itc_scenario") {
         if (v === "" || v == null) { patch[k] = null; continue }
-        if (!VALID_ITC_SCENARIOS.has(v as string)) continue
+        if (!VALID_ITC_SCENARIOS.has(v as string)) {
+          return NextResponse.json({ error: `Invalid itc_scenario: ${String(v)}` }, { status: 400 })
+        }
         patch[k] = v
-        patch.itc_blocked = v === "blocked"
       } else if (k === "blocked_category") {
         if (v === "" || v == null) { patch[k] = null; continue }
-        if (!VALID_BLOCKED_CATS.has(v as string)) continue
+        if (!VALID_BLOCKED_CATS.has(v as string)) {
+          return NextResponse.json({ error: `Invalid blocked_category: ${String(v)}` }, { status: 400 })
+        }
         patch[k] = v
       } else {
         patch[k] = v === "" ? null : v
@@ -109,6 +120,25 @@ export async function PATCH(
     if (Object.keys(patch).length === 0) {
       return NextResponse.json({ error: "No editable fields supplied." }, { status: 400 })
     }
+
+    // Keep the ITC verdict internally consistent. The final scenario is the patched
+    // value when supplied, else the current persisted one; blocked_category and the
+    // derived itc_blocked flag must agree with it.
+    if ("itc_scenario" in patch || "blocked_category" in patch) {
+      const finalScenario = ("itc_scenario" in patch ? patch.itc_scenario : current?.itc_scenario) as string | null
+      if (finalScenario === "blocked") {
+        const finalCat = ("blocked_category" in patch ? patch.blocked_category : current?.blocked_category) as string | null
+        if (!finalCat) {
+          return NextResponse.json({ error: "A blocked verdict requires a §17(5) category." }, { status: 400 })
+        }
+      } else {
+        // A non-blocked verdict can't carry a blocked category — clear it.
+        patch.blocked_category = null
+      }
+      // itc_blocked is derived server-side, never trusted from the client.
+      patch.itc_blocked = finalScenario === "blocked"
+    }
+
     // A manual correction clears the needs-review flag.
     patch.needs_review = false
 

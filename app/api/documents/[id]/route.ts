@@ -25,11 +25,20 @@ export async function DELETE(
     if (!doc) return NextResponse.json({ error: "Document not found." }, { status: 404 })
     if (doc.user_id !== session.user_id) return NextResponse.json({ error: "Access denied." }, { status: 403 })
 
+    const now = new Date().toISOString()
+
     const { error } = await supabase
       .from("documents")
-      .update({ deleted_at: new Date().toISOString() })
+      .update({ deleted_at: now })
       .eq("id", id)
     if (error) throw new Error(error.message)
+
+    // Mirror the soft-delete onto the extraction so ITC aggregates (lib/itc/stats.ts)
+    // and the WhatsApp Q&A assistant stop counting this bill. The row is kept for audit.
+    await supabase
+      .from("document_extractions")
+      .update({ deleted_at: now })
+      .eq("document_id", id)
 
     return NextResponse.json({ status: "deleted" })
   } catch (err) {

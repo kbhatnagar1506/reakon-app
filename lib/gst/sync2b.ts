@@ -11,12 +11,34 @@ import { getProvider } from "@/lib/gst"
 import { GstError } from "@/lib/gst/errors"
 import { loadContext } from "@/lib/gst/auth"
 
+export type PeriodSyncStatus =
+  | "ready"        // pulled + persisted
+  | "unchanged"    // same chksum, no-op
+  | "no_data"      // benign — taxpayer filed nothing / period not filed yet
+  | "generating"   // 2B still being generated upstream — retry later
+  | "transient"    // network / rate-limit / 5xx — safe to retry
+  | "auth_error"   // session expired or missing — needs re-OTP
+  | "config_error" // bad creds / IP not allowlisted — alert ops, NOT the taxpayer
+  | "error"        // bad_request / gsp_error / unknown — genuine failure
+
 export interface PeriodSyncResult {
   rtnprd: string
-  status: "ready" | "no_data" | "generating" | "error" | "unchanged"
+  status: PeriodSyncStatus
+  /** The underlying GstError kind, when the period failed — for ops triage. */
+  kind?: string
   docs?: number
   itcAvailable?: number
   error?: string
+}
+
+/** Map a typed GstError to the period's sync status (distinct buckets, not all "error"). */
+function statusForGstError(e: GstError): PeriodSyncStatus {
+  if (e.kind === "no_data") return "no_data"
+  if (e.kind === "generating") return "generating"
+  if (e.isAuth) return "auth_error"
+  if (e.kind === "config_error") return "config_error"
+  if (e.isTransient) return "transient"
+  return "error"
 }
 
 export interface SyncResult {
@@ -181,8 +203,7 @@ export async function sync2bForUser(userId: string, opts: { months?: number } = 
       results.push({ rtnprd, status: outcome, docs: roll.totalDocs, itcAvailable: roll.itcAvailable })
     } catch (e) {
       if (e instanceof GstError) {
-        const status = e.kind === "no_data" ? "no_data" : e.kind === "generating" ? "generating" : "error"
-        results.push({ rtnprd, status, error: e.message })
+        results.push({ rtnprd, status: statusForGstError(e), kind: e.kind, error: e.message })
       } else {
         results.push({ rtnprd, status: "error", error: e instanceof Error ? e.message : String(e) })
       }

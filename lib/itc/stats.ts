@@ -2,6 +2,9 @@
 // These power the follow-up value hooks and the replies that fulfil them.
 // All reads go through the service-role client; sums are done in JS (a user's
 // monthly bill volume is small enough that pulling itc_amount is cheap).
+//
+// Every query filters `deleted_at IS NULL`: a soft-deleted document (removed by
+// the user in the Documents UI) must not keep contributing to ITC tallies.
 
 import { createServerClient } from "@/lib/supabase/server"
 
@@ -40,6 +43,7 @@ export async function monthlyClaimableItc(userId: string): Promise<Tally> {
     .from("document_extractions")
     .select("itc_amount")
     .eq("user_id", userId)
+    .is("deleted_at", null)
     .eq("itc_scenario", "claimable_pending_connector")
     .gte("created_at", istMonthStartIso())
   return sumAmount(data)
@@ -52,6 +56,7 @@ export async function monthlyBlockedTally(userId: string): Promise<Tally> {
     .from("document_extractions")
     .select("itc_amount")
     .eq("user_id", userId)
+    .is("deleted_at", null)
     .eq("itc_blocked", true)
     .gte("created_at", istMonthStartIso())
   return sumAmount(data)
@@ -64,6 +69,7 @@ export async function billCountToday(userId: string): Promise<number> {
     .from("document_extractions")
     .select("*", { count: "exact", head: true })
     .eq("user_id", userId)
+    .is("deleted_at", null)
     .eq("status", "done")
     .gte("created_at", istDayStartIso())
   return count ?? 0
@@ -76,6 +82,7 @@ export async function vendorRunningTotal(userId: string, vendorName: string): Pr
     .from("document_extractions")
     .select("itc_amount")
     .eq("user_id", userId)
+    .is("deleted_at", null)
     .eq("itc_scenario", "claimable_pending_connector")
     .ilike("vendor_name", vendorName)
   return sumAmount(data)
@@ -88,6 +95,7 @@ export async function vendorBillCount(userId: string, vendorName: string): Promi
     .from("document_extractions")
     .select("*", { count: "exact", head: true })
     .eq("user_id", userId)
+    .is("deleted_at", null)
     .eq("status", "done")
     .ilike("vendor_name", vendorName)
   return count ?? 0
@@ -100,6 +108,7 @@ export async function billCountThisMonth(userId: string): Promise<number> {
     .from("document_extractions")
     .select("*", { count: "exact", head: true })
     .eq("user_id", userId)
+    .is("deleted_at", null)
     .eq("status", "done")
     .gte("created_at", istMonthStartIso())
   return count ?? 0
@@ -130,6 +139,7 @@ export async function monthlyFlaggedCount(userId: string): Promise<number> {
     .from("document_extractions")
     .select("*", { count: "exact", head: true })
     .eq("user_id", userId)
+    .is("deleted_at", null)
     .eq("flagged_for_review", true)
     .gte("created_at", istMonthStartIso())
   return count ?? 0
@@ -148,6 +158,7 @@ export async function monthlyBlockedList(userId: string, limit = 8): Promise<Blo
     .from("document_extractions")
     .select("vendor_name, itc_amount, blocked_category")
     .eq("user_id", userId)
+    .is("deleted_at", null)
     .eq("itc_blocked", true)
     .gte("created_at", istMonthStartIso())
     .order("itc_amount", { ascending: false })

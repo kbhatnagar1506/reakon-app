@@ -107,6 +107,7 @@ async function fetchRecentExtractions(userId: string, hint: string | null) {
       "igst_amount, cess_amount, total_amount, line_items, confidence, needs_review, status"
     )
     .eq("user_id", userId)
+    .is("deleted_at", null)
     .eq("status", "done")
     .order("created_at", { ascending: false })
 
