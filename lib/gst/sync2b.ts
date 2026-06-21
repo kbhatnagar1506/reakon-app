@@ -23,6 +23,7 @@ export interface SyncResult {
   gstin: string
   periods: PeriodSyncResult[]
   readyCount: number
+  claimedCount?: number
 }
 
 interface Rollup {
@@ -40,6 +41,10 @@ interface Rollup {
 function num(v: unknown): number {
   const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : 0
   return Number.isFinite(n) ? n : 0
+}
+
+function r2(n: number): number {
+  return Math.round(n * 100) / 100
 }
 
 /**
@@ -165,6 +170,7 @@ export async function sync2bForUser(userId: string, opts: { months?: number } = 
   const periods = lastNPeriods(months)
   const results: PeriodSyncResult[] = []
   let readyCount = 0
+  let claimedCount = 0
 
   for (const rtnprd of periods) {
     try {
@@ -181,7 +187,53 @@ export async function sync2bForUser(userId: string, opts: { months?: number } = 
         results.push({ rtnprd, status: "error", error: e instanceof Error ? e.message : String(e) })
       }
     }
+
+    // Pair each period with its GSTR-3B Table-4 ITC ("Claimed"). Best-effort:
+    // a 3B miss never affects the 2B sync outcome above.
+    try {
+      const filed = await persist3bSummary(supabase, provider, ctx, userId, rtnprd)
+      if (filed) claimedCount++
+    } catch { /* 3B unavailable for this period — leave Claimed null */ }
   }
 
-  return { gstin: ctx.gstin, periods: results, readyCount }
+  return { gstin: ctx.gstin, periods: results, readyCount, claimedCount }
+}
+
+/** Fetch + persist one period's GSTR-3B Table-4 ITC. Returns true when filed/stored. */
+async function persist3bSummary(
+  supabase: ReturnType<typeof createServerClient>,
+  provider: ReturnType<typeof getProvider>,
+  ctx: { gstin: string },
+  userId: string,
+  retperiod: string,
+): Promise<boolean> {
+  const summary = await provider.fetch3B(ctx as Parameters<typeof provider.fetch3B>[0], retperiod)
+  const d = summary.data as Record<string, any> | null
+  if (!d) return false
+
+  const net = d.itc_elg?.itc_net ?? {}
+  const ci = num(net.iamt), cc = num(net.camt), cs = num(net.samt), ce = num(net.csamt)
+  const osup = d.sup_details?.osup_det ?? {}
+
+  // Demote any existing current row for this period, then insert the fresh one.
+  await supabase
+    .from("gstr3b_summaries")
+    .update({ is_current: false })
+    .eq("user_id", userId).eq("gstin", ctx.gstin).eq("retperiod", retperiod).eq("is_current", true)
+
+  const { error } = await supabase.from("gstr3b_summaries").insert({
+    user_id: userId,
+    gstin: ctx.gstin,
+    retperiod,
+    claimed_igst: r2(ci), claimed_cgst: r2(cc), claimed_sgst: r2(cs), claimed_cess: r2(ce),
+    claimed_total: r2(ci + cc + cs + ce),
+    outward_taxable: r2(num(osup.txval)),
+    outward_tax: r2(num(osup.iamt) + num(osup.camt) + num(osup.samt) + num(osup.csamt)),
+    filed: true,
+    raw_payload: summary.raw ?? {},
+    is_current: true,
+    fetched_at: new Date().toISOString(),
+  })
+  if (error) throw new Error(`gstr3b_summaries insert failed (${retperiod}): ${error.message}`)
+  return true
 }

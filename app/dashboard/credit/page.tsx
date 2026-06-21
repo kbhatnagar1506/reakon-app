@@ -6,6 +6,7 @@ import { Plug } from "lucide-react"
 import { getSession } from "@/lib/session"
 import { getConnectionView } from "@/lib/gst/auth"
 import { getCreditData } from "@/lib/gst/invoices"
+import { getCreditHistory } from "@/lib/gst/credit-history"
 import CreditDashboard from "./CreditDashboard"
 
 export default async function CreditPage() {
@@ -15,9 +16,14 @@ export default async function CreditPage() {
 
   const conn = await getConnectionView(session!.user_id).catch(() => null)
   const gstActive = conn?.status === "active"
-  const data = gstActive ? await getCreditData(session!.user_id).catch(() => null) : null
+  const [data, history] = gstActive
+    ? await Promise.all([
+        getCreditData(session!.user_id).catch(() => null),
+        getCreditHistory(session!.user_id).catch(() => null),
+      ])
+    : [null, null]
 
-  if (!gstActive || !data) {
+  if (!gstActive || !data || !history) {
     return (
       <div className="p-8 max-w-2xl">
         <h1 className="text-2xl font-semibold text-gray-900 mb-6">Input Tax Credit</h1>
@@ -42,7 +48,7 @@ export default async function CreditPage() {
 
   return (
     <div className="p-8 max-w-6xl">
-      <CreditDashboard data={data} gstin={conn?.gstin ?? null} />
+      <CreditDashboard data={data} history={history} gstin={conn?.gstin ?? null} />
     </div>
   )
 }

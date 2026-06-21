@@ -8,8 +8,10 @@ import {
 import {
   Loader2, RefreshCcw, Search, ShieldCheck, ShieldAlert,
   TrendingUp, FileText, Building2, ArrowUpDown, CheckCircle2, Clock, XCircle, MinusCircle,
+  Wallet, AlertTriangle, ChevronRight, CalendarClock, History,
 } from "lucide-react"
 import type { CreditData, CreditInvoice, ImsStatus } from "@/lib/gst/invoices"
+import type { CreditHistory, CreditMonth } from "@/lib/gst/credit-history"
 
 // ── formatters ──────────────────────────────────────────────────────────────
 const inr = (n: number) =>
@@ -25,6 +27,10 @@ function inrCompact(n: number): string {
 function fmtSynced(iso: string | null): string {
   if (!iso) return "never"
   return new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
+}
+
+function fmtDate(iso: string): string {
+  return new Date(iso).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })
 }
 
 // ── IMS status presentation ─────────────────────────────────────────────────
@@ -103,15 +109,15 @@ function TrendChart({ data }: { data: CreditData["trend"] }) {
 }
 
 // ── main ────────────────────────────────────────────────────────────────────
-type Tab = "invoices" | "suppliers"
+type Tab = "history" | "invoices" | "suppliers"
 type ItcFilter = "all" | "available" | "unavailable"
 type SortKey = "date" | "tax" | "taxable"
 
-export default function CreditDashboard({ data, gstin }: { data: CreditData; gstin: string | null }) {
+export default function CreditDashboard({ data, history, gstin }: { data: CreditData; history: CreditHistory; gstin: string | null }) {
   const router = useRouter()
   const [syncing, setSyncing] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [tab, setTab] = useState<Tab>("invoices")
+  const [tab, setTab] = useState<Tab>("history")
 
   const [search, setSearch] = useState("")
   const [period, setPeriod] = useState<string>("all")
@@ -200,12 +206,32 @@ export default function CreditDashboard({ data, gstin }: { data: CreditData; gst
         </div>
       ) : (
         <>
-          {/* KPIs */}
+          {/* Section 16(4) deadline banner — the engagement driver */}
+          {(() => {
+            const d = history.deadlines.find((x) => !x.passed && x.unclaimed > 0)
+            if (!d) return null
+            const urgent = d.daysLeft <= 60
+            return (
+              <div className={`mb-4 flex items-start gap-3 rounded-xl border px-5 py-4 ${urgent ? "bg-amber-50 border-amber-200" : "bg-gray-50 border-gray-200"}`}>
+                <CalendarClock className={`w-5 h-5 mt-0.5 flex-shrink-0 ${urgent ? "text-amber-600" : "text-gray-400"}`} />
+                <div className="flex-1">
+                  <p className={`text-sm font-semibold ${urgent ? "text-amber-900" : "text-gray-900"}`}>
+                    {inr(d.unclaimed)} of ITC still unclaimed for FY {d.fy}
+                  </p>
+                  <p className={`text-sm mt-0.5 ${urgent ? "text-amber-700" : "text-gray-500"}`}>
+                    Claim it before the Section 16(4) deadline on {fmtDate(d.date)} — {d.daysLeft} days left. After that it's permanently lost.
+                  </p>
+                </div>
+              </div>
+            )
+          })()}
+
+          {/* KPIs — Claimable vs Claimed, At Risk, Lost */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
-            <Kpi label="ITC available" value={inrCompact(kpis.totalItc)} sub={`over ${kpis.months} months`} Icon={ShieldCheck} accent />
-            <Kpi label="Taxable value" value={inrCompact(kpis.taxable)} sub={`${kpis.invoiceCount} invoices`} Icon={TrendingUp} />
-            <Kpi label="Suppliers" value={String(kpis.supplierCount)} sub="filing to you" Icon={Building2} />
-            <Kpi label="ITC not available" value={inrCompact(kpis.itcUnavailable)} sub="flagged on 2B" Icon={ShieldAlert} />
+            <Kpi label="Claimable" value={inrCompact(history.totals.claimable)} sub={`${kpis.invoiceCount} invoices · ${kpis.months} mo`} Icon={Wallet} accent />
+            <Kpi label="Claimed" value={inrCompact(history.totals.claimed)} sub="filed in GSTR-3B" Icon={CheckCircle2} />
+            <Kpi label="At risk" value={inrCompact(history.totals.atRisk)} sub="unclaimed, still in time" Icon={AlertTriangle} />
+            <Kpi label="Lost" value={inrCompact(history.totals.lost)} sub="deadline passed" Icon={ShieldAlert} />
           </div>
 
           {/* Trend + IMS */}
@@ -233,18 +259,20 @@ export default function CreditDashboard({ data, gstin }: { data: CreditData; gst
 
           {/* Tabs */}
           <div className="flex items-center gap-1 mb-4 border-b border-gray-200">
-            {([["invoices", "Invoices", FileText], ["suppliers", "Suppliers", Building2]] as [Tab, string, typeof FileText][]).map(([t, label, Icon]) => (
+            {([["history", "Credit history", History, history.months.length], ["invoices", "Invoices", FileText, invoices.length], ["suppliers", "Suppliers", Building2, suppliers.length]] as [Tab, string, typeof FileText, number][]).map(([t, label, Icon, count]) => (
               <button key={t} onClick={() => setTab(t)}
                 className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${
                   tab === t ? "border-black text-gray-900" : "border-transparent text-gray-400 hover:text-gray-700"
                 }`}>
                 <Icon className="w-4 h-4" /> {label}
-                <span className="text-xs text-gray-400">{t === "invoices" ? invoices.length : suppliers.length}</span>
+                <span className="text-xs text-gray-400">{count}</span>
               </button>
             ))}
           </div>
 
-          {tab === "invoices" ? (
+          {tab === "history" ? (
+            <CreditHistoryTable history={history} invoices={invoices} />
+          ) : tab === "invoices" ? (
             <>
               {/* Filters */}
               <div className="flex flex-wrap items-center gap-2 mb-3">
@@ -357,6 +385,137 @@ function SortableTh({ label, active, dir, onClick, right }: {
         <ArrowUpDown className={`w-3 h-3 ${active ? "text-gray-900" : "text-gray-300"}`} />
       </button>
     </th>
+  )
+}
+
+// ── A4: monthly Claimable vs Claimed history ────────────────────────────────
+type Range = "all" | "6" | "3"
+
+function CreditHistoryTable({ history, invoices }: { history: CreditHistory; invoices: CreditInvoice[] }) {
+  const [range, setRange] = useState<Range>("all")
+  const [open, setOpen] = useState<Set<string>>(new Set())
+
+  const months = useMemo(() => {
+    if (range === "all") return history.months
+    return history.months.slice(0, Number(range))
+  }, [history.months, range])
+
+  function toggle(period: string) {
+    setOpen((s) => {
+      const n = new Set(s)
+      n.has(period) ? n.delete(period) : n.add(period)
+      return n
+    })
+  }
+
+  return (
+    <>
+      <div className="flex items-center justify-between mb-3">
+        <p className="text-xs text-gray-400">
+          Claimable from GSTR-2B · Claimed from GSTR-3B Table 4 · expand a row for invoices
+        </p>
+        <div className="inline-flex rounded-lg border border-gray-200 overflow-hidden text-xs">
+          {(["3", "6", "all"] as Range[]).map((r) => (
+            <button key={r} onClick={() => setRange(r)}
+              className={`px-3 py-1.5 font-medium transition-colors ${range === r ? "bg-black text-white" : "bg-white text-gray-500 hover:text-gray-900"}`}>
+              {r === "all" ? "All" : `${r}M`}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left text-xs font-medium text-gray-500 uppercase tracking-wide border-b border-gray-100">
+                <th className="px-4 py-3">Period</th>
+                <th className="px-4 py-3 text-right">Claimable</th>
+                <th className="px-4 py-3 text-right">Claimed</th>
+                <th className="px-4 py-3 text-right">At risk</th>
+                <th className="px-4 py-3 text-right">Lost</th>
+                <th className="px-4 py-3 text-center">Status</th>
+                <th className="px-4 py-3 w-8" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-gray-50">
+              {months.map((m) => {
+                const isOpen = open.has(m.period)
+                const periodInvoices = isOpen ? invoices.filter((i) => i.period === m.period) : []
+                return (
+                  <FragmentRow key={m.period} m={m} isOpen={isOpen} onToggle={() => toggle(m.period)} periodInvoices={periodInvoices} />
+                )
+              })}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <p className="text-xs text-gray-400 mt-3 leading-relaxed">
+        <span className="font-medium text-gray-500">At risk</span> is ITC available on your 2B but not yet reflected as claimed in 3B, still within the Section 16(4) window.
+        <span className="font-medium text-gray-500"> Lost</span> is unclaimed ITC whose deadline has passed. Vendor-payment (Rule 37, 180-day) reversal tracking arrives with bill reconciliation.
+      </p>
+    </>
+  )
+}
+
+function FragmentRow({ m, isOpen, onToggle, periodInvoices }: {
+  m: CreditMonth; isOpen: boolean; onToggle: () => void; periodInvoices: CreditInvoice[]
+}) {
+  return (
+    <>
+      <tr className="hover:bg-gray-50/50 cursor-pointer" onClick={onToggle}>
+        <td className="px-4 py-3">
+          <p className="font-medium text-gray-900">{m.label}</p>
+          <p className="text-xs text-gray-400">FY {m.fy}</p>
+        </td>
+        <td className="px-4 py-3 text-right font-medium text-gray-900">{inr(m.claimable)}</td>
+        <td className="px-4 py-3 text-right text-gray-600">{m.claimed === null ? <span className="text-gray-300">—</span> : inr(m.claimed)}</td>
+        <td className="px-4 py-3 text-right">{m.atRisk > 0 ? <span className="font-medium text-amber-600">{inr(m.atRisk)}</span> : <span className="text-gray-300">—</span>}</td>
+        <td className="px-4 py-3 text-right">{m.lost > 0 ? <span className="font-medium text-red-600">{inr(m.lost)}</span> : <span className="text-gray-300">—</span>}</td>
+        <td className="px-4 py-3 text-center">
+          {m.status === "filed"
+            ? <span className="inline-flex items-center gap-1 text-xs font-medium text-green-700"><CheckCircle2 className="w-3.5 h-3.5" /> Filed</span>
+            : <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-600"><Clock className="w-3.5 h-3.5" /> Pending</span>}
+        </td>
+        <td className="px-4 py-3 text-gray-300">
+          <ChevronRight className={`w-4 h-4 transition-transform ${isOpen ? "rotate-90" : ""}`} />
+        </td>
+      </tr>
+      {isOpen && (
+        <tr className="bg-gray-50/40">
+          <td colSpan={7} className="px-4 py-3">
+            <div className="rounded-lg border border-gray-200 bg-white overflow-hidden">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="text-left text-xs font-medium text-gray-400 uppercase tracking-wide border-b border-gray-100">
+                    <th className="px-3 py-2">Supplier</th>
+                    <th className="px-3 py-2">Invoice</th>
+                    <th className="px-3 py-2 text-right">Tax</th>
+                    <th className="px-3 py-2 text-center">ITC</th>
+                    <th className="px-3 py-2 text-center">IMS</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-50">
+                  {periodInvoices.map((i) => (
+                    <tr key={i.id}>
+                      <td className="px-3 py-2"><p className="text-gray-900 truncate max-w-[200px]">{i.supplierName}</p><p className="text-xs text-gray-400 font-mono">{i.supplierGstin}</p></td>
+                      <td className="px-3 py-2 text-gray-600">{i.invoiceNo}<span className="text-gray-300"> · {i.invoiceDate}</span></td>
+                      <td className="px-3 py-2 text-right text-gray-900">{inr(i.totalTax)}</td>
+                      <td className="px-3 py-2 text-center">{i.itcAvailable ? <CheckCircle2 className="w-3.5 h-3.5 text-green-600 inline" /> : <MinusCircle className="w-3.5 h-3.5 text-gray-300 inline" />}</td>
+                      <td className="px-3 py-2 text-center"><ImsBadge status={i.imsStatus} /></td>
+                    </tr>
+                  ))}
+                  {periodInvoices.length === 0 && (
+                    <tr><td colSpan={5} className="px-3 py-4 text-center text-xs text-gray-400">No invoices in this period.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </td>
+        </tr>
+      )}
+    </>
   )
 }
 
