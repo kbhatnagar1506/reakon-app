@@ -277,6 +277,39 @@ raw
 
 ---
 
+## GSTR-1 Summary (outward return — the "what you sold" side)
+
+**WhiteBooks path:** `GET /gstr1/retsum`
+**Query params:** `gstin`, `retperiod` (MMYYYY); `email` passed defensively (same "retsum"
+family as 3B, which requires it).
+
+⚠️ **SHAPE UNVERIFIED.** Built parallel to 3B for the 12-month store
+(`gstr1_summaries` table; `summarize1()` + `persist1Summary()` in `lib/gst/sync2b.ts`).
+The parser targets the GSTN-standard `sec_sum[]` section-summary shape:
+
+```
+raw
+└─ data
+   ├─ gt        ← declared aggregate turnover (gross_turnover)
+   ├─ cur_gt
+   └─ sec_sum[] ← per-section totals; a sec_nm "TTL" row, if present, is the grand total
+        └─ { sec_nm, ttl_rec, ttl_txval, ttl_igst, ttl_cgst, ttl_sgst, ttl_cess, … }
+```
+
+`summarize1()` uses a TTL row when present, else sums the sections, with key
+fallbacks (`ttl_txval`→`txval`, `ttl_igst`→`iamt`, …). raw_payload is always
+stored. **VERIFY before trusting** against a filed period (Jan/Dec 2026):
+
+```
+curl -H "Authorization: Bearer $CRON_SECRET" \
+  "https://reakon-auth-82d7cb8eea61.herokuapp.com/api/gst/diag?action=gstr1&gstin=<GSTIN>&retperiod=012026"
+```
+
+Returns `{ parsed, data }` — compare `parsed.taxable` against the GSTR-3B
+`osup_det.txval` for the same period; correct the field keys if they differ.
+
+---
+
 ## Param Key Quick Reference (READS)
 
 | Return | Path | Period param | Extra required |
@@ -285,6 +318,7 @@ raw
 | GSTR-2A | `/gstr2a/b2b` | `retperiod` | — |
 | GSTR-1 | `/gstr1/b2b` | `retperiod` | — |
 | GSTR-1 HSN | `/gstr1/hsnsum` | `retperiod` | — |
+| GSTR-1 Summary | `/gstr1/retsum` | `retperiod` | `email` (defensive; unverified) |
 | GSTR-3B | `/gstr3b/retsum` | `retperiod` | `email` (ASP dev email) |
 
 ---

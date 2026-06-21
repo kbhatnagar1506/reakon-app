@@ -46,6 +46,8 @@ export interface SyncResult {
   periods: PeriodSyncResult[]
   readyCount: number
   claimedCount?: number
+  /** Periods for which a GSTR-1 outward summary was stored. */
+  gstr1Count?: number
 }
 
 interface Rollup {
@@ -113,6 +115,64 @@ export function summarize2b(docdata: unknown): Rollup {
     if (k !== "supplierCount" && k !== "totalDocs") r[k] = Math.round(r[k] * 100) / 100
   }
   return r
+}
+
+interface Gstr1Rollup {
+  filed: boolean
+  taxable: number
+  igst: number
+  cgst: number
+  sgst: number
+  cess: number
+  tax: number
+  records: number
+  grossTurnover: number
+}
+
+/** First present numeric value across candidate keys (GSP field-name drift). */
+function pickNum(o: Record<string, unknown>, ...keys: string[]): number {
+  for (const k of keys) {
+    if (o[k] !== undefined && o[k] !== null) return num(o[k])
+  }
+  return 0
+}
+
+/**
+ * Roll up the GSTR-1 return summary (`sec_sum[]`) into outward totals.
+ *
+ * NOTE: the WhiteBooks /gstr1/retsum read shape is UNVERIFIED — this parser
+ * targets the GSTN-standard `sec_sum` fields (ttl_txval / ttl_igst / …) with
+ * key fallbacks and is defensive (missing keys → 0, never throws). raw_payload
+ * is always stored so the rollup can be corrected against live Jan/Dec 2026.
+ */
+export function summarize1(data: unknown): Gstr1Rollup {
+  const empty: Gstr1Rollup = {
+    filed: false, taxable: 0, igst: 0, cgst: 0, sgst: 0, cess: 0, tax: 0, records: 0, grossTurnover: 0,
+  }
+  const d = data as Record<string, unknown> | null | undefined
+  if (!d) return empty
+
+  const secSum = Array.isArray(d.sec_sum) ? (d.sec_sum as Record<string, unknown>[]) : []
+  // A grand-total row (sec_nm "TTL") is authoritative; otherwise sum the sections.
+  const isTtl = (r: Record<string, unknown>) => /^(ttl|total)$/i.test(String(r.sec_nm ?? r.secnm ?? ""))
+  const ttlRow = secSum.find(isTtl)
+  const src = ttlRow ? [ttlRow] : secSum
+
+  const roll: Gstr1Rollup = { ...empty, filed: true, grossTurnover: num(d.gt ?? d.cur_gt) }
+  for (const r of src) {
+    roll.taxable += pickNum(r, "ttl_txval", "ttl_tax_val", "ttl_taxable_val", "txval")
+    roll.igst    += pickNum(r, "ttl_igst", "ttl_iamt", "iamt")
+    roll.cgst    += pickNum(r, "ttl_cgst", "ttl_camt", "camt")
+    roll.sgst    += pickNum(r, "ttl_sgst", "ttl_samt", "samt")
+    roll.cess    += pickNum(r, "ttl_cess", "ttl_csamt", "csamt")
+    roll.records += pickNum(r, "ttl_rec", "ttl_count", "rec")
+  }
+  roll.tax = roll.igst + roll.cgst + roll.sgst + roll.cess
+  roll.taxable = r2(roll.taxable)
+  roll.igst = r2(roll.igst); roll.cgst = r2(roll.cgst)
+  roll.sgst = r2(roll.sgst); roll.cess = r2(roll.cess)
+  roll.tax = r2(roll.tax); roll.grossTurnover = r2(roll.grossTurnover)
+  return roll
 }
 
 /** Persist one period's snapshot with chksum-based idempotency + is_current flip. */
@@ -193,6 +253,7 @@ export async function sync2bForUser(userId: string, opts: { months?: number } = 
   const results: PeriodSyncResult[] = []
   let readyCount = 0
   let claimedCount = 0
+  let gstr1Count = 0
 
   for (const rtnprd of periods) {
     try {
@@ -215,9 +276,16 @@ export async function sync2bForUser(userId: string, opts: { months?: number } = 
       const filed = await persist3bSummary(supabase, provider, ctx, userId, rtnprd)
       if (filed) claimedCount++
     } catch { /* 3B unavailable for this period — leave Claimed null */ }
+
+    // Pair each period with its GSTR-1 outward summary ("what you sold"), for the
+    // GSTR-1-vs-3B reconciliation. Best-effort: a GSTR-1 miss never affects 2B/3B.
+    try {
+      const filed1 = await persist1Summary(supabase, provider, ctx, userId, rtnprd)
+      if (filed1) gstr1Count++
+    } catch { /* GSTR-1 unavailable for this period — leave outward null */ }
   }
 
-  return { gstin: ctx.gstin, periods: results, readyCount, claimedCount }
+  return { gstin: ctx.gstin, periods: results, readyCount, claimedCount, gstr1Count }
 }
 
 /** Fetch + persist one period's GSTR-3B Table-4 ITC. Returns true when filed/stored. */
@@ -256,5 +324,44 @@ async function persist3bSummary(
     fetched_at: new Date().toISOString(),
   })
   if (error) throw new Error(`gstr3b_summaries insert failed (${retperiod}): ${error.message}`)
+  return true
+}
+
+/** Fetch + persist one period's GSTR-1 outward summary. Returns true when filed/stored. */
+async function persist1Summary(
+  supabase: ReturnType<typeof createServerClient>,
+  provider: ReturnType<typeof getProvider>,
+  ctx: { gstin: string },
+  userId: string,
+  retperiod: string,
+): Promise<boolean> {
+  const summary = await provider.fetch1Summary(ctx as Parameters<typeof provider.fetch1Summary>[0], retperiod)
+  const roll = summarize1(summary.data)
+  if (!roll.filed) return false
+
+  // Demote any existing current row for this period, then insert the fresh one.
+  await supabase
+    .from("gstr1_summaries")
+    .update({ is_current: false })
+    .eq("user_id", userId).eq("gstin", ctx.gstin).eq("retperiod", retperiod).eq("is_current", true)
+
+  const { error } = await supabase.from("gstr1_summaries").insert({
+    user_id: userId,
+    gstin: ctx.gstin,
+    retperiod,
+    outward_taxable: roll.taxable,
+    outward_igst: roll.igst,
+    outward_cgst: roll.cgst,
+    outward_sgst: roll.sgst,
+    outward_cess: roll.cess,
+    outward_tax: roll.tax,
+    total_records: roll.records,
+    gross_turnover: roll.grossTurnover,
+    filed: true,
+    raw_payload: summary.raw ?? {},
+    is_current: true,
+    fetched_at: new Date().toISOString(),
+  })
+  if (error) throw new Error(`gstr1_summaries insert failed (${retperiod}): ${error.message}`)
   return true
 }

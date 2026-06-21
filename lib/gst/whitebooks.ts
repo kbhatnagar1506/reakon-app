@@ -21,6 +21,7 @@ import type {
   Gen2bStatus,
   Gstr2aSection,
   Gstr1Section,
+  Gstr1Summary,
   Gstr3bSummary,
 } from "@/lib/gst/types"
 
@@ -248,6 +249,21 @@ export class WhiteBooksProvider implements GstProvider {
       rows = Array.isArray(found) ? found : []
     }
     return { section, retperiod, rows, raw }
+  }
+
+  async fetch1Summary(ctx: TaxpayerContext, retperiod: string): Promise<Gstr1Summary> {
+    const cfg = (await import("@/lib/gst/http")).loadConfig()
+    const { raw } = await wbRequest({
+      method: "GET",
+      path: "/gstr1/retsum",
+      // Same "retsum" family as 3B: pass the ASP dev email defensively (3B requires
+      // it). Shape of the GSTR-1 summary is UNVERIFIED — kept in `raw` to confirm live.
+      query: { gstin: ctx.gstin, retperiod, email: cfg.email },
+      ctx,
+    })
+    // Expected (GSTN standard, single-level like the other GSTR-1 reads): raw.data is
+    // the return summary object — `sec_sum[]` section totals + `gt`.
+    return { retperiod, data: rec(raw)?.data ?? null, raw }
   }
 
   async fetch3B(ctx: TaxpayerContext, retperiod: string): Promise<Gstr3bSummary> {

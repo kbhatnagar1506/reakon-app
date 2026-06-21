@@ -14,7 +14,7 @@ export const runtime = "nodejs"
 import { NextRequest, NextResponse } from "next/server"
 import { checkEgressIp, rawGstCall } from "@/lib/gst/diag"
 import { loadContextByGstin } from "@/lib/gst/auth"
-import { sync2bByGstin } from "@/lib/gst/sync2b"
+import { sync2bByGstin, summarize1 } from "@/lib/gst/sync2b"
 import { getProvider, GstError } from "@/lib/gst"
 import { createServerClient } from "@/lib/supabase/server"
 import { signedUrl } from "@/lib/storage"
@@ -77,6 +77,21 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(await sync2bByGstin(gstin, { months }))
     }
 
+    // Verify the GSTR-1 outward summary read shape + rollup (read-only, does NOT
+    // persist). Confirms summarize1() against a filed period before trusting it.
+    //   ?action=gstr1&gstin=NN...&retperiod=012026
+    if (action === "gstr1") {
+      const gstin = req.nextUrl.searchParams.get("gstin")
+      const retperiod = req.nextUrl.searchParams.get("retperiod")
+      if (!gstin || !retperiod) {
+        return NextResponse.json({ error: "gstin and retperiod (MMYYYY) query params required" }, { status: 400 })
+      }
+      const ctx = await loadContextByGstin(gstin)
+      if (!ctx) return NextResponse.json({ error: `no active GST session for ${gstin}` }, { status: 400 })
+      const summary = await getProvider().fetch1Summary(ctx, retperiod)
+      return NextResponse.json({ retperiod, parsed: summarize1(summary.data), data: summary.data })
+    }
+
     // Re-run extraction on a user's latest document (read-only, does NOT persist).
     // Verifies OCR/needs_review behaviour on the real bytes. ?action=reextract&gstin=NN...
     if (action === "reextract") {
@@ -117,7 +132,7 @@ export async function GET(req: NextRequest) {
       })
     }
 
-    return NextResponse.json({ error: `unknown action '${action}' (use egress|search|raw|sync2b|reextract)` }, { status: 400 })
+    return NextResponse.json({ error: `unknown action '${action}' (use egress|search|raw|sync2b|gstr1|reextract)` }, { status: 400 })
   } catch (e) {
     if (e instanceof GstError) {
       // Surface the typed kind/code + raw payload so bring-up failures are legible.
