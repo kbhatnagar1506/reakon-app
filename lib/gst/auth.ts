@@ -45,10 +45,11 @@ interface CredRow {
   pending_otp: boolean
   otp_txn: string | null
   otp_requested_at: string | null
+  auth_ip: string | null
 }
 
 const CRED_COLS =
-  "id, user_id, gstin, state_cd, gst_username_enc, txn_enc, status, token_expires_at, session_started_at, pending_otp, otp_txn, otp_requested_at"
+  "id, user_id, gstin, state_cd, gst_username_enc, txn_enc, status, token_expires_at, session_started_at, pending_otp, otp_txn, otp_requested_at, auth_ip"
 
 async function fetchCred(userId: string): Promise<CredRow | null> {
   const supabase = createServerClient()
@@ -134,6 +135,7 @@ export async function startConnection(opts: { userId: string; gstin: string; gst
       pending_otp: true,
       otp_txn: otp.txn,
       otp_requested_at: now,
+      auth_ip: opts.clientIp ?? null,
       consent_id: consent?.id ?? null,
       // clear any stale live session
       txn_enc: null,
@@ -184,6 +186,8 @@ export async function completeConnection(opts: { userId: string; otp: string; cl
       pending_otp: false,
       otp_txn: null,
       refresh_failures: 0,
+      // Refresh the stored auth IP with the verify-time value when we have one.
+      ...(opts.clientIp ? { auth_ip: opts.clientIp } : {}),
     })
     .eq("user_id", opts.userId)
 
@@ -200,7 +204,118 @@ export async function loadContext(userId: string): Promise<TaxpayerContext | nul
     gstUsername: cred.gst_username_enc ? decryptSecret(cred.gst_username_enc) : "",
     stateCd: cred.state_cd,
     txn: decryptSecret(cred.txn_enc),
+    // Re-declare the taxpayer's auth-time IP on background calls (refresh/2B);
+    // null for sessions that predate auth_ip — wbRequest falls back to the egress IP.
+    clientIp: cred.auth_ip ?? undefined,
   }
+}
+
+// ── Silent refresh sweep ─────────────────────────────────────────────────────
+// The GSTN auth token (the txn) lives only ~6h. While the taxpayer's portal API
+// access is enabled (6h–30d, they pick), we can re-stamp it via /refreshtoken
+// with NO new OTP — that's what turns a 30-day portal setting into a 30-day
+// hands-off session. This sweep refreshes any active session nearing expiry.
+//
+// Idempotent + multi-dyno-safe: each row is claimed atomically via refresh_lock_at
+// (a stale lock is reclaimable) so two dynos can't double-refresh the same session.
+
+const REFRESH_BUFFER_MS = 20 * 60 * 1000 // refresh when <20 min of life remains
+const LOCK_STALE_MS = 5 * 60 * 1000      // a claim older than this is abandoned, reclaimable
+const MAX_REFRESH_FAILURES = 5           // give up + force re-OTP after this many
+
+export interface RefreshSweepResult {
+  considered: number
+  refreshed: number
+  expired: number
+  failed: number
+}
+
+/** Refresh every active session within REFRESH_BUFFER_MS of lapsing. Cron entrypoint. */
+export async function refreshDueSessions(): Promise<RefreshSweepResult> {
+  const supabase = createServerClient()
+  const dueBefore = new Date(Date.now() + REFRESH_BUFFER_MS).toISOString()
+  const lockStale = new Date(Date.now() - LOCK_STALE_MS).toISOString()
+
+  const { data: candidates } = await supabase
+    .from("gst_credentials")
+    .select("id, user_id, refresh_failures")
+    .eq("status", "active")
+    .not("txn_enc", "is", null)
+    .lte("token_expires_at", dueBefore)
+    .or(`refresh_lock_at.is.null,refresh_lock_at.lt.${lockStale}`)
+    .limit(200)
+
+  const rows = candidates ?? []
+  let refreshed = 0, expired = 0, failed = 0
+
+  for (const row of rows) {
+    // Atomic claim: re-assert the lock condition in the UPDATE so only one dyno wins.
+    const claimedAt = new Date().toISOString()
+    const { data: claim } = await supabase
+      .from("gst_credentials")
+      .update({ refresh_lock_at: claimedAt })
+      .eq("id", row.id)
+      .or(`refresh_lock_at.is.null,refresh_lock_at.lt.${lockStale}`)
+      .select("id")
+      .maybeSingle()
+    if (!claim) continue // another dyno claimed it first
+
+    try {
+      await refreshOneSession(row.user_id)
+      refreshed++
+    } catch (e) {
+      if (e instanceof GstError && e.isAuth) {
+        // Session truly lapsed / unrenewable — needs a fresh OTP.
+        await supabase
+          .from("gst_credentials")
+          .update({ status: "expired", refresh_lock_at: null, last_error: e.message })
+          .eq("user_id", row.user_id)
+        expired++
+      } else {
+        const failures = (row.refresh_failures ?? 0) + 1
+        const giveUp = failures >= MAX_REFRESH_FAILURES
+        await supabase
+          .from("gst_credentials")
+          .update({
+            refresh_failures: failures,
+            refresh_lock_at: null,
+            last_error: e instanceof Error ? e.message : String(e),
+            ...(giveUp ? { status: "expired" as ConnStatus } : {}),
+          })
+          .eq("user_id", row.user_id)
+        if (giveUp) expired++
+        else failed++
+      }
+    }
+  }
+
+  return { considered: rows.length, refreshed, expired, failed }
+}
+
+/** Re-stamp one session's token. Throws GstError("auth_*") if it can't be silently renewed. */
+async function refreshOneSession(userId: string): Promise<void> {
+  const ctx = await loadContext(userId)
+  // loadContext returns null once the token has actually lapsed — too late to
+  // silent-refresh (GSTN only re-stamps a still-live session); force re-OTP.
+  if (!ctx) throw new GstError("auth_expired", "Session lapsed before refresh; re-OTP required.")
+
+  const session = await getProvider().refreshToken(ctx)
+
+  const supabase = createServerClient()
+  const now = new Date().toISOString()
+  await supabase
+    .from("gst_credentials")
+    .update({
+      txn_enc: encryptSecret(session.txn),
+      sek_enc: session.sek ? encryptSecret(session.sek) : null,
+      token_expires_at: session.expiresAt.toISOString(),
+      last_refresh_at: now,
+      refresh_failures: 0,
+      refresh_lock_at: null,
+      last_error: null,
+      status: "active",
+    })
+    .eq("user_id", userId)
 }
 
 /** Disconnect: best-effort GSTN logout, then mark revoked + wipe the session. */

@@ -36,31 +36,34 @@ export function isProxied(): boolean {
 }
 
 // WhiteBooks/GSTN require a non-empty `ip_address` header declaring the source IP
-// of the request. Behind the QuotaGuard proxy that's the static egress IP — which
-// we resolve once at runtime (through the proxy, so it reflects the real egress)
-// and cache. GST_EGRESS_IP overrides this if an operator pins it explicitly.
+// of the request. For background calls (refresh cron, 2B fetch) there's no inbound
+// taxpayer request to borrow an IP from, so we resolve the ACTUAL egress IP at
+// runtime — through the QuotaGuard proxy when one is configured, otherwise the
+// dyno's own outbound IP (direct egress). Either way it's audit-accurate: it's the
+// IP the request genuinely originates from. GST_EGRESS_IP overrides if pinned.
+// Only a successful, well-formed result is cached, so a transient lookup failure
+// doesn't poison the cache for the dyno's lifetime.
+const IPV4 = /^(\d{1,3}\.){3}\d{1,3}$/
 let cachedEgressIp: string | undefined
 
 export async function resolveEgressIp(): Promise<string> {
   const override = process.env.GST_EGRESS_IP
   if (override) return override
-  if (cachedEgressIp !== undefined) return cachedEgressIp
+  if (cachedEgressIp) return cachedEgressIp
 
-  const dispatcher = whitebooksDispatcher()
-  if (!dispatcher) {
-    // Direct egress (local/dev): no stable IP to declare.
-    cachedEgressIp = ""
-    return cachedEgressIp
-  }
+  const dispatcher = whitebooksDispatcher() // undefined => direct egress
   try {
     const res = await fetch("https://api.ipify.org?format=text", {
       signal: AbortSignal.timeout(8000),
-      dispatcher,
+      ...(dispatcher ? { dispatcher } : {}),
     } as RequestInit & { dispatcher?: Dispatcher })
     const ip = (await res.text()).trim()
-    cachedEgressIp = /^(\d{1,3}\.){3}\d{1,3}$/.test(ip) ? ip : ""
+    if (IPV4.test(ip)) {
+      cachedEgressIp = ip
+      return ip
+    }
   } catch {
-    cachedEgressIp = "" // leave empty rather than block; the call will surface the GSP error
+    /* fall through — return empty, retry on next call */
   }
-  return cachedEgressIp
+  return ""
 }
