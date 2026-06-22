@@ -90,7 +90,7 @@ export default function ItcOverviewSection({ initial }: { initial: ItcOverview }
       )}
 
       {!hasData ? (
-        <div className="rounded-xl border border-gray-200 bg-gray-50 px-5 py-8 text-center">
+        <div className="rounded-2xl border border-gray-100 shadow-sm bg-gray-50 px-5 py-8 text-center">
           <ShieldCheck className="w-8 h-8 text-gray-300 mx-auto mb-3" />
           <p className="text-sm text-gray-600">
             No 2B data yet. Click <span className="font-medium">Sync now</span> to pull the last 12 months.
@@ -100,17 +100,17 @@ export default function ItcOverviewSection({ initial }: { initial: ItcOverview }
         <>
           {/* Headline cards */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
-            <div className="rounded-xl border border-gray-200 bg-white px-5 py-4">
+            <div className="rounded-2xl border border-gray-100 shadow-sm bg-white px-5 py-4">
               <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">ITC available</p>
               <p className="text-2xl font-semibold text-gray-900 mt-1">{inr(totals.itcAvailable)}</p>
               <p className="text-xs text-gray-400 mt-1">across {totals.months} months</p>
             </div>
-            <div className="rounded-xl border border-gray-200 bg-white px-5 py-4">
+            <div className="rounded-2xl border border-gray-100 shadow-sm bg-white px-5 py-4">
               <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Invoices</p>
               <p className="text-2xl font-semibold text-gray-900 mt-1">{totals.docs.toLocaleString("en-IN")}</p>
               <p className="text-xs text-gray-400 mt-1">taxable {inr(totals.taxable)}</p>
             </div>
-            <div className="rounded-xl border border-gray-200 bg-white px-5 py-4">
+            <div className="rounded-2xl border border-gray-100 shadow-sm bg-white px-5 py-4">
               <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">ITC not available</p>
               <p className="text-2xl font-semibold text-gray-900 mt-1">{inr(totals.itcUnavailable)}</p>
               <p className="text-xs text-gray-400 mt-1">flagged by GSTN on 2B</p>
@@ -118,7 +118,7 @@ export default function ItcOverviewSection({ initial }: { initial: ItcOverview }
           </div>
 
           {/* Recent periods preview (top 3) + link to full tracking */}
-          <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+          <div className="rounded-2xl border border-gray-100 shadow-sm bg-white overflow-hidden">
             <table className="w-full text-sm">
               <thead>
                 <tr className="text-left text-xs font-medium text-gray-500 uppercase tracking-wide border-b border-gray-100">

@@ -69,7 +69,7 @@ function Kpi({ label, value, sub, Icon, accent }: {
 // ── trend chart ─────────────────────────────────────────────────────────────
 function TrendChart({ data }: { data: CreditData["trend"] }) {
   return (
-    <div className="rounded-xl border border-gray-200 bg-white px-5 py-4">
+    <div className="rounded-2xl border border-gray-100 shadow-sm bg-white px-5 py-4">
       <div className="flex items-center justify-between mb-4">
         <div>
           <h3 className="text-sm font-semibold text-gray-900">ITC by month</h3>
@@ -194,7 +194,7 @@ export default function CreditDashboard({ data, history, gstin }: { data: Credit
       )}
 
       {!hasData ? (
-        <div className="rounded-xl border border-gray-200 bg-gray-50 px-5 py-16 text-center">
+        <div className="rounded-2xl border border-gray-100 shadow-sm bg-gray-50 px-5 py-16 text-center">
           <ShieldCheck className="w-10 h-10 text-gray-300 mx-auto mb-4" />
           <p className="text-sm text-gray-600 mb-1">No GSTR-2B data yet.</p>
           <p className="text-xs text-gray-400 mb-5">Pull the last 12 months of your inward supplies to start tracking ITC.</p>
@@ -237,7 +237,7 @@ export default function CreditDashboard({ data, history, gstin }: { data: Credit
           {/* Trend + IMS */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 mb-6">
             <div className="lg:col-span-2"><TrendChart data={trend} /></div>
-            <div className="rounded-xl border border-gray-200 bg-white px-5 py-4">
+            <div className="rounded-2xl border border-gray-100 shadow-sm bg-white px-5 py-4">
               <h3 className="text-sm font-semibold text-gray-900">IMS status</h3>
               <p className="text-xs text-gray-400 mt-0.5 mb-4">Invoice Management System actions</p>
               <div className="space-y-2.5">
@@ -310,7 +310,7 @@ export default function CreditDashboard({ data, history, gstin }: { data: Credit
               </p>
 
               {/* Invoice table */}
-              <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+              <div className="rounded-2xl border border-gray-100 shadow-sm bg-white overflow-hidden">
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
@@ -341,7 +341,7 @@ export default function CreditDashboard({ data, history, gstin }: { data: Credit
             </>
           ) : (
             /* Suppliers table */
-            <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+            <div className="rounded-2xl border border-gray-100 shadow-sm bg-white overflow-hidden">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-xs font-medium text-gray-500 uppercase tracking-wide border-b border-gray-100">
@@ -424,7 +424,7 @@ function CreditHistoryTable({ history, invoices }: { history: CreditHistory; inv
         </div>
       </div>
 
-      <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+      <div className="rounded-2xl border border-gray-100 shadow-sm bg-white overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>

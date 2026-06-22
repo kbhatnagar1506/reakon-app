@@ -298,7 +298,7 @@ function DocCard({ doc, onClick, onDelete }: { doc: DocRow; onClick: () => void;
 // ── list view ───────────────────────────────────────────────────────────────
 function DocList({ docs, onSelect }: { docs: DocRow[]; onSelect: (d: DocRow) => void }) {
   return (
-    <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+    <div className="rounded-2xl border border-gray-100 shadow-sm bg-white overflow-hidden">
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>

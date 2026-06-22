@@ -146,7 +146,7 @@ export default function GstView({ returns, gstin, legalName }: {
       <p className="text-xs font-medium uppercase tracking-wide text-gray-400 mb-3">The last 12 months at a glance</p>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
         {PILLARS.map((p) => (
-          <div key={p.key} className="rounded-xl border border-gray-200 bg-white px-5 py-4">
+          <div key={p.key} className="rounded-2xl border border-gray-100 shadow-sm bg-white px-5 py-4">
             <div className="flex items-center justify-between">
               <span className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full border ${p.tint}`}>
                 {p.ret}
@@ -165,7 +165,7 @@ export default function GstView({ returns, gstin, legalName }: {
 
       {/* Trend */}
       {chart.length > 1 && (
-        <div className="rounded-xl border border-gray-200 bg-white p-5 mb-8">
+        <div className="rounded-2xl border border-gray-100 shadow-sm bg-white p-5 mb-8">
           <div className="flex items-center gap-2 mb-1">
             <TrendingUp className="w-4 h-4 text-gray-400" />
             <h2 className="text-sm font-semibold text-gray-900">Sales vs. credit, month by month</h2>
@@ -196,7 +196,7 @@ export default function GstView({ returns, gstin, legalName }: {
         <h2 className="text-sm font-semibold text-gray-900">Your returns, month by month</h2>
         <p className="text-xs text-gray-400">{filingsComplete} of {filingsTracked} months fully filed</p>
       </div>
-      <div className="rounded-xl border border-gray-200 bg-white overflow-hidden">
+      <div className="rounded-2xl border border-gray-100 shadow-sm bg-white overflow-hidden">
         {months.map((m, i) => (
           <MonthRow key={m.period} m={m} last={i === months.length - 1} onOpenInvoices={setInvoicesPeriod} />
         ))}
@@ -227,7 +227,7 @@ function periodToLabel(p: string): string {
 function LatestMonth({ m, onOpenInvoices }: { m: GstMonth; onOpenInvoices: (p: string) => void }) {
   const recon = m.recon
   return (
-    <div className="rounded-xl border border-gray-200 bg-gradient-to-br from-gray-50 to-white p-5 mb-8">
+    <div className="rounded-2xl border border-gray-100 shadow-sm bg-gradient-to-br from-gray-50 to-white p-5 mb-8">
       <div className="flex items-center justify-between mb-4">
         <h2 className="text-sm font-semibold text-gray-900">Latest month — {m.label}</h2>
         <FiledChips m={m} />
@@ -524,7 +524,7 @@ function EmptyTab({ icon: Icon, text }: { icon: typeof Receipt; text: string }) 
 // Shared table chrome: sticky header, hover rows, tabular numerics.
 function TableShell({ head, children, foot }: { head: React.ReactNode; children: React.ReactNode; foot?: React.ReactNode }) {
   return (
-    <div className="rounded-xl border border-gray-200 overflow-hidden">
+    <div className="rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="sticky top-0 z-10">
