@@ -1,6 +1,6 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useState } from "react"
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from "recharts"
@@ -373,16 +373,38 @@ function Detail({ title, rows }: { title: string; rows: [string, string][] }) {
 }
 
 // ── month drill-down modal: every invoice for one period ──────────────────────
+type TabKey = "sales" | "purchases" | "uploads"
+
+const TAB_META: Record<TabKey, {
+  label: string; sub: string; Icon: typeof ArrowUpRight
+  grad: string; chip: string; dot: string; strip: string; ring: string
+}> = {
+  sales:     { label: "Sales", sub: "GSTR-1 · what you sold", Icon: ArrowUpRight,
+    grad: "from-emerald-500/15", chip: "bg-emerald-600 text-white", dot: "bg-emerald-500", strip: "bg-emerald-50/70", ring: "ring-emerald-500/20" },
+  purchases: { label: "Purchases", sub: "GSTR-2B · what you bought", Icon: ArrowDownLeft,
+    grad: "from-amber-500/15", chip: "bg-amber-600 text-white", dot: "bg-amber-500", strip: "bg-amber-50/70", ring: "ring-amber-500/20" },
+  uploads:   { label: "Your uploads", sub: "Bills you sent on WhatsApp", Icon: Upload,
+    grad: "from-sky-500/15", chip: "bg-sky-600 text-white", dot: "bg-sky-500", strip: "bg-sky-50/70", ring: "ring-sky-500/20" },
+}
+
 function InvoicesModal({ period, label, onClose }: { period: string; label: string; onClose: () => void }) {
   const [data, setData] = useState<MonthInvoices | null>(null)
   const [loading, setLoading] = useState(true)
   const [err, setErr] = useState<string | null>(null)
-  const [tab, setTab] = useState<"sales" | "purchases" | "uploads">("sales")
+  const [tab, setTab] = useState<TabKey>("sales")
+  const [shown, setShown] = useState(false)
 
+  const close = useCallback(() => { setShown(false); window.setTimeout(onClose, 160) }, [onClose])
+
+  useEffect(() => { setShown(true) }, [])
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose() }
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") close() }
     window.addEventListener("keydown", onKey)
+    return () => window.removeEventListener("keydown", onKey)
+  }, [close])
+  useEffect(() => {
     let alive = true
+    setLoading(true)
     fetch(`/api/gst/returns/${period}/invoices`)
       .then((r) => r.json())
       .then((d: MonthInvoices & { error?: string }) => {
@@ -394,48 +416,95 @@ function InvoicesModal({ period, label, onClose }: { period: string; label: stri
       })
       .catch(() => { if (alive) setErr("Could not load invoices.") })
       .finally(() => { if (alive) setLoading(false) })
-    return () => { alive = false; window.removeEventListener("keydown", onKey) }
-  }, [period, onClose])
+    return () => { alive = false }
+  }, [period])
 
-  const tabs = [
-    { key: "sales" as const, label: "Sales", Icon: ArrowUpRight, n: data?.counts.sales ?? 0 },
-    { key: "purchases" as const, label: "Purchases", Icon: ArrowDownLeft, n: data?.counts.purchases ?? 0 },
-    { key: "uploads" as const, label: "Your uploads", Icon: Upload, n: data?.counts.uploads ?? 0 },
-  ]
+  const totals = useMemo(() => {
+    if (!data) return null
+    const s = data.sales.reduce((a, x) => ({ taxable: a.taxable + x.taxable, tax: a.tax + x.totalTax, value: a.value + x.invoiceValue }), { taxable: 0, tax: 0, value: 0 })
+    const p = data.purchases.reduce((a, x) => ({ taxable: a.taxable + x.taxable, tax: a.tax + x.totalTax, avail: a.avail + (x.itcAvailable ? 1 : 0) }), { taxable: 0, tax: 0, avail: 0 })
+    const u = data.uploads.reduce((a, x) => a + (x.total ?? 0), 0)
+    return { s, p, u }
+  }, [data])
+
+  const meta = TAB_META[tab]
+
+  // Headline stats for the active tab's summary strip.
+  const strip: { label: string; value: string }[] =
+    !data || !totals ? [] :
+    tab === "sales" ? [
+      { label: "Invoices", value: String(data.counts.sales) },
+      { label: "Taxable", value: inrCompact(totals.s.taxable) },
+      { label: "Tax collected", value: inrCompact(totals.s.tax) },
+      { label: "Total value", value: inrCompact(totals.s.value) },
+    ] : tab === "purchases" ? [
+      { label: "Invoices", value: String(data.counts.purchases) },
+      { label: "Taxable", value: inrCompact(totals.p.taxable) },
+      { label: "Input tax", value: inrCompact(totals.p.tax) },
+      { label: "Credit available", value: `${totals.p.avail}/${data.counts.purchases}` },
+    ] : [
+      { label: "Bills", value: String(data.counts.uploads) },
+      { label: "Total value", value: inrCompact(totals.u) },
+    ]
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-      <div className="bg-white rounded-2xl w-full max-w-4xl max-h-[88vh] overflow-hidden flex flex-col" onClick={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-          <div>
-            <h2 className="font-semibold text-gray-900">Invoices — {label}</h2>
-            <p className="text-xs text-gray-400 mt-0.5">Your sales, purchases, and uploaded bills for this month</p>
+    <div
+      onClick={close}
+      className={`fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm transition-opacity duration-200 ${shown ? "opacity-100" : "opacity-0"}`}
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className={`bg-white rounded-2xl w-full max-w-4xl max-h-[88vh] overflow-hidden flex flex-col shadow-2xl ring-1 ring-black/5 transition-all duration-200 ease-out ${shown ? "opacity-100 scale-100 translate-y-0" : "opacity-0 scale-95 translate-y-3"}`}
+      >
+        {/* header with tab-tinted gradient */}
+        <div className={`relative px-6 pt-5 pb-4 bg-gradient-to-br ${meta.grad} to-transparent`}>
+          <button onClick={close} className="absolute top-4 right-4 p-1.5 text-gray-400 hover:text-gray-900 rounded-lg hover:bg-white/70 transition-colors"><X className="w-5 h-5" /></button>
+          <div className="flex items-center gap-2 text-[11px] font-medium text-gray-500 mb-1">
+            <span className="inline-flex items-center gap-1.5"><span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60 animate-ping" /><span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" /></span>Live from the GST portal</span>
           </div>
-          <button onClick={onClose} className="p-1.5 text-gray-400 hover:text-gray-700 rounded-lg hover:bg-gray-100"><X className="w-5 h-5" /></button>
+          <h2 className="text-xl font-semibold text-gray-900">Invoices · {label}</h2>
+          <p className="text-sm text-gray-500 mt-0.5">Every sale, purchase and uploaded bill for this month — in one place.</p>
         </div>
 
-        <div className="flex gap-1 px-4 pt-3 border-b border-gray-100">
-          {tabs.map((t) => (
-            <button key={t.key} onClick={() => setTab(t.key)}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 text-sm font-medium rounded-t-lg border-b-2 -mb-px transition-colors ${
-                tab === t.key ? "border-black text-gray-900" : "border-transparent text-gray-400 hover:text-gray-700"}`}>
-              <t.Icon className="w-4 h-4" /> {t.label}
-              <span className={`text-[11px] px-1.5 py-0.5 rounded-full ${tab === t.key ? "bg-black text-white" : "bg-gray-100 text-gray-500"}`}>{t.n}</span>
-            </button>
-          ))}
+        {/* tabs */}
+        <div className="flex gap-1.5 px-4 border-b border-gray-100">
+          {(Object.keys(TAB_META) as TabKey[]).map((k) => {
+            const m = TAB_META[k]; const active = tab === k; const n = data?.counts[k] ?? 0
+            return (
+              <button key={k} onClick={() => setTab(k)}
+                className={`group inline-flex items-center gap-1.5 px-3 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${
+                  active ? "border-gray-900 text-gray-900" : "border-transparent text-gray-400 hover:text-gray-700"}`}>
+                <m.Icon className="w-4 h-4" /> {m.label}
+                <span className={`text-[11px] min-w-[18px] text-center px-1.5 py-0.5 rounded-full transition-colors ${active ? m.chip : "bg-gray-100 text-gray-500 group-hover:bg-gray-200"}`}>{n}</span>
+              </button>
+            )
+          })}
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4">
+        {/* summary strip for the active tab */}
+        {!loading && !err && data && (
+          <div className={`flex flex-wrap items-stretch gap-px ${meta.strip}`}>
+            {strip.map((s, i) => (
+              <div key={i} className="flex-1 min-w-[90px] px-4 py-2.5">
+                <p className="text-[11px] uppercase tracking-wide text-gray-400">{s.label}</p>
+                <p className="text-base font-semibold text-gray-900 tabular-nums">{s.value}</p>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* scrollable table area */}
+        <div className="flex-1 overflow-y-auto px-4 py-4">
           {loading ? (
-            <div className="flex items-center justify-center py-20"><Loader2 className="w-6 h-6 text-gray-300 animate-spin" /></div>
+            <div className="flex flex-col items-center justify-center py-24 gap-3"><Loader2 className="w-6 h-6 text-gray-300 animate-spin" /><p className="text-xs text-gray-400">Reading your invoices…</p></div>
           ) : err ? (
-            <div className="flex flex-col items-center py-20 text-center"><AlertTriangle className="w-8 h-8 text-amber-400 mb-3" /><p className="text-sm text-gray-500">{err}</p></div>
+            <div className="flex flex-col items-center py-24 text-center"><AlertTriangle className="w-8 h-8 text-amber-400 mb-3" /><p className="text-sm text-gray-500">{err}</p></div>
           ) : !data ? null : tab === "sales" ? (
-            <SalesTable rows={data.sales} />
+            <SalesTable rows={data.sales} t={totals?.s} />
           ) : tab === "purchases" ? (
-            <PurchasesTable rows={data.purchases} />
+            <PurchasesTable rows={data.purchases} t={totals?.p} />
           ) : (
-            <UploadsTable rows={data.uploads} />
+            <UploadsTable rows={data.uploads} t={totals?.u} />
           )}
         </div>
       </div>
@@ -443,73 +512,84 @@ function InvoicesModal({ period, label, onClose }: { period: string; label: stri
   )
 }
 
-function EmptyTab({ text }: { text: string }) {
+function EmptyTab({ icon: Icon, text }: { icon: typeof Receipt; text: string }) {
   return (
-    <div className="flex flex-col items-center justify-center py-16 text-center">
-      <Receipt className="w-9 h-9 text-gray-200 mb-3" />
-      <p className="text-sm text-gray-400">{text}</p>
+    <div className="flex flex-col items-center justify-center py-20 text-center">
+      <div className="w-12 h-12 rounded-full bg-gray-50 flex items-center justify-center mb-3"><Icon className="w-6 h-6 text-gray-300" /></div>
+      <p className="text-sm text-gray-400 max-w-xs">{text}</p>
     </div>
   )
 }
 
+// Shared table chrome: sticky header, hover rows, tabular numerics.
+function TableShell({ head, children, foot }: { head: React.ReactNode; children: React.ReactNode; foot?: React.ReactNode }) {
+  return (
+    <div className="rounded-xl border border-gray-200 overflow-hidden">
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <thead className="sticky top-0 z-10">
+            <tr className="text-[11px] uppercase tracking-wide text-gray-400 bg-gray-50/90 backdrop-blur border-b border-gray-100">{head}</tr>
+          </thead>
+          <tbody className="divide-y divide-gray-50">{children}</tbody>
+          {foot && <tfoot className="bg-gray-50/80 border-t border-gray-200 font-semibold text-gray-900">{foot}</tfoot>}
+        </table>
+      </div>
+    </div>
+  )
+}
 const Th = ({ children, right }: { children: React.ReactNode; right?: boolean }) =>
-  <th className={`px-3 py-2 font-medium ${right ? "text-right" : "text-left"}`}>{children}</th>
+  <th className={`px-4 py-2.5 font-medium ${right ? "text-right" : "text-left"}`}>{children}</th>
 const Td = ({ children, right, mono, strong }: { children: React.ReactNode; right?: boolean; mono?: boolean; strong?: boolean }) =>
-  <td className={`px-3 py-2 ${right ? "text-right" : ""} ${mono ? "font-mono text-xs" : ""} ${strong ? "font-semibold text-gray-900" : "text-gray-700"}`}>{children}</td>
+  <td className={`px-4 py-2.5 ${right ? "text-right tabular-nums" : ""} ${mono ? "font-mono text-xs" : ""} ${strong ? "font-semibold text-gray-900" : "text-gray-700"}`}>{children}</td>
 
-function SalesTable({ rows }: { rows: SalesInvoice[] }) {
-  if (rows.length === 0) return <EmptyTab text="No B2B sales invoices filed for this month." />
+function SalesTable({ rows, t }: { rows: SalesInvoice[]; t?: { taxable: number; tax: number; value: number } }) {
+  if (rows.length === 0) return <EmptyTab icon={ArrowUpRight} text="No B2B sales invoices were filed in your GSTR-1 for this month." />
   return (
-    <div className="rounded-lg border border-gray-200 overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead><tr className="text-xs text-gray-500 border-b border-gray-100 bg-gray-50/60">
-          <Th>Buyer GSTIN</Th><Th>Invoice</Th><Th>Date</Th><Th right>Taxable</Th><Th right>Tax</Th><Th right>Value</Th>
-        </tr></thead>
-        <tbody className="divide-y divide-gray-50">
-          {rows.map((r) => (
-            <tr key={r.id} className="hover:bg-gray-50/50">
-              <Td mono>{r.buyerGstin || "—"}</Td>
-              <Td>{r.invoiceNo || "—"}</Td>
-              <Td>{r.invoiceDate || "—"}</Td>
-              <Td right>{inr(r.taxable)}</Td>
-              <Td right>{inr(r.totalTax)}</Td>
-              <Td right strong>{inr(r.invoiceValue)}</Td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <TableShell
+      head={<><Th>Buyer GSTIN</Th><Th>Invoice</Th><Th>Date</Th><Th right>Taxable</Th><Th right>Tax</Th><Th right>Value</Th></>}
+      foot={t && <tr><Td>Total · {rows.length}</Td><Td>{""}</Td><Td>{""}</Td><Td right>{inr(t.taxable)}</Td><Td right>{inr(t.tax)}</Td><Td right>{inr(t.value)}</Td></tr>}
+    >
+      {rows.map((r) => (
+        <tr key={r.id} className="hover:bg-emerald-50/40 transition-colors">
+          <Td mono>{r.buyerGstin || "—"}</Td>
+          <Td>{r.invoiceNo || "—"}</Td>
+          <Td>{r.invoiceDate || "—"}</Td>
+          <Td right>{inr(r.taxable)}</Td>
+          <Td right>{inr(r.totalTax)}</Td>
+          <Td right strong>{inr(r.invoiceValue)}</Td>
+        </tr>
+      ))}
+    </TableShell>
   )
 }
 
-function PurchasesTable({ rows }: { rows: CreditInvoice[] }) {
-  if (rows.length === 0) return <EmptyTab text="No purchase invoices in your GSTR-2B for this month." />
+function PurchasesTable({ rows, t }: { rows: CreditInvoice[]; t?: { taxable: number; tax: number; avail: number } }) {
+  if (rows.length === 0) return <EmptyTab icon={ArrowDownLeft} text="No purchase invoices appeared in your GSTR-2B for this month." />
   return (
-    <div className="rounded-lg border border-gray-200 overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead><tr className="text-xs text-gray-500 border-b border-gray-100 bg-gray-50/60">
-          <Th>Supplier</Th><Th>Invoice</Th><Th>Date</Th><Th right>Taxable</Th><Th right>Tax</Th><Th>Credit</Th>
-        </tr></thead>
-        <tbody className="divide-y divide-gray-50">
-          {rows.map((r) => (
-            <tr key={r.id} className="hover:bg-gray-50/50">
-              <Td><span className="block max-w-[180px] truncate text-gray-900">{r.supplierName}</span><span className="block font-mono text-[11px] text-gray-400">{r.supplierGstin}</span></Td>
-              <Td>{r.invoiceNo || "—"}</Td>
-              <Td>{r.invoiceDate || "—"}</Td>
-              <Td right>{inr(r.taxable)}</Td>
-              <Td right>{inr(r.totalTax)}</Td>
-              <td className="px-3 py-2">
-                <span className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full border ${
-                  r.itcAvailable ? "bg-green-50 text-green-700 border-green-200" : "bg-red-50 text-red-700 border-red-200"}`}>
-                  {r.itcAvailable ? <CheckCircle2 className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
-                  {r.itcAvailable ? "Available" : "Blocked"}
-                </span>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <TableShell
+      head={<><Th>Supplier</Th><Th>Invoice</Th><Th>Date</Th><Th right>Taxable</Th><Th right>Tax</Th><Th>Credit</Th></>}
+      foot={t && <tr><Td>Total · {rows.length}</Td><Td>{""}</Td><Td>{""}</Td><Td right>{inr(t.taxable)}</Td><Td right>{inr(t.tax)}</Td><td className="px-4 py-2.5 text-xs font-medium text-gray-500">{t.avail}/{rows.length} available</td></tr>}
+    >
+      {rows.map((r) => (
+        <tr key={r.id} className="hover:bg-amber-50/40 transition-colors">
+          <td className="px-4 py-2.5">
+            <span className="block max-w-[180px] truncate text-gray-900 font-medium">{r.supplierName}</span>
+            <span className="block font-mono text-[11px] text-gray-400">{r.supplierGstin}</span>
+          </td>
+          <Td>{r.invoiceNo || "—"}</Td>
+          <Td>{r.invoiceDate || "—"}</Td>
+          <Td right>{inr(r.taxable)}</Td>
+          <Td right>{inr(r.totalTax)}</Td>
+          <td className="px-4 py-2.5">
+            <span className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full border ${
+              r.itcAvailable ? "bg-green-50 text-green-700 border-green-200" : "bg-red-50 text-red-700 border-red-200"}`}>
+              {r.itcAvailable ? <CheckCircle2 className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
+              {r.itcAvailable ? "Available" : "Blocked"}
+            </span>
+          </td>
+        </tr>
+      ))}
+    </TableShell>
   )
 }
 
@@ -522,33 +602,29 @@ const UPLOAD_ITC: Record<string, { label: string; cls: string }> = {
   duplicate: { label: "Duplicate", cls: "bg-gray-50 text-gray-500 border-gray-200" },
 }
 
-function UploadsTable({ rows }: { rows: UploadInvoice[] }) {
-  if (rows.length === 0) return <EmptyTab text="No bills you sent on WhatsApp are dated to this month." />
+function UploadsTable({ rows, t }: { rows: UploadInvoice[]; t?: number }) {
+  if (rows.length === 0) return <EmptyTab icon={Upload} text="No bills you sent on WhatsApp are dated to this month. Forward a bill to Reakon and it'll show up here." />
   return (
-    <div className="rounded-lg border border-gray-200 overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead><tr className="text-xs text-gray-500 border-b border-gray-100 bg-gray-50/60">
-          <Th>Vendor</Th><Th>Invoice</Th><Th>Date</Th><Th right>Total</Th><Th>ITC status</Th>
-        </tr></thead>
-        <tbody className="divide-y divide-gray-50">
-          {rows.map((r) => {
-            const itc = r.itcScenario ? UPLOAD_ITC[r.itcScenario] : null
-            return (
-              <tr key={r.id} className="hover:bg-gray-50/50">
-                <Td><span className="block max-w-[200px] truncate text-gray-900">{r.vendorName ?? "—"}</span></Td>
-                <Td>{r.invoiceNo ?? "—"}</Td>
-                <Td>{r.invoiceDate ?? "—"}</Td>
-                <Td right strong>{r.total == null ? "—" : inr(r.total)}</Td>
-                <td className="px-3 py-2">
-                  {itc
-                    ? <span className={`inline-flex text-[11px] font-medium px-2 py-0.5 rounded-full border ${itc.cls}`}>{itc.label}</span>
-                    : <span className="text-xs text-gray-400">Pending</span>}
-                </td>
-              </tr>
-            )
-          })}
-        </tbody>
-      </table>
-    </div>
+    <TableShell
+      head={<><Th>Vendor</Th><Th>Invoice</Th><Th>Date</Th><Th right>Total</Th><Th>ITC status</Th></>}
+      foot={t != null && <tr><Td>Total · {rows.length}</Td><Td>{""}</Td><Td>{""}</Td><Td right>{inr(t)}</Td><td className="px-4 py-2.5" /></tr>}
+    >
+      {rows.map((r) => {
+        const itc = r.itcScenario ? UPLOAD_ITC[r.itcScenario] : null
+        return (
+          <tr key={r.id} className="hover:bg-sky-50/40 transition-colors">
+            <Td><span className="block max-w-[200px] truncate text-gray-900 font-medium">{r.vendorName ?? "—"}</span></Td>
+            <Td>{r.invoiceNo ?? "—"}</Td>
+            <Td>{r.invoiceDate ?? "—"}</Td>
+            <Td right strong>{r.total == null ? "—" : inr(r.total)}</Td>
+            <td className="px-4 py-2.5">
+              {itc
+                ? <span className={`inline-flex text-[11px] font-medium px-2 py-0.5 rounded-full border ${itc.cls}`}>{itc.label}</span>
+                : <span className="text-xs text-gray-400">Pending</span>}
+            </td>
+          </tr>
+        )
+      })}
+    </TableShell>
   )
 }
