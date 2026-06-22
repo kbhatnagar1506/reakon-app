@@ -146,7 +146,7 @@ const CARD_SHADOW_HOVER = "0 2px 8px rgba(0,0,0,0.08), 0 14px 32px -8px rgba(0,0
 // ── main ──────────────────────────────────────────────────────────────────────
 type View = "grid" | "list"
 
-export default function DocumentsView({ initialDocs }: { initialDocs: DocRow[] }) {
+export default function DocumentsView({ initialDocs, demo = false }: { initialDocs: DocRow[]; demo?: boolean }) {
   const [docs, setDocs] = useState<DocRow[]>(initialDocs)
   const [view, setView] = useState<View>(initialDocs.length > 12 ? "list" : "grid")
   const [search, setSearch] = useState("")
@@ -285,28 +285,28 @@ export default function DocumentsView({ initialDocs }: { initialDocs: DocRow[] }
         </div>
       ) : view === "grid" ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {filtered.map((d) => <DocCard key={d.id} doc={d} onClick={() => setSelected(d)} onDelete={onDeleted} />)}
+          {filtered.map((d) => <DocCard key={d.id} doc={d} demo={demo} onClick={() => setSelected(d)} onDelete={onDeleted} />)}
         </div>
       ) : (
         <DocList docs={filtered} onSelect={setSelected} />
       )}
 
       {selected && (
-        <DetailModal doc={selected} onClose={() => setSelected(null)} onDeleted={onDeleted} onUpdated={onUpdated} />
+        <DetailModal doc={selected} demo={demo} onClose={() => setSelected(null)} onDeleted={onDeleted} onUpdated={onUpdated} />
       )}
     </div>
   )
 }
 
 // ── grid card ─────────────────────────────────────────────────────────────────
-function DocCard({ doc, onClick, onDelete }: { doc: DocRow; onClick: () => void; onDelete: (id: string) => void }) {
+function DocCard({ doc, onClick, onDelete, demo = false }: { doc: DocRow; onClick: () => void; onDelete: (id: string) => void; demo?: boolean }) {
   const e = doc.extraction
   const ui = itcUi(e)
   const verdict = itcVerdict(e)
   const [confirm, setConfirm] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [hovered, setHovered] = useState(false)
-  const { url, loading } = useSignedUrl(doc.id)
+  const { url, loading } = useSignedUrl(demo ? null : doc.id)
 
   function onXClick(ev: React.MouseEvent) { ev.stopPropagation(); setConfirm(true) }
   async function doDelete(ev: React.MouseEvent) {
@@ -394,7 +394,7 @@ function DocCard({ doc, onClick, onDelete }: { doc: DocRow; onClick: () => void;
       </button>
 
       {/* Quick delete — X on hover */}
-      {!confirm && (
+      {!demo && !confirm && (
         <button
           onClick={onXClick}
           title="Delete"
@@ -531,12 +531,13 @@ const EDIT_FIELDS: { key: keyof DocExtraction; label: string; type: "text" | "da
   { key: "total_amount", label: "Total", type: "number" },
 ]
 
-function DetailModal({ doc, onClose, onDeleted, onUpdated }: {
+function DetailModal({ doc, onClose, onDeleted, onUpdated, demo = false }: {
   doc: DocRow; onClose: () => void
   onDeleted: (id: string) => void
   onUpdated: (id: string, e: DocExtraction) => void
+  demo?: boolean
 }) {
-  const { url, loading } = useSignedUrl(doc.id)
+  const { url, loading } = useSignedUrl(demo ? null : doc.id)
   const e = doc.extraction
   const [editing, setEditing] = useState(false)
   const [form, setForm] = useState<Record<string, string>>({})
@@ -600,6 +601,15 @@ function DetailModal({ doc, onClose, onDeleted, onUpdated }: {
           {/* preview */}
           <div className="bg-gray-50 p-4 border-r border-gray-100 min-h-[300px] flex items-center justify-center">
             {loading ? <Loader2 className="w-6 h-6 text-gray-300 animate-spin" />
+              : demo ? (
+                <div className="text-center">
+                  <div className="w-14 h-14 rounded-2xl bg-white shadow-sm border border-gray-100 flex items-center justify-center mx-auto mb-3">
+                    <FileText className="w-7 h-7 text-gray-300" />
+                  </div>
+                  <p className="text-sm text-gray-500 font-medium">{DOC_TYPE_SHORT[e?.document_type ?? ""] ?? "Document"}</p>
+                  <p className="text-xs text-gray-400 mt-0.5">Sample document · preview hidden in demo</p>
+                </div>
+              )
               : !url ? <p className="text-sm text-gray-400">Preview unavailable</p>
               : doc.mime_type.startsWith("image/") ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -712,7 +722,9 @@ function DetailModal({ doc, onClose, onDeleted, onUpdated }: {
         <div className="flex items-center justify-between px-6 py-3 border-t border-gray-100 bg-gray-50/50">
           <p className="text-xs text-gray-400 tabular-nums">{bytes(doc.size_bytes)} · {doc.mime_type.split("/")[1]?.toUpperCase()} · received {fmtDate(doc.created_at)}</p>
           <div className="flex items-center gap-2">
-            {editing ? (
+            {demo ? (
+              <button onClick={onClose} className="text-sm px-3 py-1.5 rounded-lg text-gray-600 hover:bg-gray-100">Close</button>
+            ) : editing ? (
               <>
                 <button onClick={() => setEditing(false)} className="text-sm px-3 py-1.5 rounded-lg text-gray-600 hover:bg-gray-100">Cancel</button>
                 <button onClick={save} disabled={saving} className="inline-flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-lg bg-black text-white hover:bg-gray-800 disabled:opacity-60">

@@ -35,7 +35,9 @@ function inr(n: number, decimals = 0): string {
   }).format(n)
 }
 
-export default function ItcOverviewSection({ initial }: { initial: ItcOverview }) {
+export default function ItcOverviewSection({ initial, demo = false, basePath = "/dashboard" }: {
+  initial: ItcOverview; demo?: boolean; basePath?: string
+}) {
   const router = useRouter()
   const [syncing, setSyncing] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -70,16 +72,18 @@ export default function ItcOverviewSection({ initial }: { initial: ItcOverview }
             From your GSTR-2B (supplier-filed inward supplies).
           </p>
         </div>
-        <button
-          onClick={refresh}
-          disabled={syncing}
-          className="inline-flex items-center gap-2 text-sm font-medium px-3.5 py-2 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-60 transition-colors"
-        >
-          {syncing
-            ? <Loader2 className="w-4 h-4 animate-spin" />
-            : <RefreshCcw className="w-4 h-4" />}
-          {syncing ? "Syncing…" : hasData ? "Refresh" : "Sync now"}
-        </button>
+        {!demo && (
+          <button
+            onClick={refresh}
+            disabled={syncing}
+            className="inline-flex items-center gap-2 text-sm font-medium px-3.5 py-2 rounded-lg border border-gray-200 bg-white hover:bg-gray-50 disabled:opacity-60 transition-colors"
+          >
+            {syncing
+              ? <Loader2 className="w-4 h-4 animate-spin" />
+              : <RefreshCcw className="w-4 h-4" />}
+            {syncing ? "Syncing…" : hasData ? "Refresh" : "Sync now"}
+          </button>
+        )}
       </div>
 
       {error && (
@@ -137,7 +141,7 @@ export default function ItcOverviewSection({ initial }: { initial: ItcOverview }
                 ))}
               </tbody>
             </table>
-            <Link href="/dashboard/credit"
+            <Link href={`${basePath}/credit`}
               className="flex items-center justify-center gap-1.5 px-5 py-3 text-sm font-medium text-gray-700 hover:text-black hover:bg-gray-50 border-t border-gray-100 transition-colors">
               View full ITC tracking <ArrowRight className="w-4 h-4" />
             </Link>

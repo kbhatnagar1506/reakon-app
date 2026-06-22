@@ -1,0 +1,525 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// DEMO DATA — powers the public, no-login /demo dashboard embedded on the landing
+// page. Everything here is a fictional business ("Veridian Supply Co."). NOTHING
+// touches Supabase or any real account. One MONTHS source of truth drives every
+// page so the headline figures reconcile across Overview, My GST and ITC Tracking.
+//
+// Reference date for the demo is 22 Jun 2026 → the latest fully-filed month is
+// May 2026 (GSTR-1 due 11 Jun, 2B generated 14 Jun, 3B due 20 Jun — all past).
+// ─────────────────────────────────────────────────────────────────────────────
+
+import type { GstReturns, GstMonth, MonthInvoices, SalesInvoice, UploadInvoice } from "@/lib/gst/returns"
+import type { CreditData, CreditInvoice, SupplierRollup, TrendPoint, CreditKpis, ImsStatus } from "@/lib/gst/invoices"
+import type { CreditHistory, CreditMonth, FyDeadline } from "@/lib/gst/credit-history"
+import type { DocRow, DocExtraction } from "@/lib/documents"
+
+// ── persona ───────────────────────────────────────────────────────────────────
+export const demoUser = {
+  name: "Aarav Shah",
+  phone: "9820098200",
+  email: "aarav@veridiansupply.in",
+  role: "business_owner",
+}
+export const demoGstin = "27AAGCV1234M1Z8"
+export const demoLegalName = "Veridian Supply Co."
+const DEMO_SYNCED = "2026-06-22T03:05:00.000Z"
+
+// ── one source of truth: 12 months, newest first ───────────────────────────────
+type RawMonth = {
+  period: string        // MMYYYY
+  label: string         // "May 2026"
+  short: string         // "May"
+  fy: string            // "2025-26"
+  g1Filed: boolean
+  b3Filed: boolean
+  sales: number         // GSTR-1 outward taxable
+  outputTax: number     // GSTR-1 output tax
+  records: number       // GSTR-1 total invoice count (incl. B2C)
+  pur: number           // GSTR-2B purchase taxable
+  itcAvail: number      // GSTR-2B ITC available
+  itcUnavail: number    // GSTR-2B ITC blocked / unavailable
+  docs: number          // GSTR-2B invoice count
+  suppliers: number     // GSTR-2B distinct suppliers
+  claimed: number       // GSTR-3B Table-4 ITC claimed
+  b3Sales?: number      // GSTR-3B outward taxable, if it differs from GSTR-1 (mismatch)
+}
+
+// Underclaimed in Mar + Feb (₹29,600 + ₹25,800 = ₹55,400 recoverable). One GSTR-1
+// vs 3B sales mismatch in Feb 2026 (the notice-risk showcase).
+const RAW: RawMonth[] = [
+  { period: "052026", label: "May 2026", short: "May", fy: "2026-27", g1Filed: true, b3Filed: true, sales: 2840000, outputTax: 511200, records: 64, pur: 1520000, itcAvail: 273600, itcUnavail: 12400, docs: 16, suppliers: 12, claimed: 273600 },
+  { period: "042026", label: "Apr 2026", short: "Apr", fy: "2026-27", g1Filed: true, b3Filed: true, sales: 2610000, outputTax: 469800, records: 58, pur: 1395000, itcAvail: 251100, itcUnavail: 8900, docs: 14, suppliers: 11, claimed: 251100 },
+  { period: "032026", label: "Mar 2026", short: "Mar", fy: "2025-26", g1Filed: true, b3Filed: true, sales: 3180000, outputTax: 572400, records: 71, pur: 1720000, itcAvail: 309600, itcUnavail: 15200, docs: 18, suppliers: 13, claimed: 280000 },
+  { period: "022026", label: "Feb 2026", short: "Feb", fy: "2025-26", g1Filed: true, b3Filed: true, sales: 2430000, outputTax: 437400, records: 55, pur: 1310000, itcAvail: 235800, itcUnavail: 7600, docs: 13, suppliers: 10, claimed: 210000, b3Sales: 2210000 },
+  { period: "012026", label: "Jan 2026", short: "Jan", fy: "2025-26", g1Filed: true, b3Filed: true, sales: 2920000, outputTax: 525600, records: 66, pur: 1560000, itcAvail: 280800, itcUnavail: 9300, docs: 16, suppliers: 12, claimed: 280800 },
+  { period: "122025", label: "Dec 2025", short: "Dec", fy: "2025-26", g1Filed: true, b3Filed: true, sales: 3050000, outputTax: 549000, records: 69, pur: 1640000, itcAvail: 295200, itcUnavail: 11100, docs: 17, suppliers: 13, claimed: 295200 },
+  { period: "112025", label: "Nov 2025", short: "Nov", fy: "2025-26", g1Filed: true, b3Filed: true, sales: 2510000, outputTax: 451800, records: 57, pur: 1350000, itcAvail: 243000, itcUnavail: 6800, docs: 13, suppliers: 10, claimed: 243000 },
+  { period: "102025", label: "Oct 2025", short: "Oct", fy: "2025-26", g1Filed: true, b3Filed: true, sales: 2780000, outputTax: 500400, records: 62, pur: 1485000, itcAvail: 267300, itcUnavail: 10400, docs: 15, suppliers: 11, claimed: 267300 },
+  { period: "092025", label: "Sep 2025", short: "Sep", fy: "2025-26", g1Filed: true, b3Filed: true, sales: 2350000, outputTax: 423000, records: 53, pur: 1260000, itcAvail: 226800, itcUnavail: 5900, docs: 12, suppliers: 9, claimed: 226800 },
+  { period: "082025", label: "Aug 2025", short: "Aug", fy: "2025-26", g1Filed: true, b3Filed: true, sales: 2690000, outputTax: 484200, records: 60, pur: 1440000, itcAvail: 259200, itcUnavail: 9700, docs: 15, suppliers: 11, claimed: 259200 },
+  { period: "072025", label: "Jul 2025", short: "Jul", fy: "2025-26", g1Filed: true, b3Filed: true, sales: 2470000, outputTax: 444600, records: 56, pur: 1330000, itcAvail: 239400, itcUnavail: 7200, docs: 13, suppliers: 10, claimed: 239400 },
+  { period: "062025", label: "Jun 2025", short: "Jun", fy: "2025-26", g1Filed: true, b3Filed: true, sales: 2560000, outputTax: 460800, records: 58, pur: 1375000, itcAvail: 247500, itcUnavail: 8100, docs: 14, suppliers: 11, claimed: 247500 },
+]
+
+function r2(n: number): number { return Math.round(n * 100) / 100 }
+function periodKey(p: string): number { return Number(p.slice(2) + p.slice(0, 2)) }
+
+// ── supplier / buyer pools (deterministic, no randomness) ───────────────────────
+const SUPPLIERS: { name: string; gstin: string; state: string }[] = [
+  { name: "Tata Steel Ltd", gstin: "27AAACT2727Q1ZW", state: "27" },
+  { name: "Reliance Digital Retail", gstin: "27AABCR1234K1Z9", state: "27" },
+  { name: "Asian Paints Ltd", gstin: "27AAACA1234N1Z2", state: "27" },
+  { name: "Crompton Greaves", gstin: "27AAFCC8765P1Z4", state: "27" },
+  { name: "Berger Logistics", gstin: "24AAECB4567L1Z8", state: "24" },
+  { name: "Mahindra Steel Traders", gstin: "27AAGCM3344H1Z1", state: "27" },
+  { name: "Godrej Interio", gstin: "27AAACG5678J1Z6", state: "27" },
+  { name: "Havells India", gstin: "06AAACH1122F1Z3", state: "06" },
+  { name: "Pidilite Industries", gstin: "27AAACP9090R1Z7", state: "27" },
+  { name: "Finolex Cables", gstin: "27AAACF3210B1Z5", state: "27" },
+  { name: "Blue Dart Express", gstin: "29AAACB2310M1ZX", state: "29" },
+  { name: "Kirloskar Brothers", gstin: "27AAACK6655D1Z0", state: "27" },
+  { name: "Supreme Industries", gstin: "27AAACS4488C1Z2", state: "27" },
+  { name: "Bajaj Electricals", gstin: "27AAACB7799E1Z9", state: "27" },
+  { name: "VIP Industries", gstin: "27AAACV1199G1Z4", state: "27" },
+  { name: "Greenply Plywood", gstin: "19AABCG2255K1Z6", state: "19" },
+  { name: "Astral Pipes", gstin: "24AAFCA8822L1Z1", state: "24" },
+  { name: "Polycab Wires", gstin: "27AAFCP6611N1Z8", state: "27" },
+  { name: "Cera Sanitaryware", gstin: "24AAACC3377P1Z2", state: "24" },
+  { name: "Orient Electric", gstin: "27AAACO9933Q1Z5", state: "27" },
+  { name: "Nilkamal Furniture", gstin: "27AAACN5511R1Z3", state: "27" },
+  { name: "Symphony Coolers", gstin: "24AAACS7744T1Z7", state: "24" },
+]
+
+const BUYERS: { name: string; gstin: string; state: string }[] = [
+  { name: "Metro Cash & Carry", gstin: "27AACCM1234A1Z5", state: "27" },
+  { name: "DMart Avenue Supermarts", gstin: "27AACCA5678B1Z2", state: "27" },
+  { name: "Croma Infiniti Retail", gstin: "29AABCI9012C1Z8", state: "29" },
+  { name: "Spencer's Retail", gstin: "19AAACS3456D1Z4", state: "19" },
+  { name: "Vijay Sales", gstin: "27AAFCV7890E1Z1", state: "27" },
+  { name: "Lulu Hypermarket", gstin: "32AAACL2345F1Z7", state: "32" },
+  { name: "Reliance Smart", gstin: "24AABCR6789G1Z3", state: "24" },
+  { name: "More Megastore", gstin: "36AAACM0123H1Z9", state: "36" },
+  { name: "Star Bazaar", gstin: "27AAGCS4567J1Z6", state: "27" },
+  { name: "Big Bazaar Future", gstin: "06AABCB8901K1Z2", state: "06" },
+  { name: "Pai International", gstin: "29AAFCP2345L1Z8", state: "29" },
+  { name: "Sangeetha Mobiles", gstin: "33AAACS6789M1Z4", state: "33" },
+  { name: "Kohinoor Electronics", gstin: "27AAACK0123N1Z1", state: "27" },
+  { name: "Reliance Trends", gstin: "07AABCR4567P1Z7", state: "07" },
+  { name: "Shoppers Stop", gstin: "27AAACS8901Q1Z3", state: "27" },
+  { name: "Vishal Mega Mart", gstin: "09AAACV2345R1Z9", state: "09" },
+]
+
+const STATE_NAME: Record<string, string> = {
+  "06": "Haryana", "07": "Delhi", "09": "Uttar Pradesh", "19": "West Bengal",
+  "24": "Gujarat", "27": "Maharashtra", "29": "Karnataka", "32": "Kerala",
+  "33": "Tamil Nadu", "36": "Telangana",
+}
+
+const WAVE = [1.0, 0.82, 1.18, 0.93, 1.07, 0.76, 1.24, 0.88, 1.12, 0.97]
+const IMS_CYCLE: ImsStatus[] = ["accepted", "accepted", "accepted", "pending", "accepted", "no_action", "accepted", "rejected", "accepted", "pending"]
+
+function pad2(n: number): string { return String(n).padStart(2, "0") }
+function ddmmyyyy(period: string, day: number): string {
+  return `${pad2(day)}-${period.slice(0, 2)}-${period.slice(2)}`
+}
+function dateKeyOf(period: string, day: number): number {
+  return Number(period.slice(2) + period.slice(0, 2) + pad2(day))
+}
+
+// ── build per-period GSTR-2B purchase invoices (deterministic) ──────────────────
+function buildPurchases(m: RawMonth): CreditInvoice[] {
+  const out: CreditInvoice[] = []
+  const totalTaxTarget = m.itcAvail + m.itcUnavail
+  const avgTax = totalTaxTarget / m.docs
+  // how many trailing invoices are "unavailable" so their tax ≈ itcUnavail
+  const unavailCount = Math.max(1, Math.min(m.docs - 1, Math.round(m.itcUnavail / avgTax)))
+  for (let j = 0; j < m.docs; j++) {
+    const sup = SUPPLIERS[(periodKey(m.period) + j * 5) % m.suppliers]
+    const inter = sup.state !== "27"
+    const tax = Math.round((avgTax * WAVE[j % WAVE.length]) / 10) * 10
+    const taxable = Math.round(tax / 0.18 / 10) * 10
+    const igst = inter ? tax : 0
+    const cgst = inter ? 0 : r2(tax / 2)
+    const sgst = inter ? 0 : r2(tax / 2)
+    const day = ((j * 3 + 2) % 26) + 1
+    const avail = j < m.docs - unavailCount
+    out.push({
+      id: `${m.period}|${sup.gstin}|INV-${j + 1}`,
+      period: m.period,
+      periodLabel: m.label,
+      supplierGstin: sup.gstin,
+      supplierName: sup.name,
+      invoiceNo: `${sup.name.split(" ")[0].toUpperCase().slice(0, 4)}/${m.period.slice(2)}/${pad2(j + 1)}`,
+      invoiceDate: ddmmyyyy(m.period, day),
+      dateKey: dateKeyOf(m.period, day),
+      invoiceValue: r2(taxable + tax),
+      taxable,
+      igst, cgst, sgst, cess: 0,
+      totalTax: r2(igst + cgst + sgst),
+      itcAvailable: avail,
+      itcReason: avail ? "" : "Supplier filed after the return period / POS mismatch",
+      imsStatus: IMS_CYCLE[(j + periodKey(m.period)) % IMS_CYCLE.length],
+      filedDate: ddmmyyyy(m.period, Math.min(28, day + 5)),
+    })
+  }
+  return out.sort((a, b) => b.dateKey - a.dateKey || b.totalTax - a.totalTax)
+}
+
+// ── build per-period GSTR-1 B2B sales invoices (deterministic) ──────────────────
+function buildSales(m: RawMonth): SalesInvoice[] {
+  const out: SalesInvoice[] = []
+  const n = Math.max(8, Math.round(m.records * 0.2)) // B2B subset of total records
+  const b2bTaxable = Math.round(m.sales * 0.62)       // ~62% of sales is B2B
+  const avgTaxable = b2bTaxable / n
+  for (let j = 0; j < n; j++) {
+    const buyer = BUYERS[(periodKey(m.period) + j * 3) % BUYERS.length]
+    const inter = buyer.state !== "27"
+    const taxable = Math.round((avgTaxable * WAVE[j % WAVE.length]) / 100) * 100
+    const tax = Math.round(taxable * 0.18)
+    const igst = inter ? tax : 0
+    const cgst = inter ? 0 : r2(tax / 2)
+    const sgst = inter ? 0 : r2(tax / 2)
+    const day = ((j * 4 + 1) % 26) + 1
+    out.push({
+      id: `${m.period}|${buyer.gstin}|S-${j + 1}`,
+      buyerGstin: buyer.gstin,
+      invoiceNo: `VS/${m.period.slice(2)}-${m.period.slice(0, 2)}/${pad2(j + 1)}`,
+      invoiceDate: ddmmyyyy(m.period, day),
+      dateKey: dateKeyOf(m.period, day),
+      placeOfSupply: `${buyer.state}-${STATE_NAME[buyer.state] ?? "—"}`,
+      invoiceValue: r2(taxable + tax),
+      taxable,
+      igst, cgst, sgst, cess: 0,
+      totalTax: r2(igst + cgst + sgst),
+    })
+  }
+  return out.sort((a, b) => b.dateKey - a.dateKey || b.totalTax - a.totalTax)
+}
+
+const PURCHASES_BY_PERIOD: Record<string, CreditInvoice[]> = {}
+const SALES_BY_PERIOD: Record<string, SalesInvoice[]> = {}
+for (const m of RAW) {
+  PURCHASES_BY_PERIOD[m.period] = buildPurchases(m)
+  SALES_BY_PERIOD[m.period] = buildSales(m)
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// OVERVIEW (ItcOverviewSection `initial`)
+// ─────────────────────────────────────────────────────────────────────────────
+export const demoOverview = {
+  periods: RAW.map((m) => ({
+    rtnprd: m.period,
+    label: m.label,
+    supplierCount: m.suppliers,
+    totalDocs: m.docs,
+    totalTaxable: m.pur,
+    itcAvailable: m.itcAvail,
+    itcUnavailable: m.itcUnavail,
+  })),
+  totals: {
+    months: RAW.length,
+    docs: RAW.reduce((s, m) => s + m.docs, 0),
+    taxable: RAW.reduce((s, m) => s + m.pur, 0),
+    itcAvailable: RAW.reduce((s, m) => s + m.itcAvail, 0),
+    itcUnavailable: RAW.reduce((s, m) => s + m.itcUnavail, 0),
+  },
+  latestPeriod: RAW[0].period,
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MY GST (GstReturns)
+// ─────────────────────────────────────────────────────────────────────────────
+const RECON_TOL = 1
+const gstMonths: GstMonth[] = RAW.map((m) => {
+  const b3Sales = m.b3Sales ?? m.sales
+  const diff = r2(m.sales - b3Sales)
+  return {
+    period: m.period,
+    label: m.label,
+    fy: m.fy,
+    sales: { taxable: m.sales, tax: m.outputTax, records: m.records, filed: m.g1Filed },
+    return3b: { outwardTaxable: b3Sales, outwardTax: m.outputTax, claimedItc: m.claimed, filed: m.b3Filed },
+    purchases: { taxable: m.pur, itcAvailable: m.itcAvail, itcUnavailable: m.itcUnavail, docs: m.docs, suppliers: m.suppliers },
+    recon: { comparable: true, taxableDiff: diff, match: Math.abs(diff) <= RECON_TOL },
+  }
+})
+
+export const demoReturns: GstReturns = {
+  months: gstMonths,
+  totals: {
+    salesTaxable: r2(RAW.reduce((s, m) => s + m.sales, 0)),
+    outputTax: r2(RAW.reduce((s, m) => s + m.outputTax, 0)),
+    itcAvailable: r2(RAW.reduce((s, m) => s + m.itcAvail, 0)),
+    itcClaimed: r2(RAW.reduce((s, m) => s + m.claimed, 0)),
+  },
+  latest: gstMonths[0],
+  filingsComplete: gstMonths.filter((m) => m.sales?.filed && m.return3b?.filed).length,
+  filingsTracked: gstMonths.length,
+  mismatches: gstMonths.filter((m) => m.recon?.comparable && !m.recon.match),
+  lastSynced: DEMO_SYNCED,
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// MONTH DRILL-DOWN (Record<period, MonthInvoices>) — sales + purchases + uploads
+// ─────────────────────────────────────────────────────────────────────────────
+export const demoMonthInvoices: Record<string, MonthInvoices> = {}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DOCUMENTS (DocRow[]) — the WhatsApp verdict feed
+// ─────────────────────────────────────────────────────────────────────────────
+function ext(p: Partial<DocExtraction>): DocExtraction {
+  return {
+    status: "done",
+    document_type: "tax_invoice",
+    direction: "purchase",
+    vendor_name: null, vendor_gstin: null, buyer_name: null, buyer_gstin: null,
+    invoice_number: null, invoice_date: null, place_of_supply: null,
+    line_items: [],
+    taxable_amount: null, cgst_amount: null, sgst_amount: null, igst_amount: null, cess_amount: null,
+    total_amount: null, confidence: 0.97, needs_review: false,
+    itc_scenario: null, itc_blocked: false, itc_amount: null, blocked_category: null, flagged_for_review: false,
+    ...p,
+  }
+}
+function doc(
+  id: string, mime: string, size: number, created: string, e: DocExtraction,
+): DocRow {
+  return { id, original_filename: `${id}.${mime === "application/pdf" ? "pdf" : "jpg"}`, mime_type: mime, size_bytes: size, source: "whatsapp", created_at: created, extraction: e }
+}
+
+export const demoDocs: DocRow[] = [
+  doc("d01", "image/jpeg", 284000, "2026-05-19T10:21:00Z", ext({
+    document_type: "tax_invoice", vendor_name: "Tata Steel Ltd", vendor_gstin: "27AAACT2727Q1ZW",
+    invoice_number: "TS/2026/8583", invoice_date: "2026-05-19", place_of_supply: "27-Maharashtra",
+    taxable_amount: 100000, cgst_amount: 9000, sgst_amount: 9000, igst_amount: 0, total_amount: 118000,
+    itc_scenario: "claimable_pending_connector", itc_amount: 18000,
+    line_items: [{ description: "TMT Steel Bars Fe-500D", hsn_sac: "7214", taxable_value: 100000, gst_rate: 18 }],
+  })),
+  doc("d02", "application/pdf", 96000, "2026-05-18T08:02:00Z", ext({
+    vendor_name: "Reliance Digital Retail", vendor_gstin: "27AABCR1234K1Z9",
+    invoice_number: "RD/26/44120", invoice_date: "2026-05-17", place_of_supply: "27-Maharashtra",
+    taxable_amount: 60000, cgst_amount: 5400, sgst_amount: 5400, total_amount: 70800,
+    itc_scenario: "claimable_pending_connector", itc_amount: 10800,
+  })),
+  doc("d03", "image/jpeg", 198000, "2026-05-16T13:40:00Z", ext({
+    document_type: "receipt", vendor_name: "Suvai Restaurant", vendor_gstin: "27AAHFS6622L1ZP",
+    invoice_number: "8583", invoice_date: "2026-05-16", place_of_supply: "27-Maharashtra",
+    taxable_amount: 1700, cgst_amount: 102.5, sgst_amount: 102.5, total_amount: 1905,
+    itc_scenario: "blocked", itc_blocked: true, itc_amount: 0, blocked_category: "food_beverage",
+    line_items: [{ description: "Team lunch — 6 thali", hsn_sac: "9963", taxable_value: 1700, gst_rate: 5 }],
+  })),
+  doc("d04", "image/jpeg", 412000, "2026-05-14T09:15:00Z", ext({
+    vendor_name: "Honda Cars India", vendor_gstin: "06AAACH1100D1Z4",
+    invoice_number: "HCI/2026/2231", invoice_date: "2026-05-13", place_of_supply: "27-Maharashtra",
+    taxable_amount: 716101, igst_amount: 128898, total_amount: 845000,
+    itc_scenario: "blocked", itc_blocked: true, itc_amount: 0, blocked_category: "motor_vehicles",
+    line_items: [{ description: "Honda City ZX CVT", hsn_sac: "8703", taxable_value: 716101, gst_rate: 18 }],
+  })),
+  doc("d05", "application/pdf", 74000, "2026-05-12T16:30:00Z", ext({
+    vendor_name: "Mehta & Associates (Legal)", vendor_gstin: "27AALFM7788K1ZR",
+    invoice_number: "MA/26-27/014", invoice_date: "2026-05-11", place_of_supply: "27-Maharashtra",
+    taxable_amount: 50000, cgst_amount: 4500, sgst_amount: 4500, total_amount: 59000,
+    itc_scenario: "reverse_charge", itc_amount: 9000,
+    line_items: [{ description: "Legal advisory — contract review", hsn_sac: "9982", taxable_value: 50000, gst_rate: 18 }],
+  })),
+  doc("d06", "image/jpeg", 233000, "2026-05-10T11:05:00Z", ext({
+    vendor_name: "QuickShip Logistics", vendor_gstin: "27QUICK1234Z9ZZ",
+    invoice_number: "QS/5521", invoice_date: "2026-05-09", place_of_supply: "27-Maharashtra",
+    taxable_amount: 20000, cgst_amount: 1800, sgst_amount: 1800, total_amount: 23600,
+    itc_scenario: "invalid_gstin", itc_amount: 3600, confidence: 0.58, needs_review: true, flagged_for_review: true,
+  })),
+  doc("d07", "application/pdf", 91000, "2026-05-09T10:00:00Z", ext({
+    vendor_name: "Reliance Digital Retail", vendor_gstin: "27AABCR1234K1Z9",
+    invoice_number: "RD/26/44120", invoice_date: "2026-05-17", place_of_supply: "27-Maharashtra",
+    taxable_amount: 60000, cgst_amount: 5400, sgst_amount: 5400, total_amount: 70800,
+    itc_scenario: "duplicate", itc_amount: 0,
+  })),
+  doc("d08", "image/jpeg", 176000, "2026-05-08T14:22:00Z", ext({
+    vendor_name: "BVM Infotech", vendor_gstin: "27AAFCB2299M1Z0",
+    invoice_number: "BVM/2026/771", invoice_date: "2026-05-07", place_of_supply: "27-Maharashtra",
+    taxable_amount: 15000, cgst_amount: 1350, sgst_amount: 1350, total_amount: 17700,
+    itc_scenario: "claimable_pending_connector", itc_amount: 2700,
+    line_items: [{ description: "Annual software licence — 5 seats", hsn_sac: "9983", taxable_value: 15000, gst_rate: 18 }],
+  })),
+  doc("d09", "application/pdf", 102000, "2026-05-06T09:48:00Z", ext({
+    vendor_name: "Amazon Web Services India", vendor_gstin: "27AABCA9911P1Z5",
+    invoice_number: "AWS/IN/2026/0593", invoice_date: "2026-05-05", place_of_supply: "27-Maharashtra",
+    taxable_amount: 90000, cgst_amount: 8100, sgst_amount: 8100, total_amount: 106200,
+    itc_scenario: "claimable_pending_connector", itc_amount: 16200,
+  })),
+  doc("d10", "image/jpeg", 209000, "2026-05-05T18:11:00Z", ext({
+    document_type: "receipt", vendor_name: "Lakmé Salon", vendor_gstin: "27AAACL5566N1ZT",
+    invoice_number: "LK/2231", invoice_date: "2026-05-04", place_of_supply: "27-Maharashtra",
+    taxable_amount: 4000, cgst_amount: 360, sgst_amount: 360, total_amount: 4720,
+    itc_scenario: "blocked", itc_blocked: true, itc_amount: 0, blocked_category: "beauty_wellness",
+  })),
+  doc("d11", "image/jpeg", 158000, "2026-05-03T12:33:00Z", ext({
+    vendor_name: "Staples India", vendor_gstin: "27AAACS2244R1Z8",
+    invoice_number: "STP/26/1180", invoice_date: "2026-05-02", place_of_supply: "27-Maharashtra",
+    taxable_amount: 30000, cgst_amount: 2700, sgst_amount: 2700, total_amount: 35400,
+    itc_scenario: "claimable_pending_connector", itc_amount: 5400,
+  })),
+  doc("d12", "application/pdf", 88000, "2026-05-02T08:20:00Z", ext({
+    vendor_name: "Croma Infiniti Retail", vendor_gstin: "29AABCI9012C1Z8",
+    invoice_number: "CR/BLR/9921", invoice_date: "2026-05-01", place_of_supply: "27-Maharashtra",
+    taxable_amount: 42000, igst_amount: 7560, total_amount: 49560,
+    itc_scenario: null, // pending
+  })),
+  doc("d13", "image/jpeg", 191000, "2026-04-28T15:10:00Z", ext({
+    vendor_name: "GoFreight Carriers", vendor_gstin: "24AAGCG3311L1Z9",
+    invoice_number: "GF/26/4412", invoice_date: "2026-04-27", place_of_supply: "27-Maharashtra",
+    taxable_amount: 18000, igst_amount: 900, total_amount: 18900,
+    itc_scenario: "reverse_charge", itc_amount: 900,
+  })),
+  doc("d14", "application/pdf", 79000, "2026-04-25T10:42:00Z", ext({
+    vendor_name: "Office Mart Supplies", vendor_gstin: "27AAACO7788Q1Z1",
+    invoice_number: "OM/26/3390", invoice_date: "2026-04-24", place_of_supply: "27-Maharashtra",
+    taxable_amount: 12000, cgst_amount: 1080, sgst_amount: 1080, total_amount: 14160,
+    itc_scenario: null, confidence: 0.61, needs_review: true, flagged_for_review: true,
+  })),
+]
+
+// uploads for the month drill-down come from demoDocs dated to that period
+function uploadsForPeriod(period: string): UploadInvoice[] {
+  const mm = period.slice(0, 2), yyyy = period.slice(2)
+  return demoDocs
+    .filter((d) => {
+      const dt = d.extraction?.invoice_date
+      return dt && dt.slice(0, 4) === yyyy && dt.slice(5, 7) === mm
+    })
+    .map((d) => ({
+      id: d.id,
+      vendorName: d.extraction?.vendor_name ?? null,
+      invoiceNo: d.extraction?.invoice_number ?? null,
+      invoiceDate: d.extraction?.invoice_date ?? null,
+      docType: d.extraction?.document_type ?? null,
+      total: d.extraction?.total_amount ?? null,
+      itcScenario: d.extraction?.itc_scenario ?? null,
+    }))
+}
+
+for (const m of RAW) {
+  const sales = SALES_BY_PERIOD[m.period]
+  const purchases = PURCHASES_BY_PERIOD[m.period]
+  const uploads = uploadsForPeriod(m.period)
+  demoMonthInvoices[m.period] = {
+    period: m.period,
+    label: m.label,
+    sales,
+    purchases,
+    uploads,
+    counts: { sales: sales.length, purchases: purchases.length, uploads: uploads.length },
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// ITC TRACKING — CreditData + CreditHistory
+// ─────────────────────────────────────────────────────────────────────────────
+const allInvoices: CreditInvoice[] = RAW.flatMap((m) => PURCHASES_BY_PERIOD[m.period])
+
+const trend: TrendPoint[] = [...RAW].reverse().map((m) => ({
+  period: m.period,
+  label: m.short,
+  fullLabel: m.label,
+  itcAvailable: m.itcAvail,
+  itcUnavailable: m.itcUnavail,
+  invoices: m.docs,
+}))
+
+const supplierMap = new Map<string, SupplierRollup>()
+const supplierPeriods = new Map<string, Set<string>>()
+for (const inv of allInvoices) {
+  const cur = supplierMap.get(inv.supplierGstin) ?? {
+    gstin: inv.supplierGstin, name: inv.supplierName, invoiceCount: 0, totalTax: 0, itcAvailable: 0, periods: 0,
+  }
+  cur.invoiceCount += 1
+  cur.totalTax = r2(cur.totalTax + inv.totalTax)
+  if (inv.itcAvailable) cur.itcAvailable = r2(cur.itcAvailable + inv.totalTax)
+  supplierMap.set(inv.supplierGstin, cur)
+  if (!supplierPeriods.has(inv.supplierGstin)) supplierPeriods.set(inv.supplierGstin, new Set())
+  supplierPeriods.get(inv.supplierGstin)!.add(inv.period)
+}
+const suppliers: SupplierRollup[] = [...supplierMap.values()]
+  .map((s) => ({ ...s, periods: supplierPeriods.get(s.gstin)?.size ?? 1 }))
+  .sort((a, b) => b.totalTax - a.totalTax)
+
+const imsAgg = { accepted: 0, rejected: 0, pending: 0, noAction: 0 }
+for (const inv of allInvoices) {
+  if (inv.imsStatus === "accepted") imsAgg.accepted++
+  else if (inv.imsStatus === "rejected") imsAgg.rejected++
+  else if (inv.imsStatus === "pending") imsAgg.pending++
+  else imsAgg.noAction++
+}
+
+const kpis: CreditKpis = {
+  totalItc: RAW.reduce((s, m) => s + m.itcAvail, 0),
+  itcUnavailable: RAW.reduce((s, m) => s + m.itcUnavail, 0),
+  taxable: RAW.reduce((s, m) => s + m.pur, 0),
+  invoiceCount: allInvoices.length,
+  supplierCount: suppliers.length,
+  months: RAW.length,
+  ims: imsAgg,
+}
+
+export const demoCreditData: CreditData = {
+  invoices: allInvoices,
+  trend,
+  suppliers,
+  periods: RAW.map((m) => ({ value: m.period, label: m.label })),
+  kpis,
+  lastSynced: DEMO_SYNCED,
+}
+
+// CreditHistory — Section 16(4) deadline per FY; underclaimed gap = At Risk
+function deadlineISO(fy: string): string {
+  // 30 Nov of the year the FY ends in. "2025-26" → ends 2026 → 2026-11-30
+  const endYear = 2000 + Number(fy.slice(5))
+  return `${endYear}-11-30`
+}
+const REF = Date.UTC(2026, 5, 22) // 22 Jun 2026
+function daysBetween(iso: string): number {
+  const [y, mo, d] = iso.split("-").map(Number)
+  return Math.round((Date.UTC(y, mo - 1, d) - REF) / 86400000)
+}
+
+const creditMonths: CreditMonth[] = RAW.map((m) => {
+  const variance = r2(m.itcAvail - m.claimed)
+  const dl = deadlineISO(m.fy)
+  const passed = daysBetween(dl) < 0
+  const unclaimed = Math.max(0, variance)
+  return {
+    period: m.period,
+    label: m.label,
+    fy: m.fy,
+    claimable: m.itcAvail,
+    claimed: m.claimed,
+    variance,
+    atRisk: passed ? 0 : unclaimed,
+    lost: passed ? unclaimed : 0,
+    deadline: dl,
+    deadlinePassed: passed,
+    status: m.b3Filed ? "filed" : "pending",
+    invoiceCount: m.docs,
+  }
+})
+
+const fySet = new Map<string, FyDeadline>()
+for (const cm of creditMonths) {
+  const dl = cm.deadline
+  const cur = fySet.get(cm.fy) ?? { fy: cm.fy, date: dl, daysLeft: daysBetween(dl), unclaimed: 0, passed: cm.deadlinePassed }
+  cur.unclaimed = r2(cur.unclaimed + cm.atRisk)
+  fySet.set(cm.fy, cur)
+}
+const deadlines: FyDeadline[] = [...fySet.values()].sort((a, b) => a.daysLeft - b.daysLeft)
+
+export const demoCreditHistory: CreditHistory = {
+  months: creditMonths,
+  totals: {
+    claimable: r2(creditMonths.reduce((s, m) => s + m.claimable, 0)),
+    claimed: r2(creditMonths.reduce((s, m) => s + (m.claimed ?? 0), 0)),
+    atRisk: r2(creditMonths.reduce((s, m) => s + m.atRisk, 0)),
+    lost: r2(creditMonths.reduce((s, m) => s + m.lost, 0)),
+  },
+  deadlines,
+  lastSynced: DEMO_SYNCED,
+}

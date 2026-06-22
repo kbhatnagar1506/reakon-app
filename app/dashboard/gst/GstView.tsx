@@ -101,8 +101,9 @@ const PILLARS: Pillar[] = [
 const CARD_SHADOW = "0 1px 2px rgba(0,0,0,0.04), 0 8px 24px -12px rgba(0,0,0,0.15)"
 const CARD_SHADOW_POP = "0 1px 2px rgba(0,0,0,0.05), 0 14px 34px -10px rgba(245,158,11,0.32)"
 
-export default function GstView({ returns, gstin, legalName }: {
+export default function GstView({ returns, gstin, legalName, demo = false, demoInvoices }: {
   returns: GstReturns; gstin: string | null; legalName: string | null
+  demo?: boolean; demoInvoices?: Record<string, MonthInvoices>
 }) {
   const { months, latest, filingsComplete, filingsTracked, mismatches, lastSynced } = returns
   const allGood = mismatches.length === 0
@@ -276,6 +277,7 @@ export default function GstView({ returns, gstin, legalName }: {
           period={invoicesPeriod}
           label={openMonth?.label ?? periodToLabel(invoicesPeriod)}
           onClose={() => setInvoicesPeriod(null)}
+          preloaded={demo ? demoInvoices?.[invoicesPeriod] ?? null : null}
         />
       )}
     </div>
@@ -452,11 +454,13 @@ const TAB_META: Record<TabKey, {
     grad: "from-sky-500/15", chip: "bg-sky-600 text-white", dot: "bg-sky-500", strip: "bg-sky-50/70", ring: "ring-sky-500/20" },
 }
 
-function InvoicesModal({ period, label, onClose }: { period: string; label: string; onClose: () => void }) {
-  const [data, setData] = useState<MonthInvoices | null>(null)
-  const [loading, setLoading] = useState(true)
+function InvoicesModal({ period, label, onClose, preloaded = null }: { period: string; label: string; onClose: () => void; preloaded?: MonthInvoices | null }) {
+  const [data, setData] = useState<MonthInvoices | null>(preloaded)
+  const [loading, setLoading] = useState(!preloaded)
   const [err, setErr] = useState<string | null>(null)
-  const [tab, setTab] = useState<TabKey>("sales")
+  const pickTab = (c: MonthInvoices["counts"]): TabKey =>
+    c.sales >= c.purchases && c.sales >= c.uploads ? "sales" : c.purchases >= c.uploads ? "purchases" : "uploads"
+  const [tab, setTab] = useState<TabKey>(preloaded ? pickTab(preloaded.counts) : "sales")
   const [shown, setShown] = useState(false)
 
   const close = useCallback(() => { setShown(false); window.setTimeout(onClose, 160) }, [onClose])
@@ -468,6 +472,7 @@ function InvoicesModal({ period, label, onClose }: { period: string; label: stri
     return () => window.removeEventListener("keydown", onKey)
   }, [close])
   useEffect(() => {
+    if (preloaded) return  // demo: data supplied directly, no API call
     let alive = true
     setLoading(true)
     fetch(`/api/gst/returns/${period}/invoices`)
@@ -476,13 +481,12 @@ function InvoicesModal({ period, label, onClose }: { period: string; label: stri
         if (!alive) return
         if (d.error) { setErr(d.error); return }
         setData(d)
-        const c = d.counts
-        setTab(c.sales >= c.purchases && c.sales >= c.uploads ? "sales" : c.purchases >= c.uploads ? "purchases" : "uploads")
+        setTab(pickTab(d.counts))
       })
       .catch(() => { if (alive) setErr("Could not load invoices.") })
       .finally(() => { if (alive) setLoading(false) })
     return () => { alive = false }
-  }, [period])
+  }, [period, preloaded])
 
   const totals = useMemo(() => {
     if (!data) return null

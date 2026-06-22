@@ -6,9 +6,10 @@ import { LogOut, Mail, Phone, Briefcase } from "lucide-react"
 
 type Props = {
   user: { name: string | null; phone: string | null; email: string | null; role: string | null }
+  demo?: boolean
 }
 
-export default function AccountMenu({ user }: Props) {
+export default function AccountMenu({ user, demo = false }: Props) {
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
   const router = useRouter()
@@ -80,13 +81,23 @@ export default function AccountMenu({ user }: Props) {
           </div>
 
           <div className="border-t border-gray-100 px-2 py-1.5">
-            <button
-              onClick={handleLogout}
-              className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-gray-600 hover:text-gray-900 hover:bg-gray-50 rounded-lg transition-colors"
-            >
-              <LogOut className="w-4 h-4" />
-              Log out
-            </button>
+            {demo ? (
+              <div className="flex items-center gap-2.5 w-full px-3 py-2 text-xs text-gray-400">
+                <span className="relative flex h-2 w-2">
+                  <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60 animate-ping" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                </span>
+                Live demo — sample data
+              </div>
+            ) : (
+              <button
+                onClick={handleLogout}
+                className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-gray-600 hover:text-gray-900 hover:bg-gray-50 rounded-lg transition-colors"
+              >
+                <LogOut className="w-4 h-4" />
+                Log out
+              </button>
+            )}
           </div>
         </div>
       )}

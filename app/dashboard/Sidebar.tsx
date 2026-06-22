@@ -6,16 +6,18 @@ import { usePathname, useRouter } from "next/navigation"
 import { LayoutDashboard, FileText, Plus, LogOut, ShieldCheck, Landmark } from "lucide-react"
 
 const NAV = [
-  { href: "/dashboard",            label: "Overview",     icon: LayoutDashboard },
-  { href: "/dashboard/gst",        label: "My GST",       icon: Landmark },
-  { href: "/dashboard/credit",     label: "ITC Tracking", icon: ShieldCheck },
-  { href: "/dashboard/documents",  label: "Documents",    icon: FileText },
-  { href: "/dashboard/connectors", label: "Connectors",   icon: Plus },
+  { suffix: "",            label: "Overview",     icon: LayoutDashboard },
+  { suffix: "/gst",        label: "My GST",       icon: Landmark },
+  { suffix: "/credit",     label: "ITC Tracking", icon: ShieldCheck },
+  { suffix: "/documents",  label: "Documents",    icon: FileText },
+  { suffix: "/connectors", label: "Connectors",   icon: Plus },
 ]
 
 type User = { phone: string | null; name: string | null; role: string | null }
 
-export default function Sidebar({ user }: { user: User }) {
+export default function Sidebar({ user, basePath = "/dashboard", demo = false }: {
+  user: User; basePath?: string; demo?: boolean
+}) {
   const pathname = usePathname()
   const router = useRouter()
 
@@ -41,9 +43,10 @@ export default function Sidebar({ user }: { user: User }) {
 
         {/* Nav */}
         <nav className="flex-1 px-3 py-2 space-y-1">
-          {NAV.map(({ href, label, icon: Icon }) => {
-            const active = href === "/dashboard"
-              ? pathname === "/dashboard"
+          {NAV.map(({ suffix, label, icon: Icon }) => {
+            const href = `${basePath}${suffix}`
+            const active = suffix === ""
+              ? pathname === basePath
               : pathname.startsWith(href)
             return (
               <Link
@@ -80,13 +83,23 @@ export default function Sidebar({ user }: { user: User }) {
               <p className="text-xs text-zinc-600 mt-0.5 capitalize">{user.role.replace("_", " ")}</p>
             )}
           </div>
-          <button
-            onClick={handleLogout}
-            className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-zinc-400 hover:text-white hover:bg-[#141414] rounded-xl transition-colors cursor-pointer"
-          >
-            <LogOut className="w-4 h-4 flex-shrink-0" />
-            Log out
-          </button>
+          {demo ? (
+            <div className="flex items-center gap-2 px-3 py-2 text-xs text-zinc-500">
+              <span className="relative flex h-2 w-2">
+                <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60 animate-ping" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+              </span>
+              You&apos;re viewing a live demo
+            </div>
+          ) : (
+            <button
+              onClick={handleLogout}
+              className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-zinc-400 hover:text-white hover:bg-[#141414] rounded-xl transition-colors cursor-pointer"
+            >
+              <LogOut className="w-4 h-4 flex-shrink-0" />
+              Log out
+            </button>
+          )}
         </div>
       </div>
     </aside>
