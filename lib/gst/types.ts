@@ -4,8 +4,8 @@
 // different GSP (e.g. Sandbox.co.in) can drop in behind the same interface. The
 // WhiteBooks header/path drift lives entirely in lib/gst/whitebooks.ts.
 //
-// v1 NEAR-TERM SCOPE: connect → fetch → display. Reconciliation + IMS are deferred,
-// so the IMS verbs are intentionally absent from this interface for now.
+// SCOPE: connect → fetch → display → IMS act. The IMS verbs (read inbox + commit
+// Accept/Reject/Pending) are live; reconciliation matching is still code-side.
 
 /** Per-taxpayer context threaded through every consented call. */
 export interface TaxpayerContext {
@@ -118,6 +118,57 @@ export interface Gstr1Summary {
   raw: unknown
 }
 
+// ── IMS (Invoice Management System) ─────────────────────────────────
+/** The 8 IMS inbox sections (GSTN spec): invoices, amendments, CDN, CDN-amend, ECO. */
+export type ImsSection =
+  | "b2b" | "b2ba"
+  | "b2bcn" | "b2bcna"
+  | "b2bdn" | "b2bdna"
+  | "ecom" | "ecoma"
+
+export const IMS_SECTIONS: ImsSection[] = [
+  "b2b", "b2ba", "b2bcn", "b2bcna", "b2bdn", "b2bdna", "ecom", "ecoma",
+]
+
+/** One IMS section's invoice list. `rows` are verbatim GSTN doc records (shape UNVERIFIED). */
+export interface ImsInvoiceList {
+  section: ImsSection
+  rows: unknown[]
+  raw: unknown
+}
+
+/** Section-wise inbox counts from /ims/invoicescount. */
+export interface ImsCount {
+  /** section -> document count, best-effort across the GSP envelope. */
+  counts: Partial<Record<ImsSection, number>>
+  raw: unknown
+}
+
+/** GSTN action codes carried on each /ims/save record. */
+export type ImsActionCode = "A" | "R" | "P"
+
+/** One invoice's action, grouped by section, ready for the /ims/save payload. */
+export interface ImsSaveRecord {
+  section: ImsSection
+  /** The documented per-section fields (stin/inum/idt/txval/taxes…) + action + prev_status. */
+  record: Record<string, unknown>
+}
+
+/** Async handle from /ims/save (mirrors gen2b → poll). */
+export interface ImsSaveHandle {
+  intTranId: string
+  raw: unknown
+}
+
+export type ImsSaveState = "processing" | "done" | "error"
+
+export interface ImsStatusResult {
+  state: ImsSaveState
+  /** GSTN status code/string when surfaced (e.g. 'P','C' or a RET/IMS code). */
+  code: string | null
+  raw: unknown
+}
+
 /**
  * GSP-swappable connector surface. WhiteBooks is one implementation.
  * Public lookups need only client creds; everything else needs a live TaxpayerContext.
@@ -146,4 +197,14 @@ export interface GstProvider {
   fetch1(ctx: TaxpayerContext, section: string, retperiod: string, opts?: { ctin?: string }): Promise<Gstr1Section>
   fetch1Summary(ctx: TaxpayerContext, retperiod: string): Promise<Gstr1Summary>
   fetch3B(ctx: TaxpayerContext, retperiod: string): Promise<Gstr3bSummary>
+
+  // ── IMS (consented act + read) ────────────────────────────────
+  /** One section's IMS inbox; optional status filter (Accept/Reject/Pending). */
+  fetchImsInvoices(ctx: TaxpayerContext, section: ImsSection, opts?: { status?: string }): Promise<ImsInvoiceList>
+  /** Section-wise inbox counts. goodsType is an optional GSTN filter (Goods/Services). */
+  fetchImsCount(ctx: TaxpayerContext, opts?: { goodsType?: string }): Promise<ImsCount>
+  /** Commit a batch of Accept/Reject/Pending actions. Async → returns an int_tran_id to poll. */
+  saveImsActions(ctx: TaxpayerContext, retPeriod: string, records: ImsSaveRecord[]): Promise<ImsSaveHandle>
+  /** Poll the async /ims/save handle to confirm the actions landed. */
+  pollImsStatus(ctx: TaxpayerContext, intTranId: string): Promise<ImsStatusResult>
 }

@@ -1,0 +1,11 @@
+// Demo · IMS
+import ImsView from "../../dashboard/ims/ImsView"
+import { demoImsInbox } from "@/lib/demo/data"
+
+export default function DemoImsPage() {
+  return (
+    <div className="p-8 max-w-6xl">
+      <ImsView inbox={demoImsInbox} demo />
+    </div>
+  )
+}

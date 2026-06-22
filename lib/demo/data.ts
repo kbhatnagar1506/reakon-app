@@ -12,6 +12,7 @@ import type { GstReturns, GstMonth, MonthInvoices, SalesInvoice, UploadInvoice }
 import type { CreditData, CreditInvoice, SupplierRollup, TrendPoint, CreditKpis, ImsStatus } from "@/lib/gst/invoices"
 import type { CreditHistory, CreditMonth, FyDeadline } from "@/lib/gst/credit-history"
 import type { DocRow, DocExtraction } from "@/lib/documents"
+import type { ImsInbox, ImsInboxItem, ImsPortalStatus } from "@/lib/gst/ims"
 
 // ── persona ───────────────────────────────────────────────────────────────────
 export const demoUser = {
@@ -522,4 +523,70 @@ export const demoCreditHistory: CreditHistory = {
   },
   deadlines,
   lastSynced: DEMO_SYNCED,
+}
+
+// ── IMS inbox (Invoice Management System) ───────────────────────────────────────
+// A realistic inbox for Veridian: mostly awaiting action so the deemed-acceptance
+// risk banner has a meaningful figure, plus a few already-actioned docs.
+function imsDoc(
+  id: string, section: string, name: string, gstin: string,
+  docNumber: string, docDate: string, sourceRtnprd: string,
+  taxable: number, taxes: { igst?: number; cgst?: number; sgst?: number; cess?: number },
+  portalStatus: ImsPortalStatus,
+  queued?: "A" | "R" | "P",
+): ImsInboxItem {
+  const igst = taxes.igst ?? 0, cgst = taxes.cgst ?? 0, sgst = taxes.sgst ?? 0, cess = taxes.cess ?? 0
+  const tax = r2(igst + cgst + sgst + cess)
+  return {
+    id,
+    section: section as ImsInboxItem["section"],
+    supplierGstin: gstin,
+    supplierName: name,
+    docNumber,
+    docDate,
+    docType: section.includes("cn") ? "C" : section.includes("dn") ? "D" : "R",
+    sourceForm: section === "b2ba" ? "R1A" : "R1",
+    sourceRtnprd,
+    pos: gstin.slice(0, 2),
+    invValue: r2(taxable + tax),
+    taxable,
+    igst, cgst, sgst, cess,
+    tax,
+    portalStatus,
+    desiredAction: queued ?? null,
+    pushState: queued ? "pending" : "none",
+    pushError: null,
+    fetchedAt: DEMO_SYNCED,
+  }
+}
+
+const demoImsItems: ImsInboxItem[] = [
+  imsDoc("a1b2c3d4-0001-4a1b-8c1d-000000000001", "b2b",   "Tata Steel Ltd",          "27AAACT2727Q1ZW", "INV/TS/2026/4471", "02-06-2026", "062026", 248000, { cgst: 22320, sgst: 22320 }, "no_action"),
+  imsDoc("a1b2c3d4-0002-4a1b-8c1d-000000000002", "b2b",   "Reliance Digital Retail", "27AABCR1234K1Z9", "RDR-99214",        "28-05-2026", "052026", 86500,  { cgst: 7785,  sgst: 7785  }, "accepted"),
+  imsDoc("a1b2c3d4-0003-4a1b-8c1d-000000000003", "b2b",   "Asian Paints Ltd",        "27AAACA1234N1Z2", "AP/MH/55120",      "31-05-2026", "052026", 134200, { cgst: 12078, sgst: 12078 }, "no_action"),
+  imsDoc("a1b2c3d4-0004-4a1b-8c1d-000000000004", "b2b",   "Crompton Greaves",        "27AAFCC8765P1Z4", "CG-2026-8841",     "05-06-2026", "062026", 67400,  { cgst: 6066,  sgst: 6066  }, "pending"),
+  imsDoc("a1b2c3d4-0005-4a1b-8c1d-000000000005", "b2b",   "Berger Logistics",        "24AAECB4567L1Z8", "BL/24/3390",       "30-05-2026", "052026", 41200,  { igst: 7416 },              "no_action"),
+  imsDoc("a1b2c3d4-0006-4a1b-8c1d-000000000006", "b2b",   "Mahindra Steel Traders",  "27AAGCM3344H1Z1", "MST-7765",         "03-06-2026", "062026", 192500, { cgst: 17325, sgst: 17325 }, "no_action"),
+  imsDoc("a1b2c3d4-0007-4a1b-8c1d-000000000007", "b2bcn", "Godrej Interio",          "27AAACG5678J1Z6", "CN/GI/214",        "04-06-2026", "062026", 28600,  { cgst: 2574,  sgst: 2574  }, "no_action"),
+  imsDoc("a1b2c3d4-0008-4a1b-8c1d-000000000008", "b2b",   "Havells India",           "06AAACH1122F1Z3", "HAV-061188",       "29-05-2026", "052026", 73900,  { igst: 13302 },             "rejected"),
+  imsDoc("a1b2c3d4-0009-4a1b-8c1d-000000000009", "b2b",   "Pidilite Industries",     "27AAACP9090R1Z7", "PID/2026/662",     "27-05-2026", "052026", 53100,  { cgst: 4779,  sgst: 4779  }, "accepted"),
+  imsDoc("a1b2c3d4-0010-4a1b-8c1d-000000000010", "b2b",   "Finolex Cables",          "27AAACF3210B1Z5", "FC-55410",         "06-06-2026", "062026", 118700, { cgst: 10683, sgst: 10683 }, "no_action", "A"),
+  imsDoc("a1b2c3d4-0011-4a1b-8c1d-000000000011", "b2ba",  "Supreme Industries",      "27AAACS4488C1Z2", "SI/AM/1120",       "01-06-2026", "062026", 64500,  { cgst: 5805,  sgst: 5805  }, "no_action"),
+]
+
+export const demoImsInbox: ImsInbox = {
+  gstin: demoGstin,
+  items: demoImsItems,
+  counts: (() => {
+    let accepted = 0, rejected = 0, pending = 0, noAction = 0, queued = 0, taxAtRisk = 0
+    for (const it of demoImsItems) {
+      if (it.pushState === "pending" || it.pushState === "pushing") queued++
+      if (it.portalStatus === "accepted") accepted++
+      else if (it.portalStatus === "rejected") rejected++
+      else if (it.portalStatus === "pending") pending++
+      else if (it.desiredAction === null) { noAction++; taxAtRisk += it.tax }
+    }
+    return { total: demoImsItems.length, accepted, rejected, pending, noAction, queued, taxAtRisk: r2(taxAtRisk) }
+  })(),
+  syncedAt: DEMO_SYNCED,
 }

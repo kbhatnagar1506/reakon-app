@@ -38,4 +38,12 @@ export type {
   Gen2bStatus,
   Gstr2aSection,
   Gstr1Section,
+  ImsSection,
+  ImsInvoiceList,
+  ImsCount,
+  ImsSaveRecord,
+  ImsSaveHandle,
+  ImsStatusResult,
+  ImsActionCode,
 } from "@/lib/gst/types"
+export { IMS_SECTIONS } from "@/lib/gst/types"

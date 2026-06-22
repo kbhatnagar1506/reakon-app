@@ -3,11 +3,12 @@
 import Link from "next/link"
 import Image from "next/image"
 import { usePathname, useRouter } from "next/navigation"
-import { LayoutDashboard, FileText, Plus, LogOut, ShieldCheck, Landmark } from "lucide-react"
+import { LayoutDashboard, FileText, Plus, LogOut, ShieldCheck, Landmark, Inbox } from "lucide-react"
 
 const NAV = [
   { suffix: "",            label: "Overview",     icon: LayoutDashboard },
   { suffix: "/gst",        label: "My GST",       icon: Landmark },
+  { suffix: "/ims",        label: "IMS",          icon: Inbox },
   { suffix: "/credit",     label: "ITC Tracking", icon: ShieldCheck },
   { suffix: "/documents",  label: "Documents",    icon: FileText },
   { suffix: "/connectors", label: "Connectors",   icon: Plus },

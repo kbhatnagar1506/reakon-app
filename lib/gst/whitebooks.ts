@@ -23,7 +23,15 @@ import type {
   Gstr1Section,
   Gstr1Summary,
   Gstr3bSummary,
+  ImsSection,
+  ImsInvoiceList,
+  ImsCount,
+  ImsSaveRecord,
+  ImsSaveHandle,
+  ImsStatusResult,
+  ImsSaveState,
 } from "@/lib/gst/types"
+import { IMS_SECTIONS } from "@/lib/gst/types"
 
 const SIX_HOURS_MS = 6 * 60 * 60 * 1000
 
@@ -277,5 +285,86 @@ export class WhiteBooksProvider implements GstProvider {
     })
     // Real shape (confirmed Jan+Dec 2026): raw.data is the full 3B summary object
     return { retperiod, data: rec(raw)?.data ?? null, raw }
+  }
+
+  // ── IMS (Invoice Management System) ───────────────────────────
+  // Shapes here are UNVERIFIED against production (IMS is provisioned but not yet
+  // exercised). Every method keeps `raw`; parsing is defensive and never throws on
+  // an unexpected field. On /ims reads gstin is a QUERY param; on /ims/save it's a
+  // HEADER (with ret_period) — that param drift is hard-coded here, nowhere else.
+
+  async fetchImsInvoices(ctx: TaxpayerContext, section: ImsSection, opts?: { status?: string }): Promise<ImsInvoiceList> {
+    const { raw } = await wbRequest({
+      method: "GET",
+      path: "/ims/invoices",
+      query: { gstin: ctx.gstin, section, status: opts?.status },
+      ctx,
+    })
+    // The section's docs land under the section key, or a generic invdata/data/invoices
+    // envelope (possibly one nesting in). Dig defensively.
+    const direct = pick(raw, section, "invdata", "invoices", "data")
+    let rows: unknown[] = Array.isArray(direct) ? direct : []
+    if (!rows.length) {
+      const nested = rec(direct)
+      const inner = nested?.[section]
+      if (Array.isArray(inner)) rows = inner
+    }
+    return { section, rows, raw }
+  }
+
+  async fetchImsCount(ctx: TaxpayerContext, opts?: { goodsType?: string }): Promise<ImsCount> {
+    const { raw } = await wbRequest({
+      method: "GET",
+      path: "/ims/invoicescount",
+      query: { gstin: ctx.gstin, goodsType: opts?.goodsType },
+      ctx,
+    })
+    // Counts may arrive as { b2b: n, … } at top level or under data/counts.
+    const counts: Partial<Record<ImsSection, number>> = {}
+    const container = rec(pick(raw, "counts", "data")) ?? rec(raw)
+    if (container) {
+      for (const s of IMS_SECTIONS) {
+        const v = container[s]
+        const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : NaN
+        if (Number.isFinite(n)) counts[s] = n
+      }
+    }
+    return { counts, raw }
+  }
+
+  async saveImsActions(ctx: TaxpayerContext, retPeriod: string, records: ImsSaveRecord[]): Promise<ImsSaveHandle> {
+    // Regroup the flat list into GSTN's per-section buckets.
+    const invdata: Record<string, unknown[]> = {}
+    for (const { section, record } of records) {
+      ;(invdata[section] ??= []).push(record)
+    }
+    const { raw } = await wbRequest({
+      method: "PUT",
+      path: "/ims/save",
+      // gstin + ret_period are HEADERS on save (not query); email is auto-added.
+      extraHeaders: { gstin: ctx.gstin, ret_period: retPeriod },
+      ctx,
+      body: { rtin: ctx.gstin, reqtyp: "SAVE", invdata },
+    })
+    const intTranId = str(pick(raw, "int_tran_id", "intTranId", "reference_id", "ref_id"))
+    if (!intTranId) throw new GstError("gsp_error", "ims/save did not return an internal txn id", { raw })
+    return { intTranId, raw }
+  }
+
+  async pollImsStatus(ctx: TaxpayerContext, intTranId: string): Promise<ImsStatusResult> {
+    const { raw } = await wbRequest({
+      method: "GET",
+      path: "/ims/status",
+      query: { gstin: ctx.gstin, int_tran_id: intTranId },
+      ctx,
+    })
+    const code = str(pick(raw, "status", "status_cd", "stcd"))
+    const norm = (code ?? "").toUpperCase()
+    // Mirror the gen2b poll convention ('p'/'1' => done). Explicit error markers => error;
+    // anything else => still processing. Raw is logged upstream so we can correct codes.
+    let state: ImsSaveState = "processing"
+    if (["ER", "ERROR", "FAIL", "FAILED"].includes(norm)) state = "error"
+    else if (["P", "C", "COMPLETE", "COMPLETED", "DONE", "1"].includes(norm)) state = "done"
+    return { state, code, raw }
   }
 }
