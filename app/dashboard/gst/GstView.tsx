@@ -40,6 +40,9 @@ type Pillar = {
   total: (r: GstReturns) => number
   Icon: typeof Receipt
   tint: string
+  wash: string   // faint diagonal category wash
+  num: string    // number text color (category)
+  credit?: boolean  // part of the can-claim / claimed "money" pair
 }
 
 const PILLARS: Pillar[] = [
@@ -52,6 +55,8 @@ const PILLARS: Pillar[] = [
     total: (r) => r.totals.salesTaxable,
     Icon: Receipt,
     tint: "text-emerald-600 bg-emerald-50 border-emerald-200",
+    wash: "linear-gradient(135deg, rgba(16,185,129,0.06), transparent 55%)",
+    num: "text-emerald-700",
   },
   {
     key: "output",
@@ -62,6 +67,8 @@ const PILLARS: Pillar[] = [
     total: (r) => r.totals.outputTax,
     Icon: Landmark,
     tint: "text-indigo-600 bg-indigo-50 border-indigo-200",
+    wash: "linear-gradient(135deg, rgba(99,102,241,0.06), transparent 55%)",
+    num: "text-indigo-700",
   },
   {
     key: "itcAvail",
@@ -72,6 +79,9 @@ const PILLARS: Pillar[] = [
     total: (r) => r.totals.itcAvailable,
     Icon: Wallet,
     tint: "text-amber-600 bg-amber-50 border-amber-200",
+    wash: "linear-gradient(135deg, rgba(245,158,11,0.08), transparent 55%)",
+    num: "text-amber-700",
+    credit: true,
   },
   {
     key: "itcClaimed",
@@ -82,8 +92,14 @@ const PILLARS: Pillar[] = [
     total: (r) => r.totals.itcClaimed,
     Icon: ShoppingCart,
     tint: "text-sky-600 bg-sky-50 border-sky-200",
+    wash: "linear-gradient(135deg, rgba(14,165,233,0.07), transparent 55%)",
+    num: "text-sky-700",
+    credit: true,
   },
 ]
+
+const CARD_SHADOW = "0 1px 2px rgba(0,0,0,0.04), 0 8px 24px -12px rgba(0,0,0,0.15)"
+const CARD_SHADOW_POP = "0 1px 2px rgba(0,0,0,0.05), 0 14px 34px -10px rgba(245,158,11,0.32)"
 
 export default function GstView({ returns, gstin, legalName }: {
   returns: GstReturns; gstin: string | null; legalName: string | null
@@ -92,6 +108,11 @@ export default function GstView({ returns, gstin, legalName }: {
   const allGood = mismatches.length === 0
   const [invoicesPeriod, setInvoicesPeriod] = useState<string | null>(null)
   const openMonth = months.find((m) => m.period === invoicesPeriod) ?? null
+
+  // The money line: credit available (2B) vs claimed (3B). A positive gap is the
+  // recoverable rupee — the whole pitch. Drives the hierarchy emphasis below.
+  const recoverable = Math.max(0, Math.round((returns.totals.itcAvailable - returns.totals.itcClaimed) * 100) / 100)
+  const showGap = recoverable > 1000  // ignore rounding-level gaps; emphasize only when material
 
   // Chart: sales (output) vs credit available, per month, oldest→newest.
   const chart = useMemo(
@@ -119,10 +140,11 @@ export default function GstView({ returns, gstin, legalName }: {
         </div>
       </div>
 
-      {/* Plain-English health banner */}
-      <div className={`rounded-xl border px-5 py-4 mb-6 flex items-start gap-4 ${
-        allGood ? "bg-emerald-50 border-emerald-200" : "bg-amber-50 border-amber-200"
-      }`}>
+      {/* Plain-English health banner — soft wash, not a flat fill */}
+      <div
+        className={`rounded-2xl border px-5 py-4 mb-6 flex items-start gap-4 ${allGood ? "border-emerald-100" : "border-amber-100"}`}
+        style={{ background: allGood ? "linear-gradient(90deg, #f0fdf4, #ffffff 80%)" : "linear-gradient(90deg, #fffbeb, #ffffff 80%)" }}
+      >
         <div className={`mt-0.5 w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${
           allGood ? "bg-emerald-100" : "bg-amber-100"
         }`}>
@@ -144,20 +166,59 @@ export default function GstView({ returns, gstin, legalName }: {
 
       {/* The four numbers that matter — last 12 months */}
       <p className="text-xs font-medium uppercase tracking-wide text-gray-400 mb-3">The last 12 months at a glance</p>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
-        {PILLARS.map((p) => (
-          <div key={p.key} className="rounded-2xl border border-gray-100 shadow-sm bg-white px-5 py-4">
-            <div className="flex items-center justify-between">
-              <span className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full border ${p.tint}`}>
-                {p.ret}
-              </span>
-              <p.Icon className="w-4 h-4 text-gray-300" />
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
+        {PILLARS.map((p) => {
+          const pop = !!p.credit && showGap
+          return (
+            <div
+              key={p.key}
+              className={`relative rounded-2xl px-5 py-4 overflow-hidden transition-shadow ${pop ? "ring-2 ring-amber-300" : ""}`}
+              style={{ background: `${p.wash}, #ffffff`, boxShadow: pop ? CARD_SHADOW_POP : CARD_SHADOW }}
+            >
+              <div className="flex items-center justify-between">
+                <span className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full border ${p.tint}`}>
+                  {p.ret}
+                </span>
+                <p.Icon className="w-4 h-4 text-gray-300" />
+              </div>
+              <p className={`text-2xl font-semibold mt-3 tabular-nums ${p.num}`}>{inrCompact(p.total(returns))}</p>
+              <p className="text-sm font-medium text-gray-700 mt-1">{p.title}</p>
+              <p className="text-xs text-gray-400 mt-0.5 leading-snug">{p.plain}</p>
             </div>
-            <p className="text-2xl font-semibold text-gray-900 mt-3">{inrCompact(p.total(returns))}</p>
-            <p className="text-sm font-medium text-gray-700 mt-1">{p.title}</p>
-            <p className="text-xs text-gray-400 mt-0.5 leading-snug">{p.plain}</p>
+          )
+        })}
+      </div>
+
+      {/* The money line — claimable vs claimed. The gap is the recoverable rupee. */}
+      <div className="mb-8">
+        {showGap ? (
+          <div
+            className="rounded-2xl px-5 py-4 flex items-center gap-4 ring-1 ring-amber-200"
+            style={{ background: "linear-gradient(90deg, #fffbeb, #ffffff 75%)", boxShadow: CARD_SHADOW_POP }}
+          >
+            <div className="w-11 h-11 rounded-xl bg-amber-100 flex items-center justify-center flex-shrink-0">
+              <Wallet className="w-5 h-5 text-amber-600" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-xs uppercase tracking-wide text-amber-700/80">Input credit still on the table</p>
+              <p className="text-3xl font-semibold text-amber-700 tabular-nums leading-tight">{inr(recoverable)}</p>
+              <p className="text-xs text-gray-500 mt-0.5">
+                You had <span className="font-medium text-gray-700">{inrCompact(returns.totals.itcAvailable)}</span> available in GSTR-2B but claimed{" "}
+                <span className="font-medium text-gray-700">{inrCompact(returns.totals.itcClaimed)}</span> in GSTR-3B. The gap is recoverable credit.
+              </p>
+            </div>
           </div>
-        ))}
+        ) : (
+          <div
+            className="rounded-2xl px-5 py-3 flex items-center gap-3 ring-1 ring-emerald-100"
+            style={{ background: "linear-gradient(90deg, #f0fdf4, #ffffff 75%)" }}
+          >
+            <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" />
+            <p className="text-sm text-emerald-800">
+              You&apos;ve claimed all <span className="font-semibold">{inrCompact(returns.totals.itcClaimed)}</span> of your available input credit — nothing left on the table.
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Latest month spotlight */}
@@ -247,7 +308,8 @@ function LatestMonth({ m, onOpenInvoices }: { m: GstMonth; onOpenInvoices: (p: s
       )}
       <button
         onClick={() => onOpenInvoices(m.period)}
-        className="mt-4 w-full inline-flex items-center justify-center gap-2 text-sm font-medium px-4 py-2.5 rounded-lg bg-black text-white hover:bg-gray-800 transition-colors"
+        style={{ background: "linear-gradient(180deg, #1a1a1a, #000000)", boxShadow: "inset 0 1px 0 rgba(255,255,255,0.08), 0 1px 2px rgba(0,0,0,0.3)" }}
+        className="mt-4 w-full inline-flex items-center justify-center gap-2 text-sm font-medium px-4 py-2.5 rounded-xl text-white transition hover:brightness-125"
       >
         <ListChecks className="w-4 h-4" /> View every invoice for {m.label}
         <ArrowRight className="w-4 h-4" />

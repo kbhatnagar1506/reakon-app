@@ -26,10 +26,17 @@ export default function Sidebar({ user }: { user: User }) {
 
   return (
     <aside className="sticky top-0 h-screen p-3 flex-shrink-0">
-      <div className="w-52 h-full bg-black rounded-2xl flex flex-col overflow-hidden shadow-xl shadow-black/20">
-        {/* Logo */}
-        <div className="px-5 py-5">
-          <Image src="/reakon-logo-white.png" alt="Reakon" width={110} height={32} className="object-contain" />
+      <div
+        className="w-52 h-full rounded-2xl flex flex-col overflow-hidden shadow-xl shadow-black/25"
+        style={{ background: "linear-gradient(180deg, #0d0d0d 0%, #000000 100%)" }}
+      >
+        {/* Logo — faint brand glow gives it presence */}
+        <div className="relative px-5 py-6">
+          <div
+            className="absolute inset-0 pointer-events-none"
+            style={{ background: "radial-gradient(130px 70px at 28% 50%, rgba(16,185,129,0.10), transparent 70%)" }}
+          />
+          <Image src="/reakon-logo-white.png" alt="Reakon" width={110} height={32} className="relative object-contain" />
         </div>
 
         {/* Nav */}
@@ -42,35 +49,40 @@ export default function Sidebar({ user }: { user: User }) {
               <Link
                 key={href}
                 href={href}
-                className={`flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
+                style={active ? { backgroundColor: "#171717", borderColor: "#262626" } : undefined}
+                className={`relative flex items-center gap-2.5 pl-4 pr-3 py-2.5 rounded-xl text-sm font-medium border transition-all ${
                   active
-                    ? "bg-white text-black shadow-sm"
-                    : "text-white/55 hover:text-white hover:bg-white/10"
+                    ? "text-white border shadow-sm"
+                    : "border-transparent text-zinc-400 hover:text-white hover:bg-[#141414]"
                 }`}
               >
-                <Icon className="w-4 h-4 flex-shrink-0" />
+                {active && <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-emerald-500" />}
+                <Icon className={`w-4 h-4 flex-shrink-0 ${active ? "text-emerald-400" : ""}`} />
                 {label}
               </Link>
             )
           })}
         </nav>
 
-        {/* User info + logout */}
-        <div className="px-3 py-4 border-t border-white/10 space-y-3">
+        {/* User block — anchored in its own subtle container */}
+        <div
+          className="px-3 py-4 space-y-3 border-t border-[#1f1f1f]"
+          style={{ backgroundColor: "#0f0f0f" }}
+        >
           <div className="px-3">
             {user.name && (
               <p className="text-sm font-medium text-white truncate">{user.name}</p>
             )}
             {user.phone && (
-              <p className="text-xs text-white/45 mt-0.5">+91 {user.phone}</p>
+              <p className="text-xs text-zinc-500 mt-0.5">+91 {user.phone}</p>
             )}
             {user.role && (
-              <p className="text-xs text-white/30 mt-0.5 capitalize">{user.role.replace("_", " ")}</p>
+              <p className="text-xs text-zinc-600 mt-0.5 capitalize">{user.role.replace("_", " ")}</p>
             )}
           </div>
           <button
             onClick={handleLogout}
-            className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-white/50 hover:text-white hover:bg-white/10 rounded-xl transition-colors cursor-pointer"
+            className="flex items-center gap-2.5 w-full px-3 py-2 text-sm text-zinc-400 hover:text-white hover:bg-[#141414] rounded-xl transition-colors cursor-pointer"
           >
             <LogOut className="w-4 h-4 flex-shrink-0" />
             Log out

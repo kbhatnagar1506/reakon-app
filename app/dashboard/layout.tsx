@@ -25,9 +25,12 @@ export default async function DashboardLayout({ children }: { children: React.Re
   if (!user) redirect("/")
 
   return (
-    <div className="flex min-h-screen bg-gray-50 font-sans">
+    <div className="flex min-h-screen font-sans" style={{ backgroundColor: "#fafafa" }}>
       <Sidebar user={user} />
-      <div className="flex-1 min-w-0 overflow-auto">
+      <div
+        className="flex-1 min-w-0 overflow-auto"
+        style={{ background: "radial-gradient(720px 340px at 100% 0%, rgba(16,185,129,0.05), transparent 60%), linear-gradient(180deg, #fafafa 0%, #ffffff 55%)" }}
+      >
         {children}
       </div>
       <AccountMenu user={user} />
