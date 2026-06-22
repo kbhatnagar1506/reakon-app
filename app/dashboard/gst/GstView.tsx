@@ -6,7 +6,7 @@ import {
 } from "recharts"
 import {
   TrendingUp, Receipt, Wallet, ShoppingCart, CheckCircle2, AlertTriangle,
-  ChevronDown, Landmark, ArrowRight, Info, ShieldCheck, Clock,
+  ChevronDown, Landmark, ArrowRight, Info, Clock,
   X, Loader2, ArrowUpRight, ArrowDownLeft, Upload, ListChecks,
 } from "lucide-react"
 import type { GstReturns, GstMonth, MonthInvoices, SalesInvoice, UploadInvoice } from "@/lib/gst/returns"
@@ -133,6 +133,11 @@ export default function GstView({ returns, gstin, legalName }: {
           <p className="text-sm text-gray-400 mt-1">
             {legalName ? `${legalName} · ` : ""}{gstin ?? ""}
           </p>
+          {allGood && filingsTracked > 0 && (
+            <span className="inline-flex items-center gap-1 mt-2 text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-100 px-2 py-0.5 rounded-full">
+              <CheckCircle2 className="w-3 h-3" /> GSTR-1 &amp; GSTR-3B consistent
+            </span>
+          )}
         </div>
         <div className="text-right">
           <p className="text-xs text-gray-400">Last read from the GST portal</p>
@@ -140,29 +145,27 @@ export default function GstView({ returns, gstin, legalName }: {
         </div>
       </div>
 
-      {/* Plain-English health banner — soft wash, not a flat fill */}
-      <div
-        className={`rounded-2xl border px-5 py-4 mb-6 flex items-start gap-4 ${allGood ? "border-emerald-100" : "border-amber-100"}`}
-        style={{ background: allGood ? "linear-gradient(90deg, #f0fdf4, #ffffff 80%)" : "linear-gradient(90deg, #fffbeb, #ffffff 80%)" }}
-      >
-        <div className={`mt-0.5 w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0 ${
-          allGood ? "bg-emerald-100" : "bg-amber-100"
-        }`}>
-          {allGood ? <ShieldCheck className="w-5 h-5 text-emerald-600" /> : <AlertTriangle className="w-5 h-5 text-amber-600" />}
+      {/* Only surface a banner when something's actually wrong — a GSTR-1 vs 3B
+          sales mismatch is a real notice risk. The "all good" case is just a chip. */}
+      {!allGood && (
+        <div
+          className="rounded-2xl border border-amber-100 px-5 py-4 mb-6 flex items-start gap-4"
+          style={{ background: "linear-gradient(90deg, #fffbeb, #ffffff 80%)" }}
+        >
+          <div className="mt-0.5 w-9 h-9 rounded-lg bg-amber-100 flex items-center justify-center flex-shrink-0">
+            <AlertTriangle className="w-5 h-5 text-amber-600" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-semibold text-amber-900">
+              {mismatches.length} month{mismatches.length > 1 ? "s" : ""} need a closer look
+            </p>
+            <p className="text-sm mt-1 leading-relaxed text-amber-800">
+              In {mismatches.map((m) => m.label).join(", ")}, the sales you reported in GSTR-1 don&apos;t match GSTR-3B.
+              A gap here is a common reason GST notices get sent — worth checking with your accountant.
+            </p>
+          </div>
         </div>
-        <div className="flex-1 min-w-0">
-          <p className={`text-sm font-semibold ${allGood ? "text-emerald-900" : "text-amber-900"}`}>
-            {allGood
-              ? "Your filings look consistent 👍"
-              : `${mismatches.length} month${mismatches.length > 1 ? "s" : ""} need a closer look`}
-          </p>
-          <p className={`text-sm mt-1 leading-relaxed ${allGood ? "text-emerald-700" : "text-amber-800"}`}>
-            {allGood
-              ? `Across the last ${filingsTracked} month${filingsTracked > 1 ? "s" : ""} we read, the sales in your GSTR-1 match the sales in your GSTR-3B. That's exactly what the tax office wants to see.`
-              : `In ${mismatches.map((m) => m.label).join(", ")}, the sales you reported in GSTR-1 don't match GSTR-3B. A gap here is a common reason GST notices get sent — worth checking with your accountant.`}
-          </p>
-        </div>
-      </div>
+      )}
 
       {/* The four numbers that matter — last 12 months */}
       <p className="text-xs font-medium uppercase tracking-wide text-gray-400 mb-3">The last 12 months at a glance</p>
