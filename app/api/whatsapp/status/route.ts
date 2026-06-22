@@ -24,6 +24,11 @@ export async function POST(req: NextRequest) {
     const errorMsg  = body["ErrorMessage"] ?? null
 
     if (sid && status) {
+      if (errorCode) {
+        console.error(`[whatsapp/status] FAILED sid=${sid} status=${status} errorCode=${errorCode} errorMsg=${errorMsg}`)
+      } else {
+        console.log(`[whatsapp/status] sid=${sid} status=${status}`)
+      }
       await applyStatusCallback({ twilioSid: sid, status, errorCode, errorMessage: errorMsg })
     }
 

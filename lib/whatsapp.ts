@@ -73,6 +73,8 @@ export async function sendOtpTemplate(opts: {
     contentVariables: JSON.stringify({ "1": opts.code }),
   } as Parameters<typeof client.messages.create>[0])
 
+  console.log(`[sendOtpTemplate] to=${to} sid=${msg.sid} status=${msg.status} errorCode=${msg.errorCode ?? "none"} errorMsg=${msg.errorMessage ?? "none"}`)
+
   await logOutbound({
     userId: opts.userId,
     waPhone: e164(opts.phone),
