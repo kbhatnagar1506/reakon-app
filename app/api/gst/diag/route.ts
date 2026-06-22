@@ -15,6 +15,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { checkEgressIp, rawGstCall } from "@/lib/gst/diag"
 import { loadContextByGstin } from "@/lib/gst/auth"
 import { sync2bByGstin, summarize1 } from "@/lib/gst/sync2b"
+import { getMonthInvoices } from "@/lib/gst/returns"
 import { getProvider, GstError } from "@/lib/gst"
 import { createServerClient } from "@/lib/supabase/server"
 import { signedUrl } from "@/lib/storage"
@@ -77,6 +78,26 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(await sync2bByGstin(gstin, { months }))
     }
 
+    // Verify the month drill-down read path (read-only): the exact getMonthInvoices()
+    // the My GST modal calls, by GSTIN. ?action=month&gstin=NN...&retperiod=022026
+    if (action === "month") {
+      const gstin = req.nextUrl.searchParams.get("gstin")
+      const retperiod = req.nextUrl.searchParams.get("retperiod")
+      if (!gstin || !retperiod) {
+        return NextResponse.json({ error: "gstin and retperiod (MMYYYY) query params required" }, { status: 400 })
+      }
+      const supabase = createServerClient()
+      const { data: cred } = await supabase
+        .from("gst_credentials").select("user_id").eq("gstin", gstin.toUpperCase()).maybeSingle()
+      const userId = cred?.user_id as string | undefined
+      if (!userId) return NextResponse.json({ error: `no user for ${gstin}` }, { status: 400 })
+      const m = await getMonthInvoices(userId, retperiod)
+      return NextResponse.json({
+        period: m.period, label: m.label, counts: m.counts,
+        sampleSale: m.sales[0] ?? null, samplePurchase: m.purchases[0] ?? null, sampleUpload: m.uploads[0] ?? null,
+      })
+    }
+
     // Verify the GSTR-1 outward summary read shape + rollup (read-only, does NOT
     // persist). Confirms summarize1() against a filed period before trusting it.
     //   ?action=gstr1&gstin=NN...&retperiod=012026
@@ -132,7 +153,7 @@ export async function GET(req: NextRequest) {
       })
     }
 
-    return NextResponse.json({ error: `unknown action '${action}' (use egress|search|raw|sync2b|gstr1|reextract)` }, { status: 400 })
+    return NextResponse.json({ error: `unknown action '${action}' (use egress|search|raw|sync2b|gstr1|month|reextract)` }, { status: 400 })
   } catch (e) {
     if (e instanceof GstError) {
       // Surface the typed kind/code + raw payload so bring-up failures are legible.
