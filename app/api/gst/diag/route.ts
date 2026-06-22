@@ -12,7 +12,7 @@ export const runtime = "nodejs"
 //     "https://reakon-auth-82d7cb8eea61.herokuapp.com/api/gst/diag?action=egress"
 
 import { NextRequest, NextResponse } from "next/server"
-import { checkEgressIp, rawGstCall } from "@/lib/gst/diag"
+import { checkEgressIp, rawGstCall, imsProbeSections } from "@/lib/gst/diag"
 import { loadContextByGstin } from "@/lib/gst/auth"
 import { sync2bByGstin, summarize1 } from "@/lib/gst/sync2b"
 import { getMonthInvoices } from "@/lib/gst/returns"
@@ -153,7 +153,22 @@ export async function GET(req: NextRequest) {
       })
     }
 
-    return NextResponse.json({ error: `unknown action '${action}' (use egress|search|raw|sync2b|gstr1|month|reextract)` }, { status: 400 })
+    // Probe which IMS `section` tokens the portal accepts (IMS bring-up).
+    //   ?action=imsprobe&gstin=NN...[&sections=B2B,CDNR,ECO]
+    if (action === "imsprobe") {
+      const gstin = req.nextUrl.searchParams.get("gstin")
+      if (!gstin) return NextResponse.json({ error: "gstin query param required" }, { status: 400 })
+      const ctx = await loadContextByGstin(gstin)
+      if (!ctx) return NextResponse.json({ error: `no active GST session for ${gstin}` }, { status: 400 })
+      const sectionsParam = req.nextUrl.searchParams.get("sections")
+      const sections = sectionsParam
+        ? sectionsParam.split(",").map((s) => s.trim()).filter(Boolean)
+        : ["B2B", "B2BA", "B2BCN", "B2BCNA", "B2BDN", "B2BDNA", "CDNR", "CDNRA", "CDN", "ECO", "ECOA", "ECOM", "ECOMA", "b2b"]
+      const probe = await imsProbeSections({ ctx, sections })
+      return NextResponse.json({ gstin, accepted: probe.filter((p) => p.ok).map((p) => p.section), probe })
+    }
+
+    return NextResponse.json({ error: `unknown action '${action}' (use egress|search|raw|sync2b|gstr1|month|reextract|imsprobe)` }, { status: 400 })
   } catch (e) {
     if (e instanceof GstError) {
       // Surface the typed kind/code + raw payload so bring-up failures are legible.

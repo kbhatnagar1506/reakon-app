@@ -51,6 +51,58 @@ export async function rawGstCall(opts: {
   return { path: opts.path, query: opts.query, httpStatus: res.httpStatus, raw: redactSecrets(res.raw) }
 }
 
+export interface ImsProbeRow {
+  section: string
+  ok: boolean
+  statusCd: string | null
+  errorCd: string | null
+  error: string | null
+  /** Count of invoice rows found under any plausible container key, when ok. */
+  rows: number | null
+}
+
+/**
+ * Bring-up probe: hit /ims/invoices with a list of candidate `section` tokens and
+ * report which the portal accepts. GSTN rejects the wrong token with IMS0001
+ * "Invalid Section" inside an HTTP 200, so we use rawEnvelope and never throw —
+ * one call surfaces the whole matrix so we can fix the real section list once.
+ */
+export async function imsProbeSections(opts: {
+  ctx: Partial<TaxpayerContext>
+  sections: string[]
+}): Promise<ImsProbeRow[]> {
+  const out: ImsProbeRow[] = []
+  for (const section of opts.sections) {
+    try {
+      const res = await wbRequest({
+        method: "GET",
+        path: "/ims/invoices",
+        query: { gstin: opts.ctx.gstin!, section },
+        ctx: opts.ctx,
+        rawEnvelope: true,
+        retries: 0,
+      })
+      const body = res.raw as Record<string, unknown> | null
+      const statusCd = body?.status_cd != null ? String(body.status_cd) : null
+      const err = body?.error as Record<string, unknown> | undefined
+      const errorCd = err?.error_cd != null ? String(err.error_cd) : null
+      const error = err?.message != null ? String(err.message) : null
+      // Locate an invoice array under the section key or a generic envelope.
+      let rows: number | null = null
+      const data = (body?.data ?? body) as Record<string, unknown> | null
+      for (const key of [section, section.toLowerCase(), "invdata", "invoices", "inv"]) {
+        const arr = data?.[key]
+        if (Array.isArray(arr)) { rows = arr.length; break }
+      }
+      const ok = statusCd !== "0" && !error
+      out.push({ section, ok, statusCd, errorCd, error, rows })
+    } catch (e) {
+      out.push({ section, ok: false, statusCd: null, errorCd: null, error: e instanceof Error ? e.message : String(e), rows: null })
+    }
+  }
+  return out
+}
+
 export interface EgressCheck {
   egressIp: string
   proxied: boolean
