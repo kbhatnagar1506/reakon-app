@@ -14,7 +14,9 @@ import type { TaxpayerContext } from "@/lib/gst/types"
 
 // Read-only GST return paths we allow the raw diag to hit. Keeps the generic
 // passthrough from ever touching a save/offset/file (mutating) endpoint.
-const RAW_PATH_ALLOW = /^\/(gstr2b|gstr2a|gstr1|gstr3b|public)\//
+// `ims` is read-only here because rawGstCall forces GET — a GET to /ims/save
+// (a PUT endpoint) is rejected by GSTN, never mutates.
+const RAW_PATH_ALLOW = /^\/(gstr2b|gstr2a|gstr1|gstr3b|public|ims)\//
 
 export interface RawDump {
   path: string
@@ -59,6 +61,10 @@ export interface ImsProbeRow {
   error: string | null
   /** Count of invoice rows found under any plausible container key, when ok. */
   rows: number | null
+  /** Keys of the first row (real field names) — for fixing the normalizer. */
+  sampleKeys: string[] | null
+  /** First row verbatim (redacted) when present. */
+  sampleRow: unknown
 }
 
 /**
@@ -89,15 +95,24 @@ export async function imsProbeSections(opts: {
       const error = err?.message != null ? String(err.message) : null
       // Locate an invoice array under the section key or a generic envelope.
       let rows: number | null = null
+      let sampleKeys: string[] | null = null
+      let sampleRow: unknown = null
       const data = (body?.data ?? body) as Record<string, unknown> | null
       for (const key of [section, section.toLowerCase(), "invdata", "invoices", "inv"]) {
         const arr = data?.[key]
-        if (Array.isArray(arr)) { rows = arr.length; break }
+        if (Array.isArray(arr)) {
+          rows = arr.length
+          if (arr.length && arr[0] && typeof arr[0] === "object") {
+            sampleKeys = Object.keys(arr[0] as Record<string, unknown>)
+            sampleRow = redactSecrets(arr[0])
+          }
+          break
+        }
       }
       const ok = statusCd !== "0" && !error
-      out.push({ section, ok, statusCd, errorCd, error, rows })
+      out.push({ section, ok, statusCd, errorCd, error, rows, sampleKeys, sampleRow })
     } catch (e) {
-      out.push({ section, ok: false, statusCd: null, errorCd: null, error: e instanceof Error ? e.message : String(e), rows: null })
+      out.push({ section, ok: false, statusCd: null, errorCd: null, error: e instanceof Error ? e.message : String(e), rows: null, sampleKeys: null, sampleRow: null })
     }
   }
   return out
