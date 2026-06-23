@@ -175,7 +175,6 @@ export interface ImsSyncResult {
   total: number
   persisted: number
   perSection: { section: ImsSection; count: number; error?: string }[]
-  counts: Partial<Record<ImsSection, number>>
 }
 
 /** Resolve a user by GSTIN and sync (ops/diag backfill). */
@@ -195,15 +194,6 @@ export async function syncImsForUser(userId: string): Promise<ImsSyncResult> {
   const supabase = createServerClient()
   const tag = `[ims/sync] user=${userId} gstin=${ctx.gstin}`
   const t0 = Date.now()
-
-  // Counts first (informational; never blocks the section pulls).
-  let counts: Partial<Record<ImsSection, number>> = {}
-  try {
-    counts = (await provider.fetchImsCount(ctx)).counts
-    console.log(`${tag} counts=${JSON.stringify(counts)}`)
-  } catch (e) {
-    console.warn(`${tag} count fetch failed: ${e instanceof Error ? e.message : e}`)
-  }
 
   const perSection: ImsSyncResult["perSection"] = []
   let total = 0, persisted = 0
@@ -234,7 +224,7 @@ export async function syncImsForUser(userId: string): Promise<ImsSyncResult> {
   }
 
   console.log(`${tag} done in ${Date.now() - t0}ms — ${persisted}/${total} persisted across ${perSection.length} sections`)
-  return { gstin: ctx.gstin, total, persisted, perSection, counts }
+  return { gstin: ctx.gstin, total, persisted, perSection }
 }
 
 /** Upsert one inbox doc by natural identity. Portal is the source of truth for status. */

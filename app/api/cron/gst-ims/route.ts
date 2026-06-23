@@ -14,8 +14,10 @@ import { GstError } from "@/lib/gst/errors"
 // Sync first so already-landed choices get auto-reconciled (pushPending skips rows
 // the portal already reflects). Idempotent + safe to run repeatedly.
 //
-// Schedule on Heroku Scheduler as TWO daily jobs (Scheduler has no native "twice a
-// day" — add the same command at two times, e.g. 03:00 and 15:00 UTC):
+// Schedule on Heroku Scheduler as ONE daily job (~9 GSP calls/user): IMS only has a
+// monthly deadline (2B drafts on the 14th), so a 24h-fresh inbox is plenty. Users
+// racing the cutoff push on demand via the dashboard "Push to portal now" button
+// (/api/gst/ims/push). Run e.g. 03:00 UTC:
 //   pnpm gst-ims
 // which POSTs here with the CRON_SECRET.
 

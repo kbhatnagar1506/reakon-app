@@ -3,7 +3,7 @@
 import { useState, useMemo, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import {
-  RefreshCw, Check, X, Clock, AlertTriangle, Inbox, Loader2, CheckCircle2,
+  RefreshCw, Check, X, Clock, AlertTriangle, Inbox, Loader2, CheckCircle2, Send,
 } from "lucide-react"
 import type { ImsInbox, ImsInboxItem, ImsPortalStatus } from "@/lib/gst/ims"
 
@@ -50,6 +50,7 @@ export default function ImsView({ inbox, demo = false }: { inbox: ImsInbox; demo
   const [sectionFilter, setSectionFilter] = useState<string>("all")
   const [syncing, setSyncing] = useState(false)
   const [submitting, setSubmitting] = useState(false)
+  const [pushing, setPushing] = useState(false)
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [banner, setBanner] = useState<{ kind: "success" | "error" | "info"; text: string } | null>(null)
   const [deadline, setDeadline] = useState<string>("")
@@ -115,6 +116,33 @@ export default function ImsView({ inbox, demo = false }: { inbox: ImsInbox; demo
     }
   }
 
+  async function handlePush() {
+    if (demo) { setBanner({ kind: "info", text: "This is a live demo — pushing to the portal is disabled." }); return }
+    setPushing(true)
+    setBanner(null)
+    try {
+      const res = await fetch("/api/gst/ims/push", { method: "POST" })
+      const data = await res.json()
+      if (!res.ok) throw new Error(data.error || "Push failed.")
+      if (data.state === "done") {
+        setBanner(data.pushed > 0
+          ? { kind: "success", text: `Pushed ${data.pushed} choice${data.pushed === 1 ? "" : "s"} to the GST portal.` }
+          : { kind: "info", text: "Your choices are already reflected on the portal." })
+      } else if (data.state === "timeout") {
+        setBanner({ kind: "info", text: "Submitted — the portal is still confirming. Re-sync in a moment to verify." })
+      } else if (data.state === "error") {
+        setBanner({ kind: "error", text: `The portal rejected ${data.failed} choice${data.failed === 1 ? "" : "s"}.` })
+      } else {
+        setBanner({ kind: "info", text: "Nothing queued to push." })
+      }
+      router.refresh()
+    } catch (e) {
+      setBanner({ kind: "error", text: e instanceof Error ? e.message : "Push failed." })
+    } finally {
+      setPushing(false)
+    }
+  }
+
   async function handleSubmit() {
     if (demo) {
       setConfirmOpen(false)
@@ -136,7 +164,7 @@ export default function ImsView({ inbox, demo = false }: { inbox: ImsInbox; demo
       const n = data.staged ?? 0
       setBanner({
         kind: "success",
-        text: `Saved ${n} choice${n === 1 ? "" : "s"}. Reakon pushes these to the GST portal automatically twice a day.`,
+        text: `Saved ${n} choice${n === 1 ? "" : "s"}. Reakon pushes these to the portal at the next daily sync — or hit “Push to portal now”.`,
       })
       setStaged({})
       setConfirmOpen(false)
@@ -162,7 +190,7 @@ export default function ImsView({ inbox, demo = false }: { inbox: ImsInbox; demo
           <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Invoice Management (IMS)</h1>
           <p className="text-sm text-gray-500 mt-1">
             Accept, reject or hold supplier invoices before they flow into your GSTR-2B. Your choices are pushed
-            to the GST portal automatically, twice a day — no portal login needed.
+            to the GST portal automatically each day — or on demand — with no portal login needed.
           </p>
         </div>
         <button
@@ -203,6 +231,25 @@ export default function ImsView({ inbox, demo = false }: { inbox: ImsInbox; demo
             {deadline ? <> when your 2B drafts around <span className="font-semibold">{deadline}</span></> : null} —
             pulling <span className="font-semibold tabular-nums">{money(c.taxAtRisk)}</span> of ITC in unreviewed.
           </div>
+        </div>
+      )}
+
+      {/* Queued choices — push on demand instead of waiting for the daily cron */}
+      {c.queued > 0 && (
+        <div className="mb-5 flex items-center gap-3 px-4 py-3.5 rounded-xl bg-blue-50 border border-blue-200">
+          <Clock className="w-5 h-5 text-blue-500 flex-shrink-0" />
+          <div className="text-sm text-blue-900 flex-1">
+            <span className="font-semibold tabular-nums">{c.queued}</span> choice{c.queued === 1 ? "" : "s"} queued —
+            pushed to the portal at the next daily sync, or send them now.
+          </div>
+          <button
+            onClick={handlePush}
+            disabled={pushing}
+            className="flex-shrink-0 inline-flex items-center gap-2 text-sm font-semibold px-4 h-9 rounded-lg bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 transition-colors"
+          >
+            {pushing ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+            {pushing ? "Pushing…" : "Push to portal now"}
+          </button>
         </div>
       )}
 
@@ -441,7 +488,7 @@ function ConfirmModal({
           <p className="text-sm text-gray-500 mt-1">
             {demo
               ? "This is a live demo — nothing will be saved or sent."
-              : "Reakon saves these now and pushes them to your GSTN IMS automatically, twice a day. They change which invoices flow into your GSTR-2B — you can re-action them until your 2B drafts."}
+              : "Reakon saves these now and pushes them to your GSTN IMS at the next daily sync (or instantly via “Push to portal now”). They change which invoices flow into your GSTR-2B — you can re-action them until your 2B drafts."}
           </p>
           <div className="flex items-center gap-3 mt-3 text-sm">
             {summary.a > 0 && <span className="inline-flex items-center gap-1.5 text-emerald-700"><Check className="w-4 h-4" /> {summary.a} accept</span>}
