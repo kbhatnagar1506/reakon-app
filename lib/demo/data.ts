@@ -13,6 +13,7 @@ import type { CreditData, CreditInvoice, SupplierRollup, TrendPoint, CreditKpis,
 import type { CreditHistory, CreditMonth, FyDeadline } from "@/lib/gst/credit-history"
 import type { DocRow, DocExtraction } from "@/lib/documents"
 import type { ImsInbox, ImsInboxItem, ImsPortalStatus } from "@/lib/gst/ims"
+import type { Live2a } from "@/lib/gst/sync2a"
 
 // ── persona ───────────────────────────────────────────────────────────────────
 export const demoUser = {
@@ -573,6 +574,30 @@ const demoImsItems: ImsInboxItem[] = [
   imsDoc("a1b2c3d4-0010-4a1b-8c1d-000000000010", "b2b",   "Finolex Cables",          "27AAACF3210B1Z5", "FC-55410",         "06-06-2026", "062026", 118700, { cgst: 10683, sgst: 10683 }, "no_action", "A"),
   imsDoc("a1b2c3d4-0011-4a1b-8c1d-000000000011", "b2ba",  "Supreme Industries",      "27AAACS4488C1Z2", "SI/AM/1120",       "01-06-2026", "062026", 64500,  { cgst: 5805,  sgst: 5805  }, "no_action"),
 ]
+
+// ── GSTR-2A live view (during-the-month inward) ─────────────────────────────────
+export const demo2a: Live2a = {
+  gstin: demoGstin,
+  period: "052026",
+  label: "May 2026",
+  lastRefreshed: DEMO_SYNCED,
+  totals: { suppliers: 8, docs: 14, taxable: 1106000, tax: 199080 },
+  suppliers: [
+    { gstin: "27AAACT2727Q1ZW", name: "Tata Steel Ltd",         invoiceCount: 3, taxable: 412000, tax: 74160, lastFiled: "03-06-2026" },
+    { gstin: "27AAACA1234N1Z2", name: "Asian Paints Ltd",        invoiceCount: 2, taxable: 168000, tax: 30240, lastFiled: "05-06-2026" },
+    { gstin: "27AAACP9090R1Z7", name: "Pidilite Industries",     invoiceCount: 2, taxable: 132000, tax: 23760, lastFiled: "02-06-2026" },
+    { gstin: "27AAACG5678J1Z6", name: "Godrej Interio",          invoiceCount: 2, taxable: 119000, tax: 21420, lastFiled: "05-06-2026" },
+    { gstin: "27AAFCC8765P1Z4", name: "Crompton Greaves",        invoiceCount: 1, taxable: 94000,  tax: 16920, lastFiled: "06-06-2026" },
+    { gstin: "24AAECB4567L1Z8", name: "Berger Logistics",        invoiceCount: 2, taxable: 78000,  tax: 14040, lastFiled: "04-06-2026" },
+    { gstin: "06AAACH1122F1Z3", name: "Havells India",           invoiceCount: 1, taxable: 56000,  tax: 10080, lastFiled: "07-06-2026" },
+    { gstin: "27AAACF3210B1Z5", name: "Finolex Cables",          invoiceCount: 1, taxable: 47000,  tax: 8460,  lastFiled: "08-06-2026" },
+  ],
+  available: [
+    { period: "052026", label: "May 2026", docs: 14 },
+    { period: "062026", label: "Jun 2026", docs: 0 },
+  ],
+  empty: false,
+}
 
 export const demoImsInbox: ImsInbox = {
   gstin: demoGstin,

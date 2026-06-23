@@ -5,19 +5,21 @@ import { createServerClient } from "@/lib/supabase/server"
 import { sync2bForUser } from "@/lib/gst/sync2b"
 import { GstError } from "@/lib/gst/errors"
 
-// Scheduled GST data refresh (2B + 3B + GSTR-1).
+// Scheduled GST data refresh (2B + 3B + GSTR-1) — the STATIC, monthly returns.
 //
 // COST MODEL — each period costs 3 GSP calls (fetch2B + fetch3B + fetch1Summary):
 //   • initial backfill (new connection, no snapshots) → 12 months × 3 = 36 calls, ONCE.
 //   • routine refresh (already backfilled) → GST_SYNC_MONTHS × 3 calls/run.
-// At the default 3-month window that's 9 calls/user/run; run twice a day → 18/user/day
-// (vs. 72/user/day if we re-pulled all 12 each time). Older filed months don't change,
-// so refreshing only the trailing window keeps the data fresh while cutting calls ~75%.
 //
-// Schedule on Heroku Scheduler as TWO daily jobs (Scheduler has no native "twice a
-// day", so add the same command at two times, e.g. 02:00 and 14:00 UTC):
+// 2B/3B/GSTR-1 are STATIC once filed (2B generates ~14th; 3B/GSTR-1 filed ~11th–20th),
+// so this only needs to run MONTHLY — once the latest period is generated/filed. The
+// live, during-the-month inward view is GSTR-2A, refreshed DAILY by the separate
+// gst-2a cron. (Idempotent regardless — unchanged periods are chksum no-ops — so running
+// it more often is safe, just wasteful.)
+//
+// Schedule on Heroku Scheduler as ONE monthly job (e.g. the 16th, after 2B generates):
 //   pnpm gst-sync
-// which POSTs here with the CRON_SECRET. Idempotent: unchanged periods are no-ops.
+// which POSTs here with the CRON_SECRET.
 
 const INCREMENTAL_MONTHS = Number(process.env.GST_SYNC_MONTHS ?? 3) || 3
 

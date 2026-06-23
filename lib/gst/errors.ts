@@ -72,8 +72,9 @@ const CONFIG_ERRORS = new Set([
 
 // 2B lifecycle codes (arrive inside HTTP 200)
 const GENERATING_CODES = new Set(["RET2B1023"])
-// RET11416 = IMS/GSTR "no records found" for the requested section/period — benign empty.
-const NO_DATA_CODES = new Set(["RET2B1016", "RETOTHER1003", "RET11416"])
+// Benign "empty result" codes (arrive inside HTTP 200): RET11416 = IMS/GSTR
+// "no records found"; RET13509 = GSTR-2A "no document found for the period".
+const NO_DATA_CODES = new Set(["RET2B1016", "RETOTHER1003", "RET11416", "RET13509"])
 
 /** Map an HTTP transport status to a kind. Deliberately does NOT special-case 401/403. */
 export function classifyHttp(status: number): GstErrorKind {

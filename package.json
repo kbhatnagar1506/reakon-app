@@ -20,7 +20,8 @@
     "start": "next start",
     "purge": "node -e \"fetch(process.env.APP_URL+'/api/cron/purge-data',{method:'POST',headers:{'Authorization':'Bearer '+process.env.CRON_SECRET}}).then(r=>r.json()).then(d=>{console.log(JSON.stringify(d));if(!d.ok)process.exit(1)}).catch(e=>{console.error(e);process.exit(1)})\"",
     "gst-sync": "node -e \"fetch(process.env.APP_URL+'/api/cron/gst-sync',{method:'POST',headers:{'Authorization':'Bearer '+process.env.CRON_SECRET}}).then(r=>r.json()).then(d=>{console.log(JSON.stringify(d));if(!d.ok)process.exit(1)}).catch(e=>{console.error(e);process.exit(1)})\"",
-    "gst-ims": "node -e \"fetch(process.env.APP_URL+'/api/cron/gst-ims',{method:'POST',headers:{'Authorization':'Bearer '+process.env.CRON_SECRET}}).then(r=>r.json()).then(d=>{console.log(JSON.stringify(d));if(!d.ok)process.exit(1)}).catch(e=>{console.error(e);process.exit(1)})\""
+    "gst-ims": "node -e \"fetch(process.env.APP_URL+'/api/cron/gst-ims',{method:'POST',headers:{'Authorization':'Bearer '+process.env.CRON_SECRET}}).then(r=>r.json()).then(d=>{console.log(JSON.stringify(d));if(!d.ok)process.exit(1)}).catch(e=>{console.error(e);process.exit(1)})\"",
+    "gst-2a": "node -e \"fetch(process.env.APP_URL+'/api/cron/gst-2a',{method:'POST',headers:{'Authorization':'Bearer '+process.env.CRON_SECRET}}).then(r=>r.json()).then(d=>{console.log(JSON.stringify(d));if(!d.ok)process.exit(1)}).catch(e=>{console.error(e);process.exit(1)})\""
   },
   "dependencies": {
     "@google/genai": "^2.8.0",
