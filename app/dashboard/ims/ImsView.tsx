@@ -245,6 +245,14 @@ export default function ImsView({ inbox, demo = false }: { inbox: ImsInbox; demo
         </div>
       )}
 
+      {/* Already settled — period's 2B is generated, so these were deemed-accepted (nothing to do) */}
+      {(c.settledCount ?? 0) > 0 && (
+        <p className="mb-5 -mt-1 text-xs text-gray-400 flex items-center gap-1.5">
+          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
+          {c.settledCount} more invoice{c.settledCount === 1 ? "" : "s"} ({money(c.settledTax ?? 0)}) already deemed-accepted into a generated 2B — nothing to do.
+        </p>
+      )}
+
       {/* Queued choices — push on demand instead of waiting for the daily cron */}
       {c.queued > 0 && (
         <div className="mb-5 flex items-center gap-3 px-4 py-3.5 rounded-xl bg-blue-50 border border-blue-200">
@@ -275,6 +283,18 @@ export default function ImsView({ inbox, demo = false }: { inbox: ImsInbox; demo
         <span className="tabular-nums text-red-600 font-medium">{c.rejected}</span> rejected
         <span className="text-gray-300">·</span>
         <span className="tabular-nums text-gray-700 font-medium">{c.noAction}</span> awaiting you
+        {(c.pastCutoffCount ?? 0) > 0 && (
+          <>
+            <span className="text-gray-300">·</span>
+            <span className="tabular-nums text-orange-600 font-medium">{c.pastCutoffCount}</span> stuck (no 2B)
+          </>
+        )}
+        {(c.settledCount ?? 0) > 0 && (
+          <>
+            <span className="text-gray-300">·</span>
+            <span className="tabular-nums text-emerald-600 font-medium">{c.settledCount}</span> already in 2B
+          </>
+        )}
         {c.queued > 0 && (
           <>
             <span className="text-gray-300">·</span>
@@ -417,6 +437,14 @@ function Row({
           <span className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full border bg-red-50 text-red-700 border-red-200" title={it.pushError ?? undefined}>
             <AlertTriangle className="w-3 h-3" />
             Push failed
+          </span>
+        ) : it.portalStatus === "no_action" && it.settledIn2b ? (
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200" title="Deemed-accepted into a generated 2B">
+            <CheckCircle2 className="w-3 h-3" /> In 2B
+          </span>
+        ) : it.portalStatus === "no_action" && it.pastCutoff ? (
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full border bg-orange-50 text-orange-700 border-orange-200" title="Past cut-off, no 2B generated yet">
+            <Clock className="w-3 h-3" /> Past cut-off
           </span>
         ) : (
           <span className={`inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full border ${meta.chip}`}>

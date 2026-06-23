@@ -552,6 +552,9 @@ export interface ImsInboxItem {
   deadline?: string | null
   /** True when that cut-off is already past (deemed-accepted, or stuck if 2B paused). */
   pastCutoff?: boolean
+  /** True when this invoice's period already HAS a generated 2B → it's been deemed-accepted
+   *  into that 2B (settled/done), not "stuck waiting". */
+  settledIn2b?: boolean
   fetchedAt: string | null
 }
 
@@ -563,9 +566,12 @@ export interface ImsInbox {
     taxAtRisk: number
     /** Nearest upcoming deemed-acceptance cut-off across actionable invoices (ISO). */
     nextDeadline?: string | null
-    /** No-action invoices already past their cut-off (deemed, or stuck if 2B paused). */
+    /** No-action invoices past cut-off whose period has NO generated 2B yet — genuinely stuck. */
     pastCutoffCount?: number
     pastCutoffTax?: number
+    /** No-action invoices whose period already HAS a 2B — deemed-accepted, settled (not waiting). */
+    settledCount?: number
+    settledTax?: number
   }
   syncedAt: string | null
 }
@@ -579,7 +585,7 @@ function imsDeadlineFor(period: string | null | undefined): Date | null {
   return new Date(Date.UTC(ny, nm - 1, 14))
 }
 
-function toItem(r: ImsRow, now: Date): ImsInboxItem {
+function toItem(r: ImsRow, now: Date, twobPeriods: Set<string>): ImsInboxItem {
   const igst = Number(r.igst ?? 0), cgst = Number(r.cgst ?? 0), sgst = Number(r.sgst ?? 0), cess = Number(r.cess ?? 0)
   const deadline = imsDeadlineFor(r.source_rtnprd)
   return {
@@ -603,24 +609,25 @@ function toItem(r: ImsRow, now: Date): ImsInboxItem {
     pushError: r.push_error,
     deadline: deadline ? deadline.toISOString() : null,
     pastCutoff: deadline ? deadline.getTime() < now.getTime() : false,
+    settledIn2b: r.source_rtnprd ? twobPeriods.has(r.source_rtnprd) : false,
     fetchedAt: r.fetched_at,
   }
 }
 
 export async function getImsInbox(userId: string): Promise<ImsInbox> {
   const supabase = createServerClient()
-  const { data } = await supabase
-    .from("ims_invoices")
-    .select("*")
-    .eq("user_id", userId)
-    .order("fetched_at", { ascending: false })
-    .limit(2000)
+  const [{ data }, { data: twob }] = await Promise.all([
+    supabase.from("ims_invoices").select("*").eq("user_id", userId).order("fetched_at", { ascending: false }).limit(2000),
+    supabase.from("gstr2b_snapshots").select("rtnprd").eq("user_id", userId).eq("is_current", true).eq("status", "ready"),
+  ])
+  const twobPeriods = new Set((twob ?? []).map((r) => r.rtnprd as string))
   const rows = (data ?? []) as ImsRow[]
   const now = new Date()
-  const items = rows.map((r) => toItem(r, now))
+  const items = rows.map((r) => toItem(r, now, twobPeriods))
 
   let accepted = 0, rejected = 0, pending = 0, noAction = 0, queued = 0, taxAtRisk = 0
   let pastCutoffCount = 0, pastCutoffTax = 0
+  let settledCount = 0, settledTax = 0
   let nextDeadline: string | null = null
   for (const it of items) {
     if (it.pushState === "pending" || it.pushState === "pushing") queued++
@@ -628,10 +635,12 @@ export async function getImsInbox(userId: string): Promise<ImsInbox> {
     else if (it.portalStatus === "rejected") rejected++
     else if (it.portalStatus === "pending") pending++
     else if (it.desiredAction === null) {
-      // Portal no-action, no queued choice. Split by THIS invoice's own cut-off:
-      //  - past cut-off → already deemed-accepted (or stuck if 2B is paused), not "act now"
-      //  - upcoming     → genuinely at risk; act before its deadline
-      if (it.pastCutoff) { pastCutoffCount++; pastCutoffTax += it.tax }
+      // Portal no-action, no queued choice. Three cases:
+      //  - settled : its period already HAS a 2B → deemed-accepted into it, done (not waiting)
+      //  - stuck   : past cut-off but NO 2B yet → genuinely waiting (e.g. a 3B backlog)
+      //  - upcoming: cut-off still ahead → act before its deadline
+      if (it.settledIn2b) { settledCount++; settledTax += it.tax }
+      else if (it.pastCutoff) { pastCutoffCount++; pastCutoffTax += it.tax }
       else {
         noAction++; taxAtRisk += it.tax
         if (it.deadline && (!nextDeadline || it.deadline < nextDeadline)) nextDeadline = it.deadline
@@ -649,6 +658,8 @@ export async function getImsInbox(userId: string): Promise<ImsInbox> {
       nextDeadline,
       pastCutoffCount,
       pastCutoffTax: Math.round(pastCutoffTax * 100) / 100,
+      settledCount,
+      settledTax: Math.round(settledTax * 100) / 100,
     },
     syncedAt,
   }
