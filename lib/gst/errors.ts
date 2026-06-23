@@ -158,10 +158,14 @@ export function classifyGstnEnvelope(body: unknown, httpStatus: number): Envelop
 
   // 0) Some GSPs (WhiteBooks among them) put the error as a STRING, not an object —
   //    e.g. {status_cd:"0", error:"Invalid GSTIN/Username"} or {error_msg:"..."}.
+  //    BUT do NOT fire here when a structured error OBJECT is present (branch 1 owns
+  //    that — it digs the nested error_cd, e.g. {error:{error_cd:"RET11416"}}). Otherwise
+  //    a generic status_desc string would hijack the classification and lose the code.
+  const hasErrObject = !!asRecord(root.error) || !!asRecord(asRecord(root.data)?.error)
   const stringErr = firstString(root.error, root.error_msg, root.errorMsg, root.message, root.status_desc, root.statusDesc)
   // Only treat a top-level string as an error when it isn't paired with a success flag.
   const topStatus = firstString(root.status_cd, root.status, root.statusCode)?.toLowerCase()
-  if (stringErr && topStatus !== "1" && topStatus !== "success" && topStatus !== "ok") {
+  if (stringErr && !hasErrObject && topStatus !== "1" && topStatus !== "success" && topStatus !== "ok") {
     const code = firstString(root.error_cd, root.errorCode, root.code)
     return {
       ok: false,
