@@ -84,6 +84,23 @@ function mapStatus(raw: string | null): GstinStatus {
   }
 }
 
+/**
+ * Canonical IMS section key (= the lowercase /ims/save invdata key) → the UPPERCASE
+ * token GSTN's /ims/invoices READ expects. Confirmed live (06AAJCV6335K1ZX): the read
+ * tokens are B2B/B2BA/CN/CNA/DN/DNA/ECOM/ECOMA — lowercase keys and B2BCN/B2BDN/CDNR
+ * are rejected with IMS0001 "Invalid Section". The save side keeps the lowercase keys.
+ */
+const IMS_READ_SECTION: Record<ImsSection, string> = {
+  b2b: "B2B",
+  b2ba: "B2BA",
+  b2bcn: "CN",
+  b2bcna: "CNA",
+  b2bdn: "DN",
+  b2bdna: "DNA",
+  ecom: "ECOM",
+  ecoma: "ECOMA",
+}
+
 export class WhiteBooksProvider implements GstProvider {
   readonly name = "whitebooks" as const
 
@@ -294,20 +311,29 @@ export class WhiteBooksProvider implements GstProvider {
   // HEADER (with ret_period) — that param drift is hard-coded here, nowhere else.
 
   async fetchImsInvoices(ctx: TaxpayerContext, section: ImsSection, opts?: { status?: string }): Promise<ImsInvoiceList> {
-    const { raw } = await wbRequest({
-      method: "GET",
-      path: "/ims/invoices",
-      query: { gstin: ctx.gstin, section, status: opts?.status },
-      ctx,
-    })
-    // The section's docs land under the section key, or a generic invdata/data/invoices
-    // envelope (possibly one nesting in). Dig defensively.
-    const direct = pick(raw, section, "invdata", "invoices", "data")
-    let rows: unknown[] = Array.isArray(direct) ? direct : []
-    if (!rows.length) {
-      const nested = rec(direct)
-      const inner = nested?.[section]
-      if (Array.isArray(inner)) rows = inner
+    // GSTN's IMS read API wants UPPERCASE section TOKENS that differ from the save-
+    // payload keys (confirmed live: B2B/B2BA/CN/CNA/DN/DNA/ECOM/ECOMA — NOT b2bcn etc.).
+    const readToken = IMS_READ_SECTION[section] ?? section.toUpperCase()
+    let raw: unknown
+    try {
+      const res = await wbRequest({
+        method: "GET",
+        path: "/ims/invoices",
+        query: { gstin: ctx.gstin, section: readToken, status: opts?.status },
+        ctx,
+      })
+      raw = res.raw
+    } catch (e) {
+      // RET11416 "No records found" = a valid but empty section, not a failure.
+      if (e instanceof GstError && e.kind === "no_data") return { section, rows: [], raw: (e.raw as unknown) ?? null }
+      throw e
+    }
+    // Confirmed envelope: raw.data.<lowercase-family> (e.g. data.b2b) holds the array.
+    const data = rec(rec(raw)?.data) ?? rec(raw)
+    let rows: unknown[] = []
+    for (const key of [section, readToken.toLowerCase(), "invdata", "invoices", "inv"]) {
+      const arr = data?.[key]
+      if (Array.isArray(arr)) { rows = arr; break }
     }
     return { section, rows, raw }
   }
