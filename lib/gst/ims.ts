@@ -548,18 +548,40 @@ export interface ImsInboxItem {
   /** Push lifecycle of the queued choice. */
   pushState: ImsPushState
   pushError: string | null
+  /** Deemed-acceptance cut-off for THIS invoice's period (14th of the next month), ISO. */
+  deadline?: string | null
+  /** True when that cut-off is already past (deemed-accepted, or stuck if 2B paused). */
+  pastCutoff?: boolean
   fetchedAt: string | null
 }
 
 export interface ImsInbox {
   gstin: string | null
   items: ImsInboxItem[]
-  counts: { total: number; accepted: number; rejected: number; pending: number; noAction: number; queued: number; taxAtRisk: number }
+  counts: {
+    total: number; accepted: number; rejected: number; pending: number; noAction: number; queued: number
+    taxAtRisk: number
+    /** Nearest upcoming deemed-acceptance cut-off across actionable invoices (ISO). */
+    nextDeadline?: string | null
+    /** No-action invoices already past their cut-off (deemed, or stuck if 2B paused). */
+    pastCutoffCount?: number
+    pastCutoffTax?: number
+  }
   syncedAt: string | null
 }
 
-function toItem(r: ImsRow): ImsInboxItem {
+/** Deemed-acceptance cut-off for an IMS period: 14th of the following month. */
+function imsDeadlineFor(period: string | null | undefined): Date | null {
+  if (!period || !/^\d{6}$/.test(period)) return null
+  const m = Number(period.slice(0, 2)), y = Number(period.slice(2))
+  const nm = m === 12 ? 1 : m + 1
+  const ny = m === 12 ? y + 1 : y
+  return new Date(Date.UTC(ny, nm - 1, 14))
+}
+
+function toItem(r: ImsRow, now: Date): ImsInboxItem {
   const igst = Number(r.igst ?? 0), cgst = Number(r.cgst ?? 0), sgst = Number(r.sgst ?? 0), cess = Number(r.cess ?? 0)
+  const deadline = imsDeadlineFor(r.source_rtnprd)
   return {
     id: r.id,
     section: r.section,
@@ -579,6 +601,8 @@ function toItem(r: ImsRow): ImsInboxItem {
     desiredAction: r.desired_action,
     pushState: r.push_state,
     pushError: r.push_error,
+    deadline: deadline ? deadline.toISOString() : null,
+    pastCutoff: deadline ? deadline.getTime() < now.getTime() : false,
     fetchedAt: r.fetched_at,
   }
 }
@@ -592,25 +616,40 @@ export async function getImsInbox(userId: string): Promise<ImsInbox> {
     .order("fetched_at", { ascending: false })
     .limit(2000)
   const rows = (data ?? []) as ImsRow[]
-  const items = rows.map(toItem)
+  const now = new Date()
+  const items = rows.map((r) => toItem(r, now))
 
   let accepted = 0, rejected = 0, pending = 0, noAction = 0, queued = 0, taxAtRisk = 0
+  let pastCutoffCount = 0, pastCutoffTax = 0
+  let nextDeadline: string | null = null
   for (const it of items) {
     if (it.pushState === "pending" || it.pushState === "pushing") queued++
     if (it.portalStatus === "accepted") accepted++
     else if (it.portalStatus === "rejected") rejected++
     else if (it.portalStatus === "pending") pending++
-    // "Awaiting you" = portal no-action AND no queued choice. A queued doc counts
-    // only under `queued` — its tax isn't at deemed-acceptance risk (it'll be pushed
-    // before the cutoff).
-    else if (it.desiredAction === null) { noAction++; taxAtRisk += it.tax }
+    else if (it.desiredAction === null) {
+      // Portal no-action, no queued choice. Split by THIS invoice's own cut-off:
+      //  - past cut-off → already deemed-accepted (or stuck if 2B is paused), not "act now"
+      //  - upcoming     → genuinely at risk; act before its deadline
+      if (it.pastCutoff) { pastCutoffCount++; pastCutoffTax += it.tax }
+      else {
+        noAction++; taxAtRisk += it.tax
+        if (it.deadline && (!nextDeadline || it.deadline < nextDeadline)) nextDeadline = it.deadline
+      }
+    }
   }
   const syncedAt = rows.reduce<string | null>((max, r) => (r.fetched_at && (!max || r.fetched_at > max) ? r.fetched_at : max), null)
 
   return {
     gstin: rows[0]?.gstin ?? null,
     items,
-    counts: { total: items.length, accepted, rejected, pending, noAction, queued, taxAtRisk: Math.round(taxAtRisk * 100) / 100 },
+    counts: {
+      total: items.length, accepted, rejected, pending, noAction, queued,
+      taxAtRisk: Math.round(taxAtRisk * 100) / 100,
+      nextDeadline,
+      pastCutoffCount,
+      pastCutoffTax: Math.round(pastCutoffTax * 100) / 100,
+    },
     syncedAt,
   }
 }

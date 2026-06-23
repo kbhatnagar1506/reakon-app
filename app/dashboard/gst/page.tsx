@@ -6,7 +6,10 @@ import { Plug } from "lucide-react"
 import { getSession } from "@/lib/session"
 import { getConnectionView } from "@/lib/gst/auth"
 import { getGstReturns } from "@/lib/gst/returns"
+import { getFilingStatus } from "@/lib/gst/periods"
 import GstView from "./GstView"
+import ComplianceBanner from "../_components/ComplianceBanner"
+import IncompletePeriods from "../_components/IncompletePeriods"
 
 export default async function GstPage() {
   const cookieStore = await cookies()
@@ -15,7 +18,12 @@ export default async function GstPage() {
 
   const conn = await getConnectionView(session!.user_id).catch(() => null)
   const gstActive = conn?.status === "active"
-  const returns = gstActive ? await getGstReturns(session!.user_id).catch(() => null) : null
+  const [returns, filing] = gstActive
+    ? await Promise.all([
+        getGstReturns(session!.user_id).catch(() => null),
+        getFilingStatus(session!.user_id).catch(() => null),
+      ])
+    : [null, null]
 
   if (!gstActive || !returns || returns.filingsTracked === 0) {
     return (
@@ -44,7 +52,9 @@ export default async function GstPage() {
 
   return (
     <div className="p-8 max-w-6xl">
+      {filing && <ComplianceBanner filing={filing} />}
       <GstView returns={returns} gstin={conn?.gstin ?? null} legalName={conn?.legalName ?? null} />
+      {filing && <IncompletePeriods filing={filing} />}
     </div>
   )
 }

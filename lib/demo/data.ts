@@ -14,6 +14,8 @@ import type { CreditHistory, CreditMonth, FyDeadline } from "@/lib/gst/credit-hi
 import type { DocRow, DocExtraction } from "@/lib/documents"
 import type { ImsInbox, ImsInboxItem, ImsPortalStatus } from "@/lib/gst/ims"
 import type { Live2a } from "@/lib/gst/sync2a"
+import type { FilingStatus } from "@/lib/gst/periods"
+import type { UnclaimedItc } from "@/lib/gst/unclaimed"
 
 // ── persona ───────────────────────────────────────────────────────────────────
 export const demoUser = {
@@ -615,3 +617,58 @@ export const demoImsInbox: ImsInbox = {
   })(),
   syncedAt: DEMO_SYNCED,
 }
+
+// ── Filing status (Veridian is fully filed — no backlog, nothing incomplete) ────
+export const demoFilingStatus: FilingStatus = {
+  periods: [],
+  incomplete: [],
+  backlog: null,
+  hasGaps: false,
+}
+
+// ── Consolidated unclaimed ITC — derived from the demo sources so it stays consistent ──
+export const demoUnclaimed: UnclaimedItc = (() => {
+  const a = demoCreditHistory.totals.atRisk
+  const twobPeriods = new Set(RAW.map((m) => m.period))
+  let b = 0, bCount = 0
+  for (const it of demoImsItems) {
+    const actionable = it.portalStatus === "no_action" || it.portalStatus === "pending"
+    if (actionable && !twobPeriods.has(it.sourceRtnprd ?? "")) { b += it.tax; bCount++ }
+  }
+  b = r2(b)
+  return {
+    totalClaimable: r2(a + b),
+    buckets: [
+      {
+        key: "pending_3b",
+        label: "In your 2B — not yet claimed",
+        amount: a,
+        count: demoCreditHistory.months.filter((m) => m.atRisk > 0).length,
+        detail: "Available in your GSTR-2B but not yet taken in GSTR-3B. Claim it before the Section 16(4) deadline.",
+        cta: "Claim in your 3B",
+        tone: "amber",
+      },
+      {
+        key: "awaiting_ims",
+        label: "Supplier-filed — not yet in your 2B",
+        amount: b,
+        count: bCount,
+        detail: "Your vendors filed these, but they haven't entered your 2B yet. Act in IMS and file 3B to pull them in.",
+        cta: "Review in IMS",
+        tone: "blue",
+      },
+      {
+        key: "vendor_unfiled",
+        label: "Vendor hasn't filed — at risk",
+        amount: 0,
+        count: null,
+        detail: "Bills in your books with no matching invoice in 2B/2A — the vendor likely hasn't filed. Detecting and chasing these needs bill↔2B reconciliation.",
+        cta: "Needs reconciliation",
+        tone: "gray",
+        needsRecon: true,
+      },
+    ],
+    lost: demoCreditHistory.totals.lost,
+    asOf: DEMO_SYNCED,
+  }
+})()

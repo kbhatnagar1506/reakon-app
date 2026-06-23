@@ -55,13 +55,12 @@ export default function ImsView({ inbox, demo = false }: { inbox: ImsInbox; demo
   const [banner, setBanner] = useState<{ kind: "success" | "error" | "info"; text: string } | null>(null)
   const [deadline, setDeadline] = useState<string>("")
 
-  // Compute the next 2B-draft date (14th) client-side to avoid hydration drift.
+  // Nearest real per-invoice cut-off (computed server-side from each invoice's own
+  // period); format client-side to avoid locale hydration drift.
   useEffect(() => {
-    const now = new Date()
-    let d = new Date(now.getFullYear(), now.getMonth(), 14)
-    if (now.getDate() > 14) d = new Date(now.getFullYear(), now.getMonth() + 1, 14)
-    setDeadline(d.toLocaleDateString("en-IN", { day: "numeric", month: "short" }))
-  }, [])
+    const nd = inbox.counts.nextDeadline
+    setDeadline(nd ? new Date(nd).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "")
+  }, [inbox.counts.nextDeadline])
 
   const sections = useMemo(() => {
     const set = new Set(inbox.items.map((i) => i.section))
@@ -221,15 +220,27 @@ export default function ImsView({ inbox, demo = false }: { inbox: ImsInbox; demo
         </div>
       )}
 
-      {/* Deemed-acceptance deadline */}
+      {/* Deemed-acceptance deadline — only invoices whose own cut-off is still ahead */}
       {c.noAction > 0 && (
         <div className="mb-5 flex items-start gap-3 px-4 py-3.5 rounded-xl bg-amber-50 border border-amber-200">
           <AlertTriangle className="w-5 h-5 text-amber-500 mt-0.5 flex-shrink-0" />
           <div className="text-sm text-amber-900">
-            <span className="font-semibold">{c.noAction} invoice{c.noAction === 1 ? "" : "s"} have no action yet.</span>{" "}
+            <span className="font-semibold">{c.noAction} invoice{c.noAction === 1 ? "" : "s"} awaiting your action.</span>{" "}
             They&apos;ll be <span className="font-semibold">deemed accepted</span>
-            {deadline ? <> when your 2B drafts around <span className="font-semibold">{deadline}</span></> : null} —
-            pulling <span className="font-semibold tabular-nums">{money(c.taxAtRisk)}</span> of ITC in unreviewed.
+            {deadline ? <> on <span className="font-semibold">{deadline}</span></> : <> at the next 2B cut-off</>} unless you act —
+            <span className="font-semibold tabular-nums"> {money(c.taxAtRisk)}</span> of ITC.
+          </div>
+        </div>
+      )}
+
+      {/* Past cut-off — pending 2B generation (e.g. a GSTR-3B backlog) */}
+      {(c.pastCutoffCount ?? 0) > 0 && (
+        <div className="mb-5 flex items-start gap-3 px-4 py-3.5 rounded-xl bg-orange-50 border border-orange-200">
+          <AlertTriangle className="w-5 h-5 text-orange-500 mt-0.5 flex-shrink-0" />
+          <div className="text-sm text-orange-900">
+            <span className="font-semibold">{c.pastCutoffCount} invoice{c.pastCutoffCount === 1 ? "" : "s"} are past their 2B cut-off</span> but
+            haven&apos;t entered a 2B yet — usually a pending GSTR-3B is pausing 2B generation.
+            <span className="font-semibold tabular-nums"> {money(c.pastCutoffTax ?? 0)}</span> of ITC is waiting on that. Clear the 3B backlog to pull it in.
           </div>
         </div>
       )}

@@ -1,10 +1,13 @@
 // Demo · My GST
 import GstView from "../../dashboard/gst/GstView"
-import { demoReturns, demoMonthInvoices, demoGstin, demoLegalName } from "@/lib/demo/data"
+import ComplianceBanner from "../../dashboard/_components/ComplianceBanner"
+import IncompletePeriods from "../../dashboard/_components/IncompletePeriods"
+import { demoReturns, demoMonthInvoices, demoGstin, demoLegalName, demoFilingStatus } from "@/lib/demo/data"
 
 export default function DemoGstPage() {
   return (
     <div className="p-8 max-w-6xl">
+      <ComplianceBanner filing={demoFilingStatus} />
       <GstView
         returns={demoReturns}
         gstin={demoGstin}
@@ -12,6 +15,7 @@ export default function DemoGstPage() {
         demo
         demoInvoices={demoMonthInvoices}
       />
+      <IncompletePeriods filing={demoFilingStatus} />
     </div>
   )
 }

@@ -7,7 +7,11 @@ import { getSession } from "@/lib/session"
 import { getConnectionView } from "@/lib/gst/auth"
 import { getCreditData } from "@/lib/gst/invoices"
 import { getCreditHistory } from "@/lib/gst/credit-history"
+import { getFilingStatus } from "@/lib/gst/periods"
+import { getUnclaimedItc } from "@/lib/gst/unclaimed"
 import CreditDashboard from "./CreditDashboard"
+import ComplianceBanner from "../_components/ComplianceBanner"
+import UnclaimedItcSection from "../_components/UnclaimedItcSection"
 
 export default async function CreditPage() {
   const cookieStore = await cookies()
@@ -16,12 +20,14 @@ export default async function CreditPage() {
 
   const conn = await getConnectionView(session!.user_id).catch(() => null)
   const gstActive = conn?.status === "active"
-  const [data, history] = gstActive
+  const [data, history, filing, unclaimed] = gstActive
     ? await Promise.all([
         getCreditData(session!.user_id).catch(() => null),
         getCreditHistory(session!.user_id).catch(() => null),
+        getFilingStatus(session!.user_id).catch(() => null),
+        getUnclaimedItc(session!.user_id).catch(() => null),
       ])
-    : [null, null]
+    : [null, null, null, null]
 
   if (!gstActive || !data || !history) {
     return (
@@ -48,6 +54,8 @@ export default async function CreditPage() {
 
   return (
     <div className="p-8 max-w-6xl">
+      {filing && <ComplianceBanner filing={filing} />}
+      {unclaimed && <UnclaimedItcSection unclaimed={unclaimed} />}
       <CreditDashboard data={data} history={history} gstin={conn?.gstin ?? null} />
     </div>
   )

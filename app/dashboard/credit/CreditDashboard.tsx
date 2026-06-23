@@ -240,8 +240,8 @@ export default function CreditDashboard({ data, history, gstin, demo = false }: 
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 mb-6">
             <div className="lg:col-span-2"><TrendChart data={trend} /></div>
             <div className="rounded-2xl border border-gray-100 shadow-sm bg-white px-5 py-4">
-              <h3 className="text-sm font-semibold text-gray-900">IMS status</h3>
-              <p className="text-xs text-gray-400 mt-0.5 mb-4">Invoice Management System actions</p>
+              <h3 className="text-sm font-semibold text-gray-900">IMS status in your 2B</h3>
+              <p className="text-xs text-gray-400 mt-0.5 mb-4">As recorded in your filed 2B — see the IMS tab for the live inbox</p>
               <div className="space-y-2.5">
                 {([
                   ["accepted", kpis.ims.accepted],
