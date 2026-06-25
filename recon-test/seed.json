@@ -483,18 +483,6 @@
         ]
       },
       {
-        "supfildt": "11-05-2025",
-        "invoices": [
-          {
-            "cgst": 0,
-            "sgst": 0,
-            "igst": 0,
-            "cess": 0,
-            "imsStatus": "N"
-          }
-        ]
-      },
-      {
         "ctin": "33AAACI2233K1Z7",
         "trdnm": "ITC Limited",
         "supfildt": "11-05-2025",
