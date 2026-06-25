@@ -375,22 +375,26 @@ export interface ReconView {
   summary: {
     totalBills: number
     matched: number              // exact+fuzzy+ai (auto-resolved)
-    needsAttention: number       // value_mismatch + ims_rejected + duplicate
+    needsAttention: number       // value_mismatch + ims_rejected (real portal match, detail off)
     atRisk: number               // missing_in_2b (vendor didn't file)
     atRiskTax: number
     review: number               // needs_review (the only human queue)
     unbooked: number             // 2B/2A invoices with no bill
+    duplicates: number           // same bill forwarded twice — counted once (no portal side)
     reconciledPct: number        // matched / totalBills
   }
   atRisk: ReconFinding[]
   review: ReconFinding[]
-  attention: ReconFinding[]      // value_mismatch / ims_rejected / duplicate
+  attention: ReconFinding[]      // value_mismatch / ims_rejected (bill ↔ portal, detail differs)
+  duplicates: ReconFinding[]     // same bill forwarded twice (bill-vs-bill, NOT a portal miss)
   unbooked: ReconFinding[]
   lastRun: string | null
 }
 
 const MATCHED = new Set<ReconState>(["matched_exact", "matched_fuzzy", "matched_ai"])
-const ATTENTION = new Set<ReconState>(["value_mismatch", "ims_rejected", "duplicate"])
+// Items with a genuine 2B/2A counterpart whose detail is off. `duplicate` is NOT here —
+// a duplicate has no portal side (same bill captured twice), so it gets its own bucket.
+const ATTENTION = new Set<ReconState>(["value_mismatch", "ims_rejected"])
 
 export async function getReconciliation(userId: string): Promise<ReconView> {
   const supabase = createServerClient()
@@ -423,16 +427,18 @@ export async function getReconciliation(userId: string): Promise<ReconView> {
     }
   })
 
-  let matched = 0, attention = 0, atRiskN = 0, atRiskTax = 0, review = 0, unbooked = 0
-  const atRiskArr: ReconFinding[] = [], reviewArr: ReconFinding[] = [], attentionArr: ReconFinding[] = [], unbookedArr: ReconFinding[] = []
+  let matched = 0, attention = 0, atRiskN = 0, atRiskTax = 0, review = 0, unbooked = 0, dupes = 0
+  const atRiskArr: ReconFinding[] = [], reviewArr: ReconFinding[] = [], attentionArr: ReconFinding[] = [], unbookedArr: ReconFinding[] = [], duplicatesArr: ReconFinding[] = []
   for (const f of findings) {
     if (MATCHED.has(f._state)) matched++
     else if (f._state === "missing_in_2b") { atRiskN++; atRiskTax += f.taxAmount; atRiskArr.push(f) }
     else if (f._state === "needs_review") { review++; reviewArr.push(f) }
+    else if (f._state === "duplicate") { dupes++; duplicatesArr.push(f) }
     else if (f._state === "unbooked") { unbooked++; unbookedArr.push(f) }
     else if (ATTENTION.has(f._state)) { attention++; attentionArr.push(f) }
   }
-  const totalBills = findings.filter((f) => f._state !== "unbooked").length
+  // A duplicate isn't a distinct bill to reconcile (it's a re-send), so it's out of the denominator too.
+  const totalBills = findings.filter((f) => f._state !== "unbooked" && f._state !== "duplicate").length
   const lastRun = rows.reduce<string | null>((m, r: any) => (r.updated_at && (!m || r.updated_at > m) ? r.updated_at : m), null)
 
   const sortByTax = (a: ReconFinding, b: ReconFinding) => b.taxAmount - a.taxAmount
@@ -440,12 +446,13 @@ export async function getReconciliation(userId: string): Promise<ReconView> {
     gstin: findings[0]?.matched?.gstin ?? findings[0]?.bill?.gstin ?? null,
     summary: {
       totalBills, matched, needsAttention: attention,
-      atRisk: atRiskN, atRiskTax: r2(atRiskTax), review, unbooked,
+      atRisk: atRiskN, atRiskTax: r2(atRiskTax), review, unbooked, duplicates: dupes,
       reconciledPct: totalBills > 0 ? Math.round((matched / totalBills) * 100) : 100,
     },
     atRisk: atRiskArr.sort(sortByTax),
     review: reviewArr.sort(sortByTax),
     attention: attentionArr.sort(sortByTax),
+    duplicates: duplicatesArr.sort(sortByTax),
     unbooked: unbookedArr.sort(sortByTax),
     lastRun,
   }

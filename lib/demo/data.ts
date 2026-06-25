@@ -676,7 +676,7 @@ export const demoUnclaimed: UnclaimedItc = (() => {
 // ── Reconciliation (bill ↔ 2B/2A) — showcase: mostly matched + a couple exceptions ──
 export const demoReconcile: ReconView = {
   gstin: demoGstin,
-  summary: { totalBills: 14, matched: 12, needsAttention: 0, atRisk: 1, atRiskTax: 14400, review: 1, unbooked: 2, reconciledPct: 86 },
+  summary: { totalBills: 14, matched: 12, needsAttention: 0, atRisk: 1, atRiskTax: 14400, review: 1, unbooked: 2, duplicates: 1, reconciledPct: 86 },
   atRisk: [
     {
       id: "rec-atrisk-1", state: "missing_in_2b", tier: "none", matchSource: null, taxAmount: 14400, aiReasoning: null,
@@ -693,6 +693,11 @@ export const demoReconcile: ReconView = {
     },
   ],
   attention: [],
+  duplicates: [
+    { id: "rec-dup-1", state: "duplicate", tier: "none", matchSource: null, taxAmount: 540, aiReasoning: null,
+      bill: { name: "Hotel Sunshine Residency", gstin: "27AAFCH8821R1Z4", invoiceNo: "HSR/2026/8810", date: "2026-05-19", taxable: 3000, tax: 540 },
+      matched: null },
+  ],
   unbooked: [
     { id: "rec-unb-1", state: "unbooked", tier: "none", matchSource: "2b", taxAmount: 7785, bill: null, aiReasoning: null,
       matched: { name: "Reliance Digital Retail", gstin: "27AABCR1234K1Z9", invoiceNo: "RDR-99214", date: "28-05-2026", taxable: 43250, tax: 7785 } },

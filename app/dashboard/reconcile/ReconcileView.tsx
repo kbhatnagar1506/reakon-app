@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import {
-  RefreshCw, Loader2, CheckCircle2, AlertTriangle, HelpCircle, FileWarning, ChevronDown, Sparkles,
+  RefreshCw, Loader2, CheckCircle2, AlertTriangle, HelpCircle, FileWarning, ChevronDown, Sparkles, CopyCheck,
 } from "lucide-react"
 import type { ReconView, ReconFinding, ReconSide } from "@/lib/gst/reconcile"
 
@@ -99,6 +99,7 @@ export default function ReconcileView({ view, demo = false }: { view: ReconView;
             {s.atRisk > 0 && <Tally tone="red" n={s.atRisk} label={`at risk · ${money(s.atRiskTax)}`} />}
             {s.review > 0 && <Tally tone="amber" n={s.review} label="need your eyes" />}
             {s.needsAttention > 0 && <Tally tone="amber" n={s.needsAttention} label="to check" />}
+            {s.duplicates > 0 && <Tally tone="gray" n={s.duplicates} label="sent twice" />}
             {s.unbooked > 0 && <Tally tone="gray" n={s.unbooked} label="bills not sent to us" />}
           </div>
         </div>
@@ -136,6 +137,9 @@ export default function ReconcileView({ view, demo = false }: { view: ReconView;
           {view.attention.map((f) => <ExceptionCard key={f.id} f={f} tone="amber" highlightDiff />)}
         </Section>
       )}
+
+      {/* SENT TWICE — same bill forwarded twice; we counted it once. Reassuring, not an alarm. */}
+      {view.duplicates.length > 0 && <Duplicates items={view.duplicates} />}
 
       {/* UNBOOKED — 2B has it, we don't have the bill */}
       {view.unbooked.length > 0 && <Unbooked items={view.unbooked} />}
@@ -244,6 +248,37 @@ function fieldDiffs(bill: ReconSide, matched: ReconSide): Set<string> {
   if (!close(bill.taxable, matched.taxable)) d.add("taxable")
   if (!close(bill.tax, matched.tax)) d.add("tax")
   return d
+}
+
+/** Same bill forwarded twice. No portal side — it's bill-vs-bill. Calm + reassuring: we de-duped it. */
+function Duplicates({ items }: { items: ReconFinding[] }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div className="mb-6 rounded-2xl bg-white border border-gray-100 overflow-hidden" style={{ boxShadow: CARD_SHADOW }}>
+      <button onClick={() => setOpen((o) => !o)} className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-gray-50/60 transition-colors">
+        <CopyCheck className="w-4 h-4 text-emerald-500 flex-shrink-0" />
+        <div className="flex-1 text-left">
+          <p className="text-sm font-semibold text-gray-900">{items.length} bill{items.length === 1 ? "" : "s"} you forwarded twice — counted once</p>
+          <p className="text-xs text-gray-500 mt-0.5">We kept one copy and ignored the duplicate, so your credit isn&apos;t double-counted. Nothing to do.</p>
+        </div>
+        <ChevronDown className={`w-4 h-4 text-gray-400 transition-transform ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <div className="divide-y divide-gray-50 border-t border-gray-50">
+          {items.map((f) => (
+            <div key={f.id} className="flex items-center gap-3 px-5 py-2.5">
+              <div className="flex-1 min-w-0">
+                <p className="text-sm text-gray-700 truncate">{f.bill?.name ?? f.bill?.gstin ?? "—"}</p>
+                <p className="text-xs text-gray-400 font-mono truncate">{f.bill?.invoiceNo}{f.bill?.date ? ` · ${f.bill.date}` : ""}{f.bill?.gstin ? ` · ${f.bill.gstin}` : ""}</p>
+              </div>
+              <span className="text-xs text-gray-400 mr-1">duplicate</span>
+              <span className="text-sm font-medium text-gray-400 tabular-nums line-through">{money(f.taxAmount)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  )
 }
 
 function Unbooked({ items }: { items: ReconFinding[] }) {

@@ -43,6 +43,24 @@ function money(n: number): string {
   return "₹" + Math.round(n).toLocaleString("en-IN")
 }
 
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+/** MMYYYY → "Mar '26". This is the supplier's FILING period — what 2B membership follows. */
+function fmtPeriod(p?: string | null): string | null {
+  if (!p || !/^\d{6}$/.test(p)) return null
+  const m = Number(p.slice(0, 2))
+  return `${MONTHS[m - 1] ?? "?"} '${p.slice(4)}`
+}
+
+/** True when the supplier filed this invoice in a return period OTHER than its invoice-date month
+ *  (a late filing) — the case where the "In 2B"/"Past cut-off" label looks surprising. */
+function isLateFiled(docDate?: string | null, rtnprd?: string | null): boolean {
+  if (!docDate || !rtnprd || !/^\d{6}$/.test(rtnprd)) return false
+  const parts = docDate.split("-")           // doc_date is DD-MM-YYYY
+  if (parts.length !== 3) return false
+  return `${parts[1].padStart(2, "0")}${parts[2]}` !== rtnprd
+}
+
 export default function ImsView({ inbox, demo = false }: { inbox: ImsInbox; demo?: boolean }) {
   const router = useRouter()
   const [staged, setStaged] = useState<Record<string, ActionCode>>({})
@@ -416,6 +434,15 @@ function Row({
         <p className="text-xs text-gray-400 mt-0.5 font-mono truncate">
           {it.docNumber}{it.docDate ? ` · ${it.docDate}` : ""}{it.supplierGstin ? ` · ${it.supplierGstin}` : ""}
         </p>
+        {fmtPeriod(it.sourceRtnprd) && (
+          isLateFiled(it.docDate, it.sourceRtnprd) ? (
+            <p className="text-[11px] mt-0.5 text-amber-600">
+              Supplier filed in {fmtPeriod(it.sourceRtnprd)} — counts toward that month&apos;s 2B, not the invoice date
+            </p>
+          ) : (
+            <p className="text-[11px] mt-0.5 text-gray-400">Filed {fmtPeriod(it.sourceRtnprd)}</p>
+          )
+        )}
       </div>
 
       {/* Amounts */}
@@ -439,11 +466,11 @@ function Row({
             Push failed
           </span>
         ) : it.portalStatus === "no_action" && it.settledIn2b ? (
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200" title="Deemed-accepted into a generated 2B">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200" title={`Deemed-accepted into the ${fmtPeriod(it.sourceRtnprd) ?? "filed-period"} 2B`}>
             <CheckCircle2 className="w-3 h-3" /> In 2B
           </span>
         ) : it.portalStatus === "no_action" && it.pastCutoff ? (
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full border bg-orange-50 text-orange-700 border-orange-200" title="Past cut-off, no 2B generated yet">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full border bg-orange-50 text-orange-700 border-orange-200" title={`Filed in ${fmtPeriod(it.sourceRtnprd) ?? "a later period"} — that month's 2B hasn't generated yet`}>
             <Clock className="w-3 h-3" /> Past cut-off
           </span>
         ) : (
