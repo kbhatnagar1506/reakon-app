@@ -1,0 +1,554 @@
+{
+  "gstin": "06AAJCV6335K1ZX",
+  "twob": {
+    "period": "042025",
+    "suppliers": [
+      {
+        "ctin": "27AAACT2727Q1ZW",
+        "trdnm": "Tata Steel Ltd",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "TS/2025/4471",
+            "dt": "08-04-2025",
+            "txval": 100000,
+            "cgst": 0,
+            "sgst": 0,
+            "igst": 18000,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "27AAFCB2299M1Z0",
+        "trdnm": "BVM Infotech Pvt Ltd",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "BVM2627471",
+            "dt": "10-04-2025",
+            "txval": 80000,
+            "cgst": 0,
+            "sgst": 0,
+            "igst": 14400,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "27AAACS2244R1Z8",
+        "trdnm": "Staples India Pvt Ltd",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "STP261180",
+            "dt": "12-04-2025",
+            "txval": 30000,
+            "cgst": 0,
+            "sgst": 0,
+            "igst": 5400,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "27AABCA9911P1Z5",
+        "trdnm": "Amazon Web Services India Pvt Ltd",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "AWS/IN/2025/770593",
+            "dt": "15-04-2025",
+            "txval": 90000,
+            "cgst": 0,
+            "sgst": 0,
+            "igst": 16200,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "27AAACO7788Q1Z1",
+        "trdnm": "Office Mart Supplies Pvt Ltd",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "OM/2025/3390",
+            "dt": "18-04-2025",
+            "txval": 12000,
+            "cgst": 0,
+            "sgst": 0,
+            "igst": 2160,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "29AABCI9012C1Z8",
+        "trdnm": "Infiniti Retail Ltd (Croma)",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "CR/BLR/9921",
+            "dt": "01-05-2025",
+            "txval": 42000,
+            "cgst": 0,
+            "sgst": 0,
+            "igst": 7560,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "27AABCR1234K1Z9",
+        "trdnm": "Reliance Digital Retail Ltd",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "RD/26/44120",
+            "dt": "22-04-2025",
+            "txval": 61000,
+            "cgst": 0,
+            "sgst": 0,
+            "igst": 10980,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "27AAACL5151L1ZD",
+        "trdnm": "Larsen & Toubro Ltd",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "LT/INFRA/2025/660",
+            "dt": "20-04-2025",
+            "txval": 200000,
+            "cgst": 0,
+            "sgst": 0,
+            "igst": 36000,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "27AAACP1234F1Z6",
+        "trdnm": "Pidilite Industries Ltd",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "PID/2025/5520",
+            "dt": "14-04-2025",
+            "txval": 45000,
+            "cgst": 0,
+            "sgst": 0,
+            "igst": 8100,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "27AAACA5678H1Z3",
+        "trdnm": "Asian Paints Ltd",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "AP/2025/3012",
+            "dt": "16-04-2025",
+            "txval": 75400,
+            "cgst": 0,
+            "sgst": 0,
+            "igst": 13572,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "27AABCB7654E1Z2",
+        "trdnm": "Bharat Electronics Components",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "BEC/2025/512",
+            "dt": "05-04-2025",
+            "txval": 28000,
+            "cgst": 0,
+            "sgst": 0,
+            "igst": 5040,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "27AALFM7788K1ZR",
+        "trdnm": "Mehta & Associates",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "MA/26-27/041",
+            "dt": "12-04-2025",
+            "txval": 48000,
+            "cgst": 0,
+            "sgst": 0,
+            "igst": 8640,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "27AAACH9012K1Z4",
+        "trdnm": "Hindustan Unilever Ltd",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "HUL/2025/7781",
+            "dt": "11-04-2025",
+            "txval": 120000,
+            "cgst": 0,
+            "sgst": 0,
+            "igst": 21600,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "06AAACM5151P1Z7",
+        "trdnm": "Maruti Suzuki Genuine Parts",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "MSP/2025/220",
+            "dt": "17-04-2025",
+            "txval": 40000,
+            "cgst": 3600,
+            "sgst": 3600,
+            "igst": 0,
+            "cess": 0,
+            "imsStatus": "R"
+          }
+        ]
+      },
+      {
+        "ctin": "27AAACB2233G1Z1",
+        "trdnm": "Berger Paints India Ltd",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "BP/2025/501",
+            "dt": "19-04-2025",
+            "txval": 20000,
+            "cgst": 0,
+            "sgst": 0,
+            "igst": 3600,
+            "cess": 0,
+            "imsStatus": "N"
+          },
+          {
+            "inum": "BP/2025/502",
+            "dt": "19-04-2025",
+            "txval": 35000,
+            "cgst": 0,
+            "sgst": 0,
+            "igst": 6300,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "06AAHFB7711L1ZP",
+        "trdnm": "Bukhara Restaurant",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "BUK/2025/3380",
+            "dt": "05-04-2025",
+            "txval": 18000,
+            "cgst": 450,
+            "sgst": 450,
+            "igst": 0,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "06AAACH1100D1Z4",
+        "trdnm": "Honda Cars India Ltd",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "HCI/2025/2231",
+            "dt": "13-04-2025",
+            "txval": 716102,
+            "cgst": 100254.28,
+            "sgst": 100254.28,
+            "igst": 0,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "06AAACL5566N1ZT",
+        "trdnm": "Lakme Salon",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "LK/2025/2231",
+            "dt": "06-04-2025",
+            "txval": 8000,
+            "cgst": 720,
+            "sgst": 720,
+            "igst": 0,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "24AAGCG3311L1Z9",
+        "trdnm": "GoFreight Carriers",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "GF/2025/4412",
+            "dt": "23-04-2025",
+            "txval": 50000,
+            "cgst": 0,
+            "sgst": 0,
+            "igst": 2500,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "27AAACH7788M1Z9",
+        "trdnm": "Hewlett Packard Enterprise India",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "HPE/2025/1201",
+            "dt": "02-04-2025",
+            "txval": 250000,
+            "cgst": 0,
+            "sgst": 0,
+            "igst": 45000,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "29AAACD3344K1Z2",
+        "trdnm": "Dell Technologies India",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "DELL/2025/8090",
+            "dt": "24-04-2025",
+            "txval": 180000,
+            "cgst": 0,
+            "sgst": 0,
+            "igst": 32400,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "27AAACS8899N1Z4",
+        "trdnm": "Schneider Electric India",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "SE/2025/5067",
+            "dt": "25-04-2025",
+            "txval": 95000,
+            "cgst": 0,
+            "sgst": 0,
+            "igst": 17100,
+            "cess": 0,
+            "imsStatus": "N"
+          },
+          {
+            "inum": "SEDN/2025/0007",
+            "dt": "29-04-2025",
+            "txval": 5000,
+            "cgst": 0,
+            "sgst": 0,
+            "igst": 900,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "06AAEFB2345P1ZM",
+        "trdnm": "Bansal Hardware & Paints",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "BHP/2025/88",
+            "dt": "26-04-2025",
+            "txval": 12000,
+            "cgst": 1080,
+            "sgst": 1080,
+            "igst": 0,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "06AAACR4455L1Z9",
+        "trdnm": "Reliance Smart Point",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "RSP/2025/9043",
+            "dt": "27-04-2025",
+            "txval": 6000,
+            "cgst": 540,
+            "sgst": 540,
+            "igst": 0,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "06AAACB5566F1Z8",
+        "trdnm": "Bharat Petroleum Corporation Ltd",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "BPCL/2025/3322",
+            "dt": "28-04-2025",
+            "txval": 40000,
+            "cgst": 3600,
+            "sgst": 3600,
+            "igst": 0,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "29AAACM6677H1Z3",
+        "trdnm": "Metro Cash & Carry India",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "MCC/2025/41207",
+            "dt": "29-04-2025",
+            "txval": 70000,
+            "cgst": 0,
+            "sgst": 0,
+            "igst": 12600,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "29AAACC7788K1Z6",
+        "trdnm": "Cisco Systems India",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "CSCO/2025/7754",
+            "dt": "30-04-2025",
+            "txval": 150000,
+            "cgst": 0,
+            "sgst": 0,
+            "igst": 27000,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "cgst": 0,
+            "sgst": 0,
+            "igst": 0,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "33AAACI2233K1Z7",
+        "trdnm": "ITC Limited",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "ITC/2025/5540",
+            "dt": "15-04-2025",
+            "txval": 88000,
+            "cgst": 0,
+            "sgst": 0,
+            "igst": 15840,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      },
+      {
+        "ctin": "06AAACH8899Q1Z2",
+        "trdnm": "Havells India Ltd",
+        "supfildt": "11-05-2025",
+        "invoices": [
+          {
+            "inum": "HAV/2025/6611",
+            "dt": "14-04-2025",
+            "txval": 33333,
+            "cgst": 3000,
+            "sgst": 3000,
+            "igst": 0,
+            "cess": 0,
+            "imsStatus": "N"
+          }
+        ]
+      }
+    ]
+  },
+  "twoa": {
+    "period": "052025",
+    "suppliers": [
+      {
+        "ctin": "27AAACG3344J1Z5",
+        "fldtr1": "11-06-2025",
+        "invoices": [
+          {
+            "inum": "GB/2025/6610",
+            "idt": "06-05-2025",
+            "txval": 55000,
+            "iamt": 9900,
+            "camt": 0,
+            "samt": 0,
+            "csamt": 0,
+            "rt": 18
+          }
+        ]
+      }
+    ]
+  }
+}
