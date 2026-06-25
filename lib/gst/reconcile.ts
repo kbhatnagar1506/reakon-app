@@ -1,0 +1,452 @@
+// Bill ↔ GSTR-2B/2A reconciliation engine.
+//
+// Goal is AUTOMATION, not a review queue. Each inward purchase bill runs a cascade:
+//   exact → fuzzy → AI (Gemini) → needs_review
+// and most resolve automatically. The ONLY thing that reaches a human is a genuine
+// AI "unsure". A confident "no candidate from this vendor" is auto-concluded as
+// missing_in_2b (vendor hasn't filed = at-risk money) — never dumped to review.
+//
+// confidence is INTERNAL (logged/stored for audit), never surfaced as a score — the
+// UI conveys confidence through side-by-side visibility.
+
+import { createServerClient } from "@/lib/supabase/server"
+import { getCreditData, type CreditInvoice, type ImsStatus } from "@/lib/gst/invoices"
+import { matchInvoiceAI, normGstin, type AiMatchCandidate } from "@/lib/gemini"
+
+// ── normalization ─────────────────────────────────────────────────────
+function normInum(s: string | null | undefined): string {
+  return (s ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "")
+}
+function digitTail(s: string | null | undefined, n = 6): string {
+  const d = (s ?? "").replace(/\D/g, "")
+  return d.length >= 3 ? d.slice(-n) : ""
+}
+/** Parse ISO (YYYY-MM-DD) or DD-MM-YYYY / DD/MM/YYYY → YYYYMMDD number. */
+function dateKey(s: string | null | undefined): number {
+  if (!s) return 0
+  let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s)
+  if (m) return Number(m[1] + m[2] + m[3])
+  m = /^(\d{2})[-/](\d{2})[-/](\d{4})/.exec(s)
+  if (m) return Number(m[3] + m[2] + m[1])
+  return 0
+}
+function keyToDate(k: number): Date | null {
+  if (!k || k < 19000101) return null
+  const y = Math.floor(k / 10000), mo = Math.floor((k % 10000) / 100), d = k % 100
+  return new Date(Date.UTC(y, mo - 1, d))
+}
+function daysApart(ka: number, kb: number): number {
+  const a = keyToDate(ka), b = keyToDate(kb)
+  if (!a || !b) return 99999
+  return Math.abs((a.getTime() - b.getTime()) / 86_400_000)
+}
+function valueClose(a: number, b: number): boolean {
+  const d = Math.abs(a - b)
+  return d <= Math.max(1, 0.01 * Math.max(Math.abs(a), Math.abs(b)))
+}
+function r2(n: number): number { return Math.round(n * 100) / 100 }
+
+// ── candidate + bill shapes ───────────────────────────────────────────
+interface Candidate {
+  id: string                 // "<src>:<period>|<ctin>|<inum>"
+  source: "2b" | "2a"
+  period: string
+  supplierGstin: string
+  supplierName: string | null
+  invoiceNo: string
+  invoiceDate: string        // DD-MM-YYYY
+  taxable: number
+  tax: number
+  imsStatus?: ImsStatus
+  // precomputed
+  _ninum: string
+  _tail: string
+  _dkey: number
+  _matched?: boolean
+}
+interface Bill {
+  id: string
+  vendorGstin: string | null
+  vendorName: string | null
+  invoiceNumber: string | null
+  invoiceDate: string | null   // ISO
+  taxable: number
+  tax: number
+  total: number | null
+  itcScenario: string | null
+  _ninum: string
+  _tail: string
+  _dkey: number
+}
+
+type ReconState =
+  | "matched_exact" | "matched_fuzzy" | "matched_ai" | "value_mismatch"
+  | "missing_in_2b" | "unbooked" | "duplicate" | "ims_rejected" | "needs_review"
+
+interface Finding {
+  bill_id: string | null
+  state: ReconState
+  tier: "exact" | "fuzzy" | "ai" | "none"
+  match: Candidate | null
+  tax_amount: number
+  ai?: { verdict: string; confidence: string; reasoning: string; model: string }
+}
+
+// ── candidate pool ────────────────────────────────────────────────────
+function from2b(invoices: CreditInvoice[]): Candidate[] {
+  return invoices.map((i) => ({
+    id: `2b:${i.id}`,
+    source: "2b" as const,
+    period: i.period,
+    supplierGstin: normGstin(i.supplierGstin) ?? i.supplierGstin,
+    supplierName: i.supplierName,
+    invoiceNo: i.invoiceNo,
+    invoiceDate: i.invoiceDate,
+    taxable: i.taxable,
+    tax: i.totalTax,
+    imsStatus: i.imsStatus,
+    _ninum: normInum(i.invoiceNo),
+    _tail: digitTail(i.invoiceNo),
+    _dkey: i.dateKey || dateKey(i.invoiceDate),
+  }))
+}
+
+/** Parse per-invoice 2A candidates from a gstr2a_snapshots raw payload. */
+function from2a(raw: unknown, period: string): Candidate[] {
+  const root = (raw && typeof raw === "object") ? raw as Record<string, any> : null
+  const b2b = root?.data?.b2b ?? root?.b2b
+  if (!Array.isArray(b2b)) return []
+  const out: Candidate[] = []
+  for (const sup of b2b) {
+    const ctin = normGstin(String(sup?.ctin ?? "")) ?? String(sup?.ctin ?? "")
+    const invs = Array.isArray(sup?.inv) ? sup.inv : []
+    for (const inv of invs) {
+      let txval = 0, tax = 0
+      const itms = Array.isArray(inv?.itms) ? inv.itms : []
+      for (const it of itms) {
+        const d = it?.itm_det ?? it ?? {}
+        txval += Number(d.txval ?? 0)
+        tax += Number(d.iamt ?? 0) + Number(d.camt ?? 0) + Number(d.samt ?? 0) + Number(d.csamt ?? 0)
+      }
+      const inum = String(inv?.inum ?? "")
+      const idt = String(inv?.idt ?? "")
+      out.push({
+        id: `2a:${period}|${ctin}|${inum}`,
+        source: "2a", period,
+        supplierGstin: ctin, supplierName: null,
+        invoiceNo: inum, invoiceDate: idt,
+        taxable: r2(txval), tax: r2(tax),
+        _ninum: normInum(inum), _tail: digitTail(inum), _dkey: dateKey(idt),
+      })
+    }
+  }
+  return out
+}
+
+// ── the cascade for ONE bill ──────────────────────────────────────────
+const AI_CALL_CAP = 120
+
+async function reconcileBill(
+  bill: Bill,
+  candidates: Candidate[],
+  ctx: { aiCalls: number },
+): Promise<Finding> {
+  if (bill.itcScenario === "duplicate") {
+    return { bill_id: bill.id, state: "duplicate", tier: "none", match: null, tax_amount: bill.tax }
+  }
+
+  const vg = normGstin(bill.vendorGstin)
+  const sameVendor = vg ? candidates.filter((c) => !c._matched && c.supplierGstin === vg) : []
+
+  // Tier 1 — EXACT: inum + date + taxable all line up.
+  const exact = sameVendor.find((c) =>
+    c._ninum && c._ninum === bill._ninum && c._dkey === bill._dkey && valueClose(c.taxable, bill.taxable))
+  if (exact) return settle(exact, "matched_exact", "exact", bill)
+
+  // Tier 2 — FUZZY: invoice# normalized/tail match, or value+date within tolerance.
+  let best: { c: Candidate; score: number } | null = null
+  for (const c of sameVendor) {
+    const inumHit = c._ninum && c._ninum === bill._ninum ? 1
+      : c._tail && bill._tail && c._tail === bill._tail ? 0.8
+      : c._ninum && bill._ninum && (c._ninum.includes(bill._ninum) || bill._ninum.includes(c._ninum)) ? 0.6 : 0
+    const valHit = valueClose(c.taxable, bill.taxable) ? 1 : 0
+    const dateHit = c._dkey && bill._dkey && daysApart(c._dkey, bill._dkey) <= 5 ? 1 : 0
+    const score = inumHit * 2 + valHit + dateHit * 0.5
+    if (score > 0 && (!best || score > best.score)) best = { c, score }
+  }
+  if (best) {
+    const { c, score } = best
+    // Strong fuzzy: a real inum hit, or value+date both agree.
+    if (score >= 2 || (valueClose(c.taxable, bill.taxable) && c._dkey && bill._dkey && daysApart(c._dkey, bill._dkey) <= 5)) {
+      // Same invoice but the value is off beyond rounding → value_mismatch (still a match, but flag it).
+      if (!valueClose(c.taxable, bill.taxable)) return settle(c, "value_mismatch", "fuzzy", bill)
+      return settle(c, "matched_fuzzy", "fuzzy", bill)
+    }
+  }
+
+  // Tier 3 — AI. Build a candidate net: same-vendor first, then value-near across
+  // all vendors (covers a mis-extracted GSTIN). If there's NOTHING plausible, skip
+  // the AI call and auto-conclude the vendor hasn't filed.
+  const valueNear = candidates.filter((c) => !c._matched && c.supplierGstin !== vg && valueClose(c.taxable, bill.taxable) && daysApart(c._dkey, bill._dkey) <= 31)
+  const net = [...sameVendor, ...valueNear].slice(0, 12)
+
+  if (net.length === 0) {
+    // Vendor filed nothing matching → confident at-risk. AUTOMATED, not review.
+    return { bill_id: bill.id, state: "missing_in_2b", tier: "none", match: null, tax_amount: bill.tax }
+  }
+  if (ctx.aiCalls >= AI_CALL_CAP) {
+    return { bill_id: bill.id, state: "needs_review", tier: "none", match: null, tax_amount: bill.tax }
+  }
+
+  ctx.aiCalls++
+  const aiCands: AiMatchCandidate[] = net.map((c) => ({
+    id: c.id, supplierGstin: c.supplierGstin, supplierName: c.supplierName,
+    invoiceNumber: c.invoiceNo, invoiceDate: c.invoiceDate, taxable: c.taxable, tax: c.tax,
+  }))
+  let ai
+  try {
+    ai = await matchInvoiceAI({
+      vendorGstin: bill.vendorGstin, vendorName: bill.vendorName,
+      invoiceNumber: bill.invoiceNumber, invoiceDate: bill.invoiceDate,
+      taxable: bill.taxable, tax: bill.tax, total: bill.total,
+    }, aiCands)
+  } catch (e) {
+    console.error(`[reconcile] AI match failed for bill ${bill.id}:`, e instanceof Error ? e.message : e)
+    return { bill_id: bill.id, state: "needs_review", tier: "none", match: null, tax_amount: bill.tax }
+  }
+
+  const aiMeta = { verdict: ai.verdict, confidence: ai.confidence, reasoning: ai.reasoning, model: ai.model }
+  if (ai.verdict === "matched" && ai.matchedCandidateId) {
+    const c = net.find((x) => x.id === ai.matchedCandidateId)
+    if (c) { const f = settle(c, "matched_ai", "ai", bill); f.ai = aiMeta; return f }
+  }
+  if (ai.verdict === "no_match") {
+    // Confident the vendor didn't file THIS invoice → at-risk. AUTOMATED.
+    return { bill_id: bill.id, state: "missing_in_2b", tier: "ai", match: null, tax_amount: bill.tax, ai: aiMeta }
+  }
+  // unsure (or matched-without-valid-id, already downgraded) → the one review path.
+  return { bill_id: bill.id, state: "needs_review", tier: "ai", match: null, tax_amount: bill.tax, ai: aiMeta }
+}
+
+function settle(c: Candidate, state: ReconState, tier: Finding["tier"], bill: Bill): Finding {
+  c._matched = true
+  // A matched invoice that was rejected/pending in IMS isn't actually claimable.
+  const finalState: ReconState = c.imsStatus === "rejected" ? "ims_rejected" : state
+  return { bill_id: bill.id, state: finalState, tier, match: c, tax_amount: bill.tax || c.tax }
+}
+
+// ── orchestration ─────────────────────────────────────────────────────
+export interface ReconcileResult {
+  gstin: string
+  bills: number
+  findings: number
+  byState: Record<string, number>
+  aiCalls: number
+  unbooked: number
+}
+
+export async function reconcileForUser(userId: string): Promise<ReconcileResult> {
+  const supabase = createServerClient()
+  const tag = `[reconcile] user=${userId}`
+  const t0 = Date.now()
+
+  const { data: cred } = await supabase.from("gst_credentials").select("gstin").eq("user_id", userId).maybeSingle()
+  const ownGstin = cred?.gstin ? (normGstin(cred.gstin) ?? cred.gstin) : null
+  if (!ownGstin) { console.warn(`${tag} no GSTIN — skipping`); return { gstin: "", bills: 0, findings: 0, byState: {}, aiCalls: 0, unbooked: 0 } }
+
+  // Bills (inward purchases only).
+  const { data: billRows } = await supabase
+    .from("document_extractions")
+    .select("id, vendor_gstin, vendor_name, buyer_gstin, invoice_number, invoice_date, taxable_amount, cgst_amount, sgst_amount, igst_amount, cess_amount, total_amount, itc_scenario")
+    .eq("user_id", userId).is("deleted_at", null).eq("status", "done")
+
+  const bills: Bill[] = (billRows ?? [])
+    .filter((b) => {
+      const v = normGstin(b.vendor_gstin)
+      if (b.buyer_gstin && normGstin(b.buyer_gstin) === ownGstin) return true
+      return !!v && v !== ownGstin     // has a vendor that isn't us → a purchase
+    })
+    .map((b) => {
+      const tax = Number(b.cgst_amount ?? 0) + Number(b.sgst_amount ?? 0) + Number(b.igst_amount ?? 0) + Number(b.cess_amount ?? 0)
+      return {
+        id: b.id as string,
+        vendorGstin: b.vendor_gstin as string | null,
+        vendorName: b.vendor_name as string | null,
+        invoiceNumber: b.invoice_number as string | null,
+        invoiceDate: b.invoice_date as string | null,
+        taxable: Number(b.taxable_amount ?? 0),
+        tax: r2(tax),
+        total: b.total_amount === null ? null : Number(b.total_amount),
+        itcScenario: b.itc_scenario as string | null,
+        _ninum: normInum(b.invoice_number as string), _tail: digitTail(b.invoice_number as string), _dkey: dateKey(b.invoice_date as string),
+      }
+    })
+
+  // Candidate pool: 2B (all months) + 2A (live periods).
+  const [credit, { data: twoa }] = await Promise.all([
+    getCreditData(userId).catch(() => null),
+    supabase.from("gstr2a_snapshots").select("retperiod, raw_payload").eq("user_id", userId),
+  ])
+  const candidates: Candidate[] = [
+    ...(credit ? from2b(credit.invoices) : []),
+    ...((twoa ?? []).flatMap((r) => from2a(r.raw_payload, r.retperiod as string))),
+  ]
+  console.log(`${tag} ${bills.length} inward bills, ${candidates.length} candidates (2B+2A)`)
+
+  // Run the cascade.
+  const ctx = { aiCalls: 0 }
+  const findings: Finding[] = []
+  for (const bill of bills) findings.push(await reconcileBill(bill, candidates, ctx))
+
+  // Reverse pass — candidates never matched to a bill = unbooked (2B-side findings).
+  // (Only flag claimable 2B docs; skip rejected/pending which aren't ITC anyway.)
+  for (const c of candidates) {
+    if (c._matched) continue
+    if (c.source === "2b" && c.imsStatus === "rejected") continue
+    findings.push({ bill_id: null, state: "unbooked", tier: "none", match: c, tax_amount: c.tax })
+  }
+
+  // Persist (recompute model: clear + insert).
+  await supabase.from("reconciliation_results").delete().eq("user_id", userId)
+  if (findings.length) {
+    const rows = findings.map((f) => ({
+      user_id: userId,
+      gstin: ownGstin,
+      bill_id: f.bill_id,
+      state: f.state,
+      tier: f.tier,
+      match_source: f.match?.source ?? null,
+      matched_period: f.match?.period ?? null,
+      matched_ref: f.match?.id ?? null,
+      matched_supplier_gstin: f.match?.supplierGstin ?? null,
+      matched_supplier_name: f.match?.supplierName ?? null,
+      matched_inum: f.match?.invoiceNo ?? null,
+      matched_date: f.match?.invoiceDate ?? null,
+      matched_taxable: f.match?.taxable ?? null,
+      matched_tax: f.match?.tax ?? null,
+      tax_amount: r2(f.tax_amount),
+      ai_verdict: f.ai?.verdict ?? null,
+      ai_confidence: f.ai?.confidence ?? null,
+      ai_reasoning: f.ai?.reasoning ?? null,
+      ai_model: f.ai?.model ?? null,
+    }))
+    // chunked insert to stay well under payload limits
+    for (let i = 0; i < rows.length; i += 500) {
+      const { error } = await supabase.from("reconciliation_results").insert(rows.slice(i, i + 500))
+      if (error) throw new Error(`reconciliation_results insert failed: ${error.message}`)
+    }
+  }
+
+  const byState: Record<string, number> = {}
+  for (const f of findings) byState[f.state] = (byState[f.state] ?? 0) + 1
+  const unbooked = byState["unbooked"] ?? 0
+  console.log(`${tag} done in ${Date.now() - t0}ms — ${findings.length} findings, ${ctx.aiCalls} AI calls, states=${JSON.stringify(byState)}`)
+  return { gstin: ownGstin, bills: bills.length, findings: findings.length, byState, aiCalls: ctx.aiCalls, unbooked }
+}
+
+export async function reconcileByGstin(gstin: string): Promise<ReconcileResult> {
+  const supabase = createServerClient()
+  const { data } = await supabase.from("gst_credentials").select("user_id").eq("gstin", gstin.trim().toUpperCase()).maybeSingle()
+  if (!data?.user_id) throw new Error(`no GST session for ${gstin}`)
+  return reconcileForUser(data.user_id as string)
+}
+
+// ── Dashboard read ────────────────────────────────────────────────────
+export interface ReconSide {
+  name: string | null
+  gstin: string | null
+  invoiceNo: string | null
+  date: string | null
+  taxable: number | null
+  tax: number | null
+}
+export interface ReconFinding {
+  id: string
+  state: ReconState
+  tier: "exact" | "fuzzy" | "ai" | "none"
+  bill: ReconSide | null         // the purchase bill (null for unbooked)
+  matched: ReconSide | null      // the 2B/2A invoice (null for at-risk/review)
+  matchSource: "2b" | "2a" | null
+  taxAmount: number
+  aiReasoning: string | null     // internal context for a reviewer — NOT a score
+}
+export interface ReconView {
+  gstin: string | null
+  summary: {
+    totalBills: number
+    matched: number              // exact+fuzzy+ai (auto-resolved)
+    needsAttention: number       // value_mismatch + ims_rejected + duplicate
+    atRisk: number               // missing_in_2b (vendor didn't file)
+    atRiskTax: number
+    review: number               // needs_review (the only human queue)
+    unbooked: number             // 2B/2A invoices with no bill
+    reconciledPct: number        // matched / totalBills
+  }
+  atRisk: ReconFinding[]
+  review: ReconFinding[]
+  attention: ReconFinding[]      // value_mismatch / ims_rejected / duplicate
+  unbooked: ReconFinding[]
+  lastRun: string | null
+}
+
+const MATCHED = new Set<ReconState>(["matched_exact", "matched_fuzzy", "matched_ai"])
+const ATTENTION = new Set<ReconState>(["value_mismatch", "ims_rejected", "duplicate"])
+
+export async function getReconciliation(userId: string): Promise<ReconView> {
+  const supabase = createServerClient()
+  const { data } = await supabase
+    .from("reconciliation_results")
+    .select("id, state, tier, match_source, matched_supplier_gstin, matched_supplier_name, matched_inum, matched_date, matched_taxable, matched_tax, tax_amount, ai_reasoning, updated_at, bill:document_extractions(vendor_name, vendor_gstin, invoice_number, invoice_date, taxable_amount, cgst_amount, sgst_amount, igst_amount, cess_amount)")
+    .eq("user_id", userId)
+
+  const rows = data ?? []
+  const findings: (ReconFinding & { _state: ReconState })[] = rows.map((r: Record<string, any>) => {
+    const b = Array.isArray(r.bill) ? r.bill[0] : r.bill
+    const billSide: ReconSide | null = b ? {
+      name: b.vendor_name ?? null, gstin: b.vendor_gstin ?? null,
+      invoiceNo: b.invoice_number ?? null, date: b.invoice_date ?? null,
+      taxable: b.taxable_amount === null ? null : Number(b.taxable_amount),
+      tax: r2(Number(b.cgst_amount ?? 0) + Number(b.sgst_amount ?? 0) + Number(b.igst_amount ?? 0) + Number(b.cess_amount ?? 0)),
+    } : null
+    const matchedSide: ReconSide | null = r.matched_inum || r.matched_supplier_gstin ? {
+      name: r.matched_supplier_name ?? null, gstin: r.matched_supplier_gstin ?? null,
+      invoiceNo: r.matched_inum ?? null, date: r.matched_date ?? null,
+      taxable: r.matched_taxable === null ? null : Number(r.matched_taxable),
+      tax: r.matched_tax === null ? null : Number(r.matched_tax),
+    } : null
+    return {
+      id: r.id, state: r.state, _state: r.state, tier: r.tier,
+      bill: billSide, matched: matchedSide,
+      matchSource: r.match_source ?? null,
+      taxAmount: Number(r.tax_amount ?? 0),
+      aiReasoning: r.ai_reasoning ?? null,
+    }
+  })
+
+  let matched = 0, attention = 0, atRiskN = 0, atRiskTax = 0, review = 0, unbooked = 0
+  const atRiskArr: ReconFinding[] = [], reviewArr: ReconFinding[] = [], attentionArr: ReconFinding[] = [], unbookedArr: ReconFinding[] = []
+  for (const f of findings) {
+    if (MATCHED.has(f._state)) matched++
+    else if (f._state === "missing_in_2b") { atRiskN++; atRiskTax += f.taxAmount; atRiskArr.push(f) }
+    else if (f._state === "needs_review") { review++; reviewArr.push(f) }
+    else if (f._state === "unbooked") { unbooked++; unbookedArr.push(f) }
+    else if (ATTENTION.has(f._state)) { attention++; attentionArr.push(f) }
+  }
+  const totalBills = findings.filter((f) => f._state !== "unbooked").length
+  const lastRun = rows.reduce<string | null>((m, r: any) => (r.updated_at && (!m || r.updated_at > m) ? r.updated_at : m), null)
+
+  const sortByTax = (a: ReconFinding, b: ReconFinding) => b.taxAmount - a.taxAmount
+  return {
+    gstin: findings[0]?.matched?.gstin ?? findings[0]?.bill?.gstin ?? null,
+    summary: {
+      totalBills, matched, needsAttention: attention,
+      atRisk: atRiskN, atRiskTax: r2(atRiskTax), review, unbooked,
+      reconciledPct: totalBills > 0 ? Math.round((matched / totalBills) * 100) : 100,
+    },
+    atRisk: atRiskArr.sort(sortByTax),
+    review: reviewArr.sort(sortByTax),
+    attention: attentionArr.sort(sortByTax),
+    unbooked: unbookedArr.sort(sortByTax),
+    lastRun,
+  }
+}

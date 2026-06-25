@@ -13,6 +13,7 @@
 
 import { getCreditHistory } from "@/lib/gst/credit-history"
 import { getImsInbox } from "@/lib/gst/ims"
+import { getReconciliation } from "@/lib/gst/reconcile"
 import { createServerClient } from "@/lib/supabase/server"
 
 function r2(n: number): number { return Math.round(n * 100) / 100 }
@@ -40,10 +41,12 @@ export interface UnclaimedItc {
 
 export async function getUnclaimedItc(userId: string): Promise<UnclaimedItc> {
   const supabase = createServerClient()
-  const [history, ims, { data: twob }] = await Promise.all([
+  const [history, ims, { data: twob }, recon] = await Promise.all([
     getCreditHistory(userId),
     getImsInbox(userId),
     supabase.from("gstr2b_snapshots").select("rtnprd").eq("user_id", userId).eq("is_current", true).eq("status", "ready"),
+    // Defensive: reconciliation_results may not be populated/migrated yet → at-risk 0.
+    getReconciliation(userId).catch(() => null),
   ])
   const twobPeriods = new Set((twob ?? []).map((r) => r.rtnprd as string))
 
@@ -84,12 +87,11 @@ export async function getUnclaimedItc(userId: string): Promise<UnclaimedItc> {
     {
       key: "vendor_unfiled",
       label: "Vendor hasn't filed — at risk",
-      amount: 0,
-      count: null,
-      detail: "Bills in your books with no matching invoice in 2B/2A — the vendor likely hasn't filed. Detecting and chasing these needs bill↔2B reconciliation.",
-      cta: "Needs reconciliation",
-      tone: "gray",
-      needsRecon: true,
+      amount: r2(recon?.summary.atRiskTax ?? 0),
+      count: recon?.summary.atRisk ?? 0,
+      detail: "Bills you forwarded with no matching invoice in your 2B/2A — the vendor hasn't filed. Chase them before the deadline or this credit won't reach you.",
+      cta: "See Reconciliation",
+      tone: (recon?.summary.atRisk ?? 0) > 0 ? "amber" : "gray",
     },
   ]
 

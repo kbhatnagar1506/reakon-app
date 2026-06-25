@@ -292,3 +292,112 @@ export async function extractDocument(opts: {
 }
 
 export { normGstin }
+
+// ── AI invoice matching (reconciliation tier 3) ──────────────────────────────
+// Invoked ONLY when deterministic + fuzzy matching find no confident match.
+// Decides whether a purchase bill corresponds to one of a small set of candidate
+// GSTR-2B/2A invoices (filed by the supplier). Conservative by design: prefers
+// no_match / unsure over a wrong match. `confidence` is INTERNAL (logged) — never
+// surfaced to the user as a score; the UI conveys confidence through visibility.
+
+export interface AiMatchCandidate {
+  id: string                  // opaque id the caller maps back to its 2B/2A invoice
+  supplierGstin: string | null
+  supplierName?: string | null
+  invoiceNumber: string | null
+  invoiceDate: string | null  // any format — Gemini handles the comparison
+  taxable: number | null
+  tax: number | null
+}
+
+export interface AiMatchBill {
+  vendorGstin: string | null
+  vendorName?: string | null
+  invoiceNumber: string | null
+  invoiceDate: string | null
+  taxable: number | null
+  tax: number | null
+  total: number | null
+}
+
+export type AiMatchVerdict = "matched" | "no_match" | "unsure"
+export type AiMatchConfidence = "high" | "medium" | "low"
+
+export interface AiMatchResult {
+  matchedCandidateId: string | null
+  verdict: AiMatchVerdict
+  confidence: AiMatchConfidence
+  reasoning: string
+  model: string
+}
+
+const aiMatchSchema = {
+  type: Type.OBJECT,
+  properties: {
+    matched_candidate_id: { type: Type.STRING, nullable: true },
+    verdict:    { type: Type.STRING, enum: ["matched", "no_match", "unsure"] },
+    confidence: { type: Type.STRING, enum: ["high", "medium", "low"] },
+    reasoning:  { type: Type.STRING },
+  },
+  required: ["verdict", "confidence", "reasoning"],
+}
+
+const AI_MATCH_SYSTEM = `You reconcile a business's PURCHASE BILL against candidate invoices the government recorded in their GSTR-2B/2A (i.e. invoices the SUPPLIER filed). Decide whether the bill and exactly ONE candidate are THE SAME real-world invoice.
+
+They ARE the same invoice if they describe the same supplier and document, allowing for: invoice-number formatting/OCR differences (separators, prefixes, leading zeros, case), minor rounding in amounts (a few rupees), and different date formats for the same date.
+
+They are NOT the same if the supplier GSTIN differs, the taxable/tax values differ by more than rounding, or they are clearly different documents.
+
+Rules:
+- Be CONSERVATIVE. Return verdict "matched" only if you are genuinely confident it is the same invoice; in reasoning, name which fields align.
+- If no candidate is the same invoice, return "no_match" (the supplier likely hasn't filed it).
+- If genuinely ambiguous (a plausible candidate, but number/values don't clearly line up), return "unsure" — a human will check.
+- "confidence" reflects how sure you are of your verdict. NEVER invent a match to be helpful.
+- "matched_candidate_id" must be one of the provided candidate ids when verdict is "matched"; otherwise null.`
+
+export async function matchInvoiceAI(bill: AiMatchBill, candidates: AiMatchCandidate[]): Promise<AiMatchResult> {
+  const contents = [{
+    text: `BILL and CANDIDATES (JSON):\n${JSON.stringify({ bill, candidates }, null, 2)}\n\nReturn the match verdict as JSON.`,
+  }]
+  const config = {
+    systemInstruction: AI_MATCH_SYSTEM,
+    responseMimeType: "application/json",
+    responseSchema: aiMatchSchema,
+    temperature: 0,
+  }
+
+  let raw: string | undefined
+  let usedModel = MODEL
+  try {
+    const res = await client().models.generateContent({ model: MODEL, contents, config })
+    raw = res.text
+  } catch (err) {
+    console.error(`[gemini/match] ${MODEL} failed, retrying on ${MODEL_FALLBACK}:`, err)
+    usedModel = MODEL_FALLBACK
+    const res = await client().models.generateContent({ model: MODEL_FALLBACK, contents, config })
+    raw = res.text
+  }
+  if (!raw) throw new Error("Gemini match returned no content")
+
+  let parsed: Record<string, unknown>
+  try { parsed = JSON.parse(raw) } catch { throw new Error("Gemini match returned non-JSON output") }
+
+  let verdict = (["matched", "no_match", "unsure"].includes(parsed.verdict as string) ? parsed.verdict : "unsure") as AiMatchVerdict
+  const confidence = (["high", "medium", "low"].includes(parsed.confidence as string) ? parsed.confidence : "low") as AiMatchConfidence
+  let matchedCandidateId = typeof parsed.matched_candidate_id === "string" ? parsed.matched_candidate_id : null
+
+  // Safety guards: an id only counts on a "matched" verdict, and it must be a real
+  // candidate. A "matched" verdict with no valid id is downgraded to "unsure" — never
+  // let a hallucinated id become a silent match.
+  if (verdict !== "matched") matchedCandidateId = null
+  else if (!matchedCandidateId || !candidates.some((c) => c.id === matchedCandidateId)) { matchedCandidateId = null; verdict = "unsure" }
+
+  console.log(`[gemini/match] model=${usedModel} verdict=${verdict} conf=${confidence} candidates=${candidates.length} matched=${matchedCandidateId ?? "none"}`)
+  return {
+    matchedCandidateId,
+    verdict,
+    confidence,
+    reasoning: typeof parsed.reasoning === "string" ? parsed.reasoning : "",
+    model: usedModel,
+  }
+}

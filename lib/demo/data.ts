@@ -16,6 +16,7 @@ import type { ImsInbox, ImsInboxItem, ImsPortalStatus } from "@/lib/gst/ims"
 import type { Live2a } from "@/lib/gst/sync2a"
 import type { FilingStatus } from "@/lib/gst/periods"
 import type { UnclaimedItc } from "@/lib/gst/unclaimed"
+import type { ReconView } from "@/lib/gst/reconcile"
 
 // ── persona ───────────────────────────────────────────────────────────────────
 export const demoUser = {
@@ -660,15 +661,43 @@ export const demoUnclaimed: UnclaimedItc = (() => {
       {
         key: "vendor_unfiled",
         label: "Vendor hasn't filed — at risk",
-        amount: 0,
-        count: null,
-        detail: "Bills in your books with no matching invoice in 2B/2A — the vendor likely hasn't filed. Detecting and chasing these needs bill↔2B reconciliation.",
-        cta: "Needs reconciliation",
-        tone: "gray",
-        needsRecon: true,
+        amount: 14400,
+        count: 1,
+        detail: "Bills you forwarded with no matching invoice in your 2B/2A — the vendor hasn't filed. Chase them before the deadline or this credit won't reach you.",
+        cta: "See Reconciliation",
+        tone: "amber",
       },
     ],
     lost: demoCreditHistory.totals.lost,
     asOf: DEMO_SYNCED,
   }
 })()
+
+// ── Reconciliation (bill ↔ 2B/2A) — showcase: mostly matched + a couple exceptions ──
+export const demoReconcile: ReconView = {
+  gstin: demoGstin,
+  summary: { totalBills: 14, matched: 12, needsAttention: 0, atRisk: 1, atRiskTax: 14400, review: 1, unbooked: 2, reconciledPct: 86 },
+  atRisk: [
+    {
+      id: "rec-atrisk-1", state: "missing_in_2b", tier: "none", matchSource: null, taxAmount: 14400, aiReasoning: null,
+      bill: { name: "Skyline Hardware Pvt Ltd", gstin: "27AAFCS4521P1Z9", invoiceNo: "SKY/26-27/0442", date: "2026-05-22", taxable: 80000, tax: 14400 },
+      matched: null,
+    },
+  ],
+  review: [
+    {
+      id: "rec-review-1", state: "needs_review", tier: "ai", matchSource: null, taxAmount: 9180,
+      aiReasoning: "Invoice number and amount are close to a Tata Steel invoice in your 2B, but the date is 9 days apart — likely a different invoice. Worth a quick check.",
+      bill: { name: "Tata Steel Ltd", gstin: "27AAACT2727Q1ZW", invoiceNo: "TS-2026-5510", date: "2026-05-28", taxable: 51000, tax: 9180 },
+      matched: null,
+    },
+  ],
+  attention: [],
+  unbooked: [
+    { id: "rec-unb-1", state: "unbooked", tier: "none", matchSource: "2b", taxAmount: 7785, bill: null, aiReasoning: null,
+      matched: { name: "Reliance Digital Retail", gstin: "27AABCR1234K1Z9", invoiceNo: "RDR-99214", date: "28-05-2026", taxable: 43250, tax: 7785 } },
+    { id: "rec-unb-2", state: "unbooked", tier: "none", matchSource: "2b", taxAmount: 4779, bill: null, aiReasoning: null,
+      matched: { name: "Pidilite Industries", gstin: "27AAACP9090R1Z7", invoiceNo: "PID/2026/662", date: "27-05-2026", taxable: 26550, tax: 4779 } },
+  ],
+  lastRun: DEMO_SYNCED,
+}
