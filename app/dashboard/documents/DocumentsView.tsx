@@ -157,18 +157,22 @@ export default function DocumentsView({ initialDocs, demo = false }: { initialDo
   const [toDisplay, setToDisplay] = useState("")
   const [selected, setSelected] = useState<DocRow | null>(null)
 
-  // Stat strip — totals across all docs
+  // Stat strip — totals across all docs. Duplicates (same bill forwarded twice)
+  // are a re-send, not a distinct bill: they're excluded from the invoiced total
+  // and surfaced as a separate sub-count, so this matches Reconcile's totalBills
+  // (which also dedups duplicates out of its denominator).
   const stats = useMemo(() => {
-    let invoiced = 0, claimable = 0, blocked = 0
+    let invoiced = 0, claimable = 0, blocked = 0, duplicates = 0
     for (const d of docs) {
       const e = d.extraction
+      if (e?.itc_scenario === "duplicate") { duplicates++; continue }
       invoiced += e?.total_amount ?? 0
       if (e?.itc_scenario === "claimable_pending_connector") {
         claimable += e?.itc_amount ?? ((e?.cgst_amount ?? 0) + (e?.sgst_amount ?? 0) + (e?.igst_amount ?? 0) + (e?.cess_amount ?? 0))
       }
       if (e?.itc_scenario === "blocked") blocked++
     }
-    return { invoiced, claimable, blocked }
+    return { invoiced, claimable, blocked, duplicates }
   }, [docs])
 
   const filtered = useMemo(() => {
@@ -213,6 +217,7 @@ export default function DocumentsView({ initialDocs, demo = false }: { initialDo
           ) : (
             <p className="text-sm text-gray-400 mt-1">
               <span className="tabular-nums">{docs.length}</span> doc{docs.length !== 1 ? "s" : ""}
+              {stats.duplicates > 0 && <span className="tabular-nums text-gray-400"> · {stats.duplicates} duplicate{stats.duplicates !== 1 ? "s" : ""}</span>}
               {stats.invoiced > 0 && <span className="tabular-nums"> · {money(stats.invoiced)} invoiced</span>}
               {stats.claimable > 0 && <span className="tabular-nums text-emerald-600 font-medium"> · {money(stats.claimable)} claimable</span>}
               {stats.blocked > 0 && <span className="text-red-500"> · {stats.blocked} blocked</span>}

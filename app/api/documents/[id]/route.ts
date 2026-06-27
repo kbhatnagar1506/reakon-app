@@ -27,18 +27,23 @@ export async function DELETE(
 
     const now = new Date().toISOString()
 
+    // The PARENT documents row is the single source of truth for soft-delete —
+    // all read paths gate on documents.deleted_at — so this update MUST succeed.
     const { error } = await supabase
       .from("documents")
       .update({ deleted_at: now })
       .eq("id", id)
     if (error) throw new Error(error.message)
 
-    // Mirror the soft-delete onto the extraction so ITC aggregates (lib/itc/stats.ts)
-    // and the WhatsApp Q&A assistant stop counting this bill. The row is kept for audit.
-    await supabase
+    // Mirror the soft-delete onto the extraction so the two stay in sync. Read
+    // paths already treat the parent as authoritative, but a divergence here
+    // (parent deleted, extraction not) is exactly the bug that made deleted bills
+    // reappear — so its error is checked too, not swallowed.
+    const { error: extError } = await supabase
       .from("document_extractions")
       .update({ deleted_at: now })
       .eq("document_id", id)
+    if (extError) throw new Error(extError.message)
 
     return NextResponse.json({ status: "deleted" })
   } catch (err) {

@@ -5,6 +5,7 @@
 
 import { createServerClient } from "@/lib/supabase/server"
 import { periodLabel } from "@/lib/gst/overview"
+import { windowPeriods } from "@/lib/gst/window"
 
 export interface CreditInvoice {
   id: string                 // synthetic stable key: period|ctin|inum
@@ -154,6 +155,7 @@ export async function getCreditData(userId: string): Promise<CreditData> {
     .eq("user_id", userId)
     .eq("is_current", true)
     .eq("status", "ready")
+    .in("rtnprd", windowPeriods())
 
   const rows = data ?? []
   const invoices: CreditInvoice[] = []

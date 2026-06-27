@@ -3,8 +3,12 @@
 // All reads go through the service-role client; sums are done in JS (a user's
 // monthly bill volume is small enough that pulling itc_amount is cheap).
 //
-// Every query filters `deleted_at IS NULL`: a soft-deleted document (removed by
-// the user in the Documents UI) must not keep contributing to ITC tallies.
+// Every query filters out soft-deleted bills. The PARENT `documents.deleted_at`
+// is the single source of truth (via a `documents!inner(deleted_at)` join +
+// `documents.deleted_at IS NULL`), because the extraction's own deleted_at can
+// diverge from the parent; the extraction's own `deleted_at IS NULL` is kept as
+// a belt-and-braces filter. A soft-deleted document (removed by the user in the
+// Documents UI) must not keep contributing to ITC tallies.
 
 import { createServerClient } from "@/lib/supabase/server"
 
@@ -41,9 +45,10 @@ export async function monthlyClaimableItc(userId: string): Promise<Tally> {
   const supabase = createServerClient()
   const { data } = await supabase
     .from("document_extractions")
-    .select("itc_amount")
+    .select("itc_amount, documents!inner(deleted_at)")
     .eq("user_id", userId)
     .is("deleted_at", null)
+    .is("documents.deleted_at", null)
     .eq("itc_scenario", "claimable_pending_connector")
     .gte("created_at", istMonthStartIso())
   return sumAmount(data)
@@ -54,9 +59,10 @@ export async function monthlyBlockedTally(userId: string): Promise<Tally> {
   const supabase = createServerClient()
   const { data } = await supabase
     .from("document_extractions")
-    .select("itc_amount")
+    .select("itc_amount, documents!inner(deleted_at)")
     .eq("user_id", userId)
     .is("deleted_at", null)
+    .is("documents.deleted_at", null)
     .eq("itc_blocked", true)
     .gte("created_at", istMonthStartIso())
   return sumAmount(data)
@@ -67,9 +73,10 @@ export async function billCountToday(userId: string): Promise<number> {
   const supabase = createServerClient()
   const { count } = await supabase
     .from("document_extractions")
-    .select("*", { count: "exact", head: true })
+    .select("*, documents!inner(deleted_at)", { count: "exact", head: true })
     .eq("user_id", userId)
     .is("deleted_at", null)
+    .is("documents.deleted_at", null)
     .eq("status", "done")
     .gte("created_at", istDayStartIso())
   return count ?? 0
@@ -80,9 +87,10 @@ export async function vendorRunningTotal(userId: string, vendorName: string): Pr
   const supabase = createServerClient()
   const { data } = await supabase
     .from("document_extractions")
-    .select("itc_amount")
+    .select("itc_amount, documents!inner(deleted_at)")
     .eq("user_id", userId)
     .is("deleted_at", null)
+    .is("documents.deleted_at", null)
     .eq("itc_scenario", "claimable_pending_connector")
     .ilike("vendor_name", vendorName)
   return sumAmount(data)
@@ -93,9 +101,10 @@ export async function vendorBillCount(userId: string, vendorName: string): Promi
   const supabase = createServerClient()
   const { count } = await supabase
     .from("document_extractions")
-    .select("*", { count: "exact", head: true })
+    .select("*, documents!inner(deleted_at)", { count: "exact", head: true })
     .eq("user_id", userId)
     .is("deleted_at", null)
+    .is("documents.deleted_at", null)
     .eq("status", "done")
     .ilike("vendor_name", vendorName)
   return count ?? 0
@@ -106,9 +115,10 @@ export async function billCountThisMonth(userId: string): Promise<number> {
   const supabase = createServerClient()
   const { count } = await supabase
     .from("document_extractions")
-    .select("*", { count: "exact", head: true })
+    .select("*, documents!inner(deleted_at)", { count: "exact", head: true })
     .eq("user_id", userId)
     .is("deleted_at", null)
+    .is("documents.deleted_at", null)
     .eq("status", "done")
     .gte("created_at", istMonthStartIso())
   return count ?? 0
@@ -137,9 +147,10 @@ export async function monthlyFlaggedCount(userId: string): Promise<number> {
   const supabase = createServerClient()
   const { count } = await supabase
     .from("document_extractions")
-    .select("*", { count: "exact", head: true })
+    .select("*, documents!inner(deleted_at)", { count: "exact", head: true })
     .eq("user_id", userId)
     .is("deleted_at", null)
+    .is("documents.deleted_at", null)
     .eq("flagged_for_review", true)
     .gte("created_at", istMonthStartIso())
   return count ?? 0
@@ -156,9 +167,10 @@ export async function monthlyBlockedList(userId: string, limit = 8): Promise<Blo
   const supabase = createServerClient()
   const { data } = await supabase
     .from("document_extractions")
-    .select("vendor_name, itc_amount, blocked_category")
+    .select("vendor_name, itc_amount, blocked_category, documents!inner(deleted_at)")
     .eq("user_id", userId)
     .is("deleted_at", null)
+    .is("documents.deleted_at", null)
     .eq("itc_blocked", true)
     .gte("created_at", istMonthStartIso())
     .order("itc_amount", { ascending: false })

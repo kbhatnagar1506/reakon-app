@@ -4,6 +4,7 @@ import { useState } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 import { Loader2, RefreshCcw, ShieldCheck, AlertTriangle, ArrowRight } from "lucide-react"
+import { inr } from "@/lib/format"
 
 interface PeriodOverview {
   rtnprd: string
@@ -25,14 +26,6 @@ interface ItcOverview {
     itcUnavailable: number
   }
   latestPeriod: string | null
-}
-
-/** ₹ with Indian grouping, no decimals for headline figures. */
-function inr(n: number, decimals = 0): string {
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency", currency: "INR",
-    minimumFractionDigits: decimals, maximumFractionDigits: decimals,
-  }).format(n)
 }
 
 export default function ItcOverviewSection({ initial, demo = false, basePath = "/dashboard" }: {
@@ -67,7 +60,7 @@ export default function ItcOverviewSection({ initial, demo = false, basePath = "
     <div className="mt-6">
       <div className="flex items-center justify-between mb-4">
         <div>
-          <h2 className="text-lg font-semibold text-gray-900">Input Tax Credit — last 12 months</h2>
+          <h2 className="text-lg font-semibold text-gray-900">Input Tax Credit — last {totals.months} months</h2>
           <p className="text-sm text-gray-500 mt-0.5">
             From your GSTR-2B (supplier-filed inward supplies).
           </p>

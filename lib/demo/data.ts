@@ -256,6 +256,9 @@ export const demoReturns: GstReturns = {
     outputTax: r2(RAW.reduce((s, m) => s + m.outputTax, 0)),
     itcAvailable: r2(RAW.reduce((s, m) => s + m.itcAvail, 0)),
     itcClaimed: r2(RAW.reduce((s, m) => s + m.claimed, 0)),
+    // Per-period max(0, 2B available − 3B claimed) for FILED 3B periods within 16(4):
+    // only Mar (₹29,600) and Feb (₹25,800) are underclaimed → ₹55,400.
+    recoverable: r2(RAW.reduce((s, m) => s + (m.b3Filed ? Math.max(0, m.itcAvail - m.claimed) : 0), 0)),
   },
   latest: gstMonths[0],
   filingsComplete: gstMonths.filter((m) => m.sales?.filed && m.return3b?.filed).length,
@@ -658,16 +661,16 @@ export const demoUnclaimed: UnclaimedItc = (() => {
         cta: "Review in IMS",
         tone: "blue",
       },
-      {
-        key: "vendor_unfiled",
-        label: "Vendor hasn't filed — at risk",
-        amount: 14400,
-        count: 1,
-        detail: "Bills you forwarded with no matching invoice in your 2B/2A — the vendor hasn't filed. Chase them before the deadline or this credit won't reach you.",
-        cta: "See Reconciliation",
-        tone: "amber",
-      },
     ],
+    atRisk: {
+      key: "vendor_unfiled",
+      label: "At risk — vendor hasn't filed (not in recoverable total)",
+      amount: 14400,
+      count: 1,
+      detail: "Bills you forwarded with no matching invoice in your 2B/2A — the vendor hasn't filed. Chase them before the deadline or this credit won't reach you.",
+      cta: "See Reconciliation",
+      tone: "gray",
+    },
     lost: demoCreditHistory.totals.lost,
     asOf: DEMO_SYNCED,
   }

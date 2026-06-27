@@ -104,10 +104,14 @@ async function fetchRecentExtractions(userId: string, hint: string | null) {
     .select(
       "vendor_name, vendor_gstin, buyer_name, invoice_number, invoice_date, " +
       "document_type, direction, taxable_amount, cgst_amount, sgst_amount, " +
-      "igst_amount, cess_amount, total_amount, line_items, confidence, needs_review, status"
+      "igst_amount, cess_amount, total_amount, line_items, confidence, needs_review, status, " +
+      "documents!inner(deleted_at)"
     )
     .eq("user_id", userId)
     .is("deleted_at", null)
+    // Parent document is the source of truth for soft-delete (the extraction's
+    // own deleted_at can diverge); require it un-deleted too.
+    .is("documents.deleted_at", null)
     .eq("status", "done")
     .order("created_at", { ascending: false })
 

@@ -116,6 +116,16 @@ export default function Gstr2aView({ data, demo = false }: { data: Live2a; demo?
                 <span className="w-24 text-right text-xs text-gray-400 tabular-nums hidden lg:block">{s.lastFiled ?? "—"}</span>
               </div>
             ))}
+            {/* Footer total — renders the stored sum-then-round column totals so the
+                displayed total agrees with the "Tax (ITC in 2A)" KPI by construction
+                (per-row money() values are each rounded, so they can differ by ₹1). */}
+            <div className="flex items-center px-5 py-3 border-t border-gray-100 bg-gray-50/60">
+              <span className="flex-1 text-sm font-semibold text-gray-900">Total</span>
+              <span className="w-20 text-right text-sm font-semibold text-gray-900 tabular-nums hidden sm:block">{t.docs}</span>
+              <span className="w-28 text-right text-sm font-semibold text-gray-900 tabular-nums hidden md:block">{money(t.taxable)}</span>
+              <span className="w-28 text-right text-sm font-semibold text-gray-900 tabular-nums">{money(t.tax)}</span>
+              <span className="w-24 text-right hidden lg:block" />
+            </div>
           </div>
         </>
       )}

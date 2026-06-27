@@ -11,6 +11,7 @@
 
 import { createServerClient } from "@/lib/supabase/server"
 import { periodLabel } from "@/lib/gst/overview"
+import { windowPeriods } from "@/lib/gst/window"
 
 export interface CreditMonth {
   period: string            // MMYYYY
@@ -61,15 +62,16 @@ function deadlineFor(period: string): Date {
 
 export async function getCreditHistory(userId: string, now: Date = new Date()): Promise<CreditHistory> {
   const supabase = createServerClient()
+  const window = windowPeriods(now)
   const [{ data: twob }, { data: threeb }] = await Promise.all([
     supabase
       .from("gstr2b_snapshots")
       .select("rtnprd, itc_available, total_docs, fetched_at")
-      .eq("user_id", userId).eq("is_current", true).eq("status", "ready"),
+      .eq("user_id", userId).eq("is_current", true).eq("status", "ready").in("rtnprd", window),
     supabase
       .from("gstr3b_summaries")
       .select("retperiod, claimed_total, filed")
-      .eq("user_id", userId).eq("is_current", true),
+      .eq("user_id", userId).eq("is_current", true).in("retperiod", window),
   ])
 
   const claimedByPeriod = new Map<string, number>()

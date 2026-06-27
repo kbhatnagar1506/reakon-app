@@ -21,6 +21,9 @@ import { getProvider } from "@/lib/gst"
 import { GstError } from "@/lib/gst/errors"
 import { loadContext } from "@/lib/gst/auth"
 import { IMS_SECTIONS, type ImsSection, type ImsActionCode, type ImsSaveRecord, type ImsSaveState, type ImsStatusResult } from "@/lib/gst/types"
+import { getPeriod2bInvoices } from "@/lib/gst/invoices"
+import { inWindow } from "@/lib/gst/window"
+import { normGstin } from "@/lib/gemini"
 
 export type ImsPortalStatus = "no_action" | "accepted" | "rejected" | "pending"
 export type ImsPushState = "none" | "pending" | "pushing" | "pushed" | "failed"
@@ -552,8 +555,9 @@ export interface ImsInboxItem {
   deadline?: string | null
   /** True when that cut-off is already past (deemed-accepted, or stuck if 2B paused). */
   pastCutoff?: boolean
-  /** True when this invoice's period already HAS a generated 2B → it's been deemed-accepted
-   *  into that 2B (settled/done), not "stuck waiting". */
+  /** True when THIS supplier invoice is actually a member of its period's generated 2B
+   *  (a real per-invoice membership test, not just "the period has a 2B") → it's been
+   *  deemed-accepted into that 2B (settled/done), not "stuck waiting". */
   settledIn2b?: boolean
   fetchedAt: string | null
 }
@@ -585,9 +589,30 @@ function imsDeadlineFor(period: string | null | undefined): Date | null {
   return new Date(Date.UTC(ny, nm - 1, 14))
 }
 
-function toItem(r: ImsRow, now: Date, twobPeriods: Set<string>): ImsInboxItem {
+// ── Per-invoice 2B membership ────────────────────────────────────────
+// "Settled / deemed-accepted into a 2B" is a real membership test: does THIS
+// supplier invoice actually appear in that period's generated 2B invoice list?
+// Period-level 2B existence is NOT enough — a no-action invoice can sit in a
+// period whose 2B exists yet not be one of its docs (e.g. the supplier filed it
+// late, or it landed in a section the 2B hasn't pulled). The member key mirrors
+// the reconcile engine's normalization exactly (normGstin from @/lib/gemini with
+// raw-GSTIN fallback + a local normInum matching reconcile.ts's rule) so IMS and
+// Reconcile agree on what "the same invoice" means.
+
+/** Strip an invoice number to alphanumerics, uppercased — matches reconcile.ts. */
+function normInum(s: string | null | undefined): string {
+  return (s ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "")
+}
+/** Membership key: normalized supplier GSTIN (raw fallback) + normalized inum. */
+function memberKey(gstin: string | null | undefined, inum: string | null | undefined): string {
+  return `${normGstin(gstin ?? null) ?? String(gstin ?? "")}|${normInum(inum)}`
+}
+
+function toItem(r: ImsRow, now: Date, memberByPeriod: Map<string, Set<string>>): ImsInboxItem {
   const igst = Number(r.igst ?? 0), cgst = Number(r.cgst ?? 0), sgst = Number(r.sgst ?? 0), cess = Number(r.cess ?? 0)
   const deadline = imsDeadlineFor(r.source_rtnprd)
+  const memberSet = r.source_rtnprd ? memberByPeriod.get(r.source_rtnprd) : undefined
+  const settledIn2b = memberSet ? memberSet.has(memberKey(r.supplier_gstin, r.doc_number)) : false
   return {
     id: r.id,
     section: r.section,
@@ -609,21 +634,43 @@ function toItem(r: ImsRow, now: Date, twobPeriods: Set<string>): ImsInboxItem {
     pushError: r.push_error,
     deadline: deadline ? deadline.toISOString() : null,
     pastCutoff: deadline ? deadline.getTime() < now.getTime() : false,
-    settledIn2b: r.source_rtnprd ? twobPeriods.has(r.source_rtnprd) : false,
+    settledIn2b,
     fetchedAt: r.fetched_at,
   }
 }
 
 export async function getImsInbox(userId: string): Promise<ImsInbox> {
   const supabase = createServerClient()
-  const [{ data }, { data: twob }] = await Promise.all([
-    supabase.from("ims_invoices").select("*").eq("user_id", userId).order("fetched_at", { ascending: false }).limit(2000),
-    supabase.from("gstr2b_snapshots").select("rtnprd").eq("user_id", userId).eq("is_current", true).eq("status", "ready"),
-  ])
-  const twobPeriods = new Set((twob ?? []).map((r) => r.rtnprd as string))
-  const rows = (data ?? []) as ImsRow[]
   const now = new Date()
-  const items = rows.map((r) => toItem(r, now, twobPeriods))
+
+  const { data } = await supabase
+    .from("ims_invoices").select("*").eq("user_id", userId)
+    .order("fetched_at", { ascending: false }).limit(2000)
+  const rows = (data ?? []) as ImsRow[]
+
+  // Build a per-invoice 2B membership set for every period our inbox actually
+  // references that ALSO has a generated 2B. We test true membership (this exact
+  // supplier invoice is one of the 2B's docs) instead of mere period existence —
+  // that's what makes "settled / deemed-accepted" honest and consistent with
+  // Reconcile. Only in-window periods can settle (the out-of-window seed 2B must
+  // never falsely mark anything accepted).
+  const relevantPeriods = [
+    ...new Set(
+      rows
+        .map((r) => r.source_rtnprd)
+        .filter((p): p is string => !!p && inWindow(p, now)),
+    ),
+  ]
+  const memberByPeriod = new Map<string, Set<string>>()
+  await Promise.all(
+    relevantPeriods.map(async (period) => {
+      const invoices = await getPeriod2bInvoices(userId, period)
+      if (!invoices.length) return // no ready 2B for this period → nothing settles
+      memberByPeriod.set(period, new Set(invoices.map((i) => memberKey(i.supplierGstin, i.invoiceNo))))
+    }),
+  )
+
+  const items = rows.map((r) => toItem(r, now, memberByPeriod))
 
   let accepted = 0, rejected = 0, pending = 0, noAction = 0, queued = 0, taxAtRisk = 0
   let pastCutoffCount = 0, pastCutoffTax = 0
@@ -636,8 +683,8 @@ export async function getImsInbox(userId: string): Promise<ImsInbox> {
     else if (it.portalStatus === "pending") pending++
     else if (it.desiredAction === null) {
       // Portal no-action, no queued choice. Three cases:
-      //  - settled : its period already HAS a 2B → deemed-accepted into it, done (not waiting)
-      //  - stuck   : past cut-off but NO 2B yet → genuinely waiting (e.g. a 3B backlog)
+      //  - settled : this invoice IS a member of its period's generated 2B → deemed-accepted into it, done (not waiting)
+      //  - stuck   : past cut-off but NOT in any generated 2B yet → genuinely waiting (e.g. a 3B backlog)
       //  - upcoming: cut-off still ahead → act before its deadline
       if (it.settledIn2b) { settledCount++; settledTax += it.tax }
       else if (it.pastCutoff) { pastCutoffCount++; pastCutoffTax += it.tax }

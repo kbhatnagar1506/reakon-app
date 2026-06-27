@@ -11,6 +11,7 @@ import { createServerClient } from "@/lib/supabase/server"
 import { getProvider } from "@/lib/gst"
 import { GstError } from "@/lib/gst/errors"
 import { loadContext } from "@/lib/gst/auth"
+import { inWindow } from "@/lib/gst/window"
 
 function num(v: unknown): number {
   const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : 0
@@ -199,8 +200,12 @@ export async function getLive2a(userId: string): Promise<Live2a> {
   const rows = (data ?? []) as Snap2aRow[]
 
   const available = rows.map((r) => ({ period: r.retperiod, label: periodLabel(r.retperiod), docs: Number(r.total_docs ?? 0) }))
-  // Prefer the most recent period that actually has docs; else the newest (empty) one.
-  const chosen = rows.find((r) => Number(r.total_docs ?? 0) > 0) ?? rows[0] ?? null
+  // Prefer the most recent IN-WINDOW period that actually has docs; this keeps stale
+  // out-of-window 2A periods (rows are MMYYYY-sorted desc) from surfacing on the live
+  // view. Fall back to the newest in-window row, then the newest row overall.
+  const inWin = rows.filter((r) => inWindow(r.retperiod))
+  const chosen = inWin.find((r) => Number(r.total_docs ?? 0) > 0)
+    ?? inWin[0] ?? rows.find((r) => Number(r.total_docs ?? 0) > 0) ?? rows[0] ?? null
 
   if (!chosen) {
     return { gstin: rows[0]?.gstin ?? null, period: null, label: null, lastRefreshed: null,

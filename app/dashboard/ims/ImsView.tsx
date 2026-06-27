@@ -263,11 +263,12 @@ export default function ImsView({ inbox, demo = false }: { inbox: ImsInbox; demo
         </div>
       )}
 
-      {/* Already settled — period's 2B is generated, so these were deemed-accepted (nothing to do) */}
+      {/* Already settled — each of these invoices is actually present in its period's
+          generated 2B, so it was deemed-accepted into it (nothing to do) */}
       {(c.settledCount ?? 0) > 0 && (
         <p className="mb-5 -mt-1 text-xs text-gray-400 flex items-center gap-1.5">
           <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 flex-shrink-0" />
-          {c.settledCount} more invoice{c.settledCount === 1 ? "" : "s"} ({money(c.settledTax ?? 0)}) already deemed-accepted into a generated 2B — nothing to do.
+          {c.settledCount} more invoice{c.settledCount === 1 ? "" : "s"} ({money(c.settledTax ?? 0)}) already in a generated 2B — deemed-accepted, nothing to do.
         </p>
       )}
 
@@ -466,11 +467,11 @@ function Row({
             Push failed
           </span>
         ) : it.portalStatus === "no_action" && it.settledIn2b ? (
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200" title={`Deemed-accepted into the ${fmtPeriod(it.sourceRtnprd) ?? "filed-period"} 2B`}>
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full border bg-emerald-50 text-emerald-700 border-emerald-200" title={`This invoice is in your ${fmtPeriod(it.sourceRtnprd) ?? "filed-period"} 2B — deemed-accepted into it`}>
             <CheckCircle2 className="w-3 h-3" /> In 2B
           </span>
         ) : it.portalStatus === "no_action" && it.pastCutoff ? (
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full border bg-orange-50 text-orange-700 border-orange-200" title={`Filed in ${fmtPeriod(it.sourceRtnprd) ?? "a later period"} — that month's 2B hasn't generated yet`}>
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full border bg-orange-50 text-orange-700 border-orange-200" title={`Past its cut-off but not yet in your ${fmtPeriod(it.sourceRtnprd) ?? "filed-period"} 2B — that 2B hasn't generated (or hasn't pulled this doc) yet`}>
             <Clock className="w-3 h-3" /> Past cut-off
           </span>
         ) : (

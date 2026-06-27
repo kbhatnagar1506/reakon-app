@@ -29,20 +29,33 @@ export default function UnclaimedItcSection({ unclaimed }: { unclaimed: Unclaime
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
                 <p className="text-sm font-semibold text-gray-900">{b.label}</p>
-                {b.needsRecon && (
-                  <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-gray-100 text-gray-500 uppercase tracking-wide">needs reconciliation</span>
-                )}
                 {b.count != null && <span className="text-[11px] text-gray-400">{b.count} {b.count === 1 ? "item" : "items"}</span>}
               </div>
               <p className="text-xs text-gray-500 mt-0.5 leading-relaxed">{b.detail}</p>
             </div>
             <div className="text-right flex-shrink-0">
-              <p className={`text-base font-bold tabular-nums ${TONE[b.tone].amt}`}>{b.needsRecon ? "—" : money(b.amount)}</p>
+              <p className={`text-base font-bold tabular-nums ${TONE[b.tone].amt}`}>{money(b.amount)}</p>
               <p className="text-[11px] text-gray-400">{b.cta}</p>
             </div>
           </div>
         ))}
       </div>
+      {unclaimed.atRisk && (
+        <div className="px-5 py-3 bg-gray-50/60 border-t border-gray-50 flex items-start gap-3">
+          <span className={`mt-1.5 w-2 h-2 rounded-full flex-shrink-0 ${TONE[unclaimed.atRisk.tone].dot}`} />
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <p className="text-sm font-medium text-gray-500">{unclaimed.atRisk.label}</p>
+              {unclaimed.atRisk.count != null && <span className="text-[11px] text-gray-400">{unclaimed.atRisk.count} {unclaimed.atRisk.count === 1 ? "item" : "items"}</span>}
+            </div>
+            <p className="text-xs text-gray-400 mt-0.5 leading-relaxed">{unclaimed.atRisk.detail}</p>
+          </div>
+          <div className="text-right flex-shrink-0">
+            <p className={`text-base font-semibold tabular-nums ${TONE[unclaimed.atRisk.tone].amt}`}>{money(unclaimed.atRisk.amount)}</p>
+            <p className="text-[11px] text-gray-400">{unclaimed.atRisk.cta}</p>
+          </div>
+        </div>
+      )}
       {unclaimed.lost > 0 && (
         <div className="px-5 py-2.5 bg-gray-50/60 text-xs text-gray-500 flex items-center justify-between">
           <span>Lost — Section 16(4) deadline passed</span>

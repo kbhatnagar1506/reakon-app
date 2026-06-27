@@ -12,18 +12,9 @@ import {
 } from "lucide-react"
 import type { CreditData, CreditInvoice, ImsStatus } from "@/lib/gst/invoices"
 import type { CreditHistory, CreditMonth } from "@/lib/gst/credit-history"
+import { inr, inrCompact } from "@/lib/format"
 
 // ── formatters ──────────────────────────────────────────────────────────────
-const inr = (n: number) =>
-  new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(n)
-
-function inrCompact(n: number): string {
-  if (n >= 1e7) return `₹${(n / 1e7).toFixed(2)}Cr`
-  if (n >= 1e5) return `₹${(n / 1e5).toFixed(2)}L`
-  if (n >= 1e3) return `₹${(n / 1e3).toFixed(1)}K`
-  return `₹${Math.round(n)}`
-}
-
 function fmtSynced(iso: string | null): string {
   if (!iso) return "never"
   return new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
@@ -174,7 +165,7 @@ export default function CreditDashboard({ data, history, gstin, demo = false }: 
           <h1 className="text-2xl font-semibold text-gray-900">Input Tax Credit</h1>
           <p className="text-sm text-gray-500 mt-1">
             {gstin && <span className="font-medium text-gray-700">{gstin}</span>}
-            {gstin && " · "}12 months of GSTR-2B · synced {fmtSynced(data.lastSynced)}
+            {gstin && " · "}{kpis.months} months of GSTR-2B · synced {fmtSynced(data.lastSynced)}
           </p>
         </div>
         {!demo && (
@@ -230,7 +221,7 @@ export default function CreditDashboard({ data, history, gstin, demo = false }: 
 
           {/* KPIs — Claimable vs Claimed, At Risk, Lost */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
-            <Kpi label="Claimable" value={inrCompact(history.totals.claimable)} sub={`${kpis.invoiceCount} invoices · ${kpis.months} mo`} Icon={Wallet} accent />
+            <Kpi label="Claimable" value={inr(history.totals.claimable)} sub={`${kpis.invoiceCount} invoices · ${kpis.months} mo`} Icon={Wallet} accent />
             <Kpi label="Claimed" value={inrCompact(history.totals.claimed)} sub="filed in GSTR-3B" Icon={CheckCircle2} />
             <Kpi label="At risk" value={inrCompact(history.totals.atRisk)} sub="unclaimed, still in time" Icon={AlertTriangle} />
             <Kpi label="Lost" value={inrCompact(history.totals.lost)} sub="deadline passed" Icon={ShieldAlert} />

@@ -2,6 +2,7 @@
 // ready snapshots (cheap roll-up columns — no jsonb scan) and aggregates them.
 
 import { createServerClient } from "@/lib/supabase/server"
+import { windowPeriods } from "@/lib/gst/window"
 
 export interface PeriodOverview {
   rtnprd: string          // MMYYYY
@@ -51,6 +52,7 @@ export async function getItcOverview(userId: string): Promise<ItcOverview> {
     .eq("user_id", userId)
     .eq("is_current", true)
     .eq("status", "ready")
+    .in("rtnprd", windowPeriods())
 
   const rows = data ?? []
   const periods: PeriodOverview[] = rows

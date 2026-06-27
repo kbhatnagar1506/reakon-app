@@ -12,6 +12,7 @@
 import { createServerClient } from "@/lib/supabase/server"
 import { getCreditData, type CreditInvoice, type ImsStatus } from "@/lib/gst/invoices"
 import { matchInvoiceAI, normGstin, type AiMatchCandidate } from "@/lib/gemini"
+import { windowPeriods } from "@/lib/gst/window"
 
 // ── normalization ─────────────────────────────────────────────────────
 function normInum(s: string | null | undefined): string {
@@ -254,11 +255,15 @@ export async function reconcileForUser(userId: string): Promise<ReconcileResult>
   const ownGstin = cred?.gstin ? (normGstin(cred.gstin) ?? cred.gstin) : null
   if (!ownGstin) { console.warn(`${tag} no GSTIN — skipping`); return { gstin: "", bills: 0, findings: 0, byState: {}, aiCalls: 0, unbooked: 0 } }
 
-  // Bills (inward purchases only).
+  // Bills (inward purchases only). Join to the PARENT document and require it
+  // un-deleted: the parent `documents.deleted_at` is the single source of truth
+  // for soft-delete (the extraction's own deleted_at can diverge), mirroring
+  // lib/documents.ts.
   const { data: billRows } = await supabase
     .from("document_extractions")
-    .select("id, vendor_gstin, vendor_name, buyer_gstin, invoice_number, invoice_date, taxable_amount, cgst_amount, sgst_amount, igst_amount, cess_amount, total_amount, itc_scenario")
+    .select("id, vendor_gstin, vendor_name, buyer_gstin, invoice_number, invoice_date, taxable_amount, cgst_amount, sgst_amount, igst_amount, cess_amount, total_amount, itc_scenario, documents!inner(deleted_at)")
     .eq("user_id", userId).is("deleted_at", null).eq("status", "done")
+    .is("documents.deleted_at", null)
 
   const bills: Bill[] = (billRows ?? [])
     .filter((b) => {
@@ -282,10 +287,15 @@ export async function reconcileForUser(userId: string): Promise<ReconcileResult>
       }
     })
 
-  // Candidate pool: 2B (all months) + 2A (live periods).
+  // Candidate pool: 2B (all months) + 2A (rolling-window periods only).
+  // The 2A read is window-filtered so stale/out-of-window seed snapshots
+  // (e.g. the 052025 seed) can't surface as phantom "unbooked" findings.
+  // (Full lifecycle gating — is_current/status on gstr2a_snapshots — needs a
+  // migration; this window filter is the code-only mitigation.)
+  const periods = windowPeriods()
   const [credit, { data: twoa }] = await Promise.all([
     getCreditData(userId).catch(() => null),
-    supabase.from("gstr2a_snapshots").select("retperiod, raw_payload").eq("user_id", userId),
+    supabase.from("gstr2a_snapshots").select("retperiod, raw_payload").eq("user_id", userId).in("retperiod", periods),
   ])
   const candidates: Candidate[] = [
     ...(credit ? from2b(credit.invoices) : []),
@@ -400,10 +410,18 @@ export async function getReconciliation(userId: string): Promise<ReconView> {
   const supabase = createServerClient()
   const { data } = await supabase
     .from("reconciliation_results")
-    .select("id, state, tier, match_source, matched_supplier_gstin, matched_supplier_name, matched_inum, matched_date, matched_taxable, matched_tax, tax_amount, ai_reasoning, updated_at, bill:document_extractions(vendor_name, vendor_gstin, invoice_number, invoice_date, taxable_amount, cgst_amount, sgst_amount, igst_amount, cess_amount)")
+    .select("id, state, tier, match_source, matched_period, matched_supplier_gstin, matched_supplier_name, matched_inum, matched_date, matched_taxable, matched_tax, tax_amount, ai_reasoning, updated_at, bill:document_extractions(vendor_name, vendor_gstin, invoice_number, invoice_date, taxable_amount, cgst_amount, sgst_amount, igst_amount, cess_amount)")
     .eq("user_id", userId)
 
-  const rows = data ?? []
+  // Drop any already-persisted findings whose portal match is OUT of the rolling
+  // window (e.g. seed 042025/052025 rows left in reconciliation_results from a
+  // prior run). A finding with NO matched_period is a bill-side result
+  // (missing_in_2b / duplicate / needs_review) and is always kept.
+  const winSet = new Set(windowPeriods())
+  const rows = (data ?? []).filter((r: Record<string, any>) => {
+    const p = r.matched_period as string | null
+    return !p || winSet.has(p)
+  })
   const findings: (ReconFinding & { _state: ReconState })[] = rows.map((r: Record<string, any>) => {
     const b = Array.isArray(r.bill) ? r.bill[0] : r.bill
     const billSide: ReconSide | null = b ? {

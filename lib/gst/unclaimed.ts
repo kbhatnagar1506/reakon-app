@@ -2,19 +2,18 @@
 // credit across the stores we already have — WITHOUT double-counting:
 //
 //   A. In your 2B, not yet claimed in 3B   (credit-history "at risk", 16(4) live)
-//   B. Supplier-filed, not yet in your 2B  (IMS no-action/pending for periods whose
+//   B. Supplier-filed, not yet in your 2B  (IMS no-action past cut-off whose period's
 //                                           2B isn't generated — e.g. a 3B backlog)
-//   C. Vendor hasn't filed                 (bills in books, missing in 2B/2A)
-//                                           — ⚠ NEEDS the reconciliation engine
+//   C. Vendor hasn't filed                 (recon at-risk: bills in books, missing in 2B/2A)
 //
 // A and B are disjoint (B only counts periods with NO generated 2B, so it can't
-// overlap A which lives inside generated 2B). C stays a labelled placeholder until
-// register↔2B reconciliation lands.
+// overlap A which lives inside generated 2B), and both feed "Recoverable now".
+// C is NOT recoverable yet (the credit doesn't exist until the vendor files), so it
+// sits OUTSIDE the headline as a distinct at-risk sub-row.
 
 import { getCreditHistory } from "@/lib/gst/credit-history"
 import { getImsInbox } from "@/lib/gst/ims"
 import { getReconciliation } from "@/lib/gst/reconcile"
-import { createServerClient } from "@/lib/supabase/server"
 
 function r2(n: number): number { return Math.round(n * 100) / 100 }
 
@@ -28,43 +27,38 @@ export interface UnclaimedBucket {
   detail: string
   cta: string
   tone: BucketTone
-  needsRecon?: boolean
 }
 
 export interface UnclaimedItc {
-  /** Sum of the actionable buckets (A + B). Excludes lost + the recon placeholder. */
+  /** Sum of the actionable buckets (A + B) — the "Recoverable now" headline. */
   totalClaimable: number
+  /** A + B only — these rows sum to totalClaimable. */
   buckets: UnclaimedBucket[]
+  /** C — vendor hasn't filed (recon at-risk). NOT in totalClaimable; rendered as a
+   *  distinct at-risk sub-row. null when the reconciliation engine has no data yet. */
+  atRisk: UnclaimedBucket | null
   lost: number
   asOf: string | null
 }
 
 export async function getUnclaimedItc(userId: string): Promise<UnclaimedItc> {
-  const supabase = createServerClient()
-  const [history, ims, { data: twob }, recon] = await Promise.all([
+  const [history, ims, recon] = await Promise.all([
     getCreditHistory(userId),
     getImsInbox(userId),
-    supabase.from("gstr2b_snapshots").select("rtnprd").eq("user_id", userId).eq("is_current", true).eq("status", "ready"),
     // Defensive: reconciliation_results may not be populated/migrated yet → at-risk 0.
     getReconciliation(userId).catch(() => null),
   ])
-  const twobPeriods = new Set((twob ?? []).map((r) => r.rtnprd as string))
 
   // A — available in 2B but not claimed in 3B (still within 16(4)).
   const inBnotClaimed = r2(history.totals.atRisk)
   const aCount = history.months.filter((m) => m.atRisk > 0).length
 
-  // B — supplier filed (IMS no-action/pending) for periods with NO generated 2B yet.
-  let bAmount = 0, bCount = 0
-  for (const it of ims.items) {
-    const actionable = it.portalStatus === "no_action" || it.portalStatus === "pending"
-    if (actionable && !twobPeriods.has(it.sourceRtnprd ?? "")) {
-      bAmount += it.tax
-      bCount++
-    }
-  }
-  bAmount = r2(bAmount)
+  // B — supplier filed but not yet in your 2B. ONE definition shared with IMS: the
+  // "past cut-off, no 2B generated" bucket (no_action AND !settledIn2b AND pastCutoff).
+  const bAmount = r2(ims.counts.pastCutoffTax ?? 0)
+  const bCount = ims.counts.pastCutoffCount ?? 0
 
+  // A + B — these feed the "Recoverable now" headline and MUST sum to it.
   const buckets: UnclaimedBucket[] = [
     {
       key: "pending_3b",
@@ -84,20 +78,26 @@ export async function getUnclaimedItc(userId: string): Promise<UnclaimedItc> {
       cta: "Review in IMS",
       tone: "blue",
     },
-    {
-      key: "vendor_unfiled",
-      label: "Vendor hasn't filed — at risk",
-      amount: r2(recon?.summary.atRiskTax ?? 0),
-      count: recon?.summary.atRisk ?? 0,
-      detail: "Bills you forwarded with no matching invoice in your 2B/2A — the vendor hasn't filed. Chase them before the deadline or this credit won't reach you.",
-      cta: "See Reconciliation",
-      tone: (recon?.summary.atRisk ?? 0) > 0 ? "amber" : "gray",
-    },
   ]
+
+  // C — vendor hasn't filed. NOT recoverable yet (the credit doesn't exist until the
+  // vendor files), so it sits OUTSIDE "Recoverable now" as a distinct at-risk sub-row.
+  const atRiskTax = r2(recon?.summary.atRiskTax ?? 0)
+  const atRiskCount = recon?.summary.atRisk ?? 0
+  const atRisk: UnclaimedBucket | null = atRiskCount > 0 ? {
+    key: "vendor_unfiled",
+    label: "At risk — vendor hasn't filed (not in recoverable total)",
+    amount: atRiskTax,
+    count: atRiskCount,
+    detail: "Bills you forwarded with no matching invoice in your 2B/2A — the vendor hasn't filed. Chase them before the deadline or this credit won't reach you.",
+    cta: "See Reconciliation",
+    tone: "gray",
+  } : null
 
   return {
     totalClaimable: r2(inBnotClaimed + bAmount),
     buckets,
+    atRisk,
     lost: r2(history.totals.lost),
     asOf: history.lastSynced,
   }

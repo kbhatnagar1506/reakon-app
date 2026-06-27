@@ -11,20 +11,9 @@ import {
 } from "lucide-react"
 import type { GstReturns, GstMonth, MonthInvoices, SalesInvoice, UploadInvoice } from "@/lib/gst/returns"
 import type { CreditInvoice } from "@/lib/gst/invoices"
+import { inr, inrCompact } from "@/lib/format"
 
 // ── formatters ──────────────────────────────────────────────────────────────
-const inr = (n: number) =>
-  new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(n)
-
-function inrCompact(n: number): string {
-  const a = Math.abs(n)
-  const s = n < 0 ? "-" : ""
-  if (a >= 1e7) return `${s}₹${(a / 1e7).toFixed(2)}Cr`
-  if (a >= 1e5) return `${s}₹${(a / 1e5).toFixed(2)}L`
-  if (a >= 1e3) return `${s}₹${(a / 1e3).toFixed(1)}K`
-  return `${s}₹${Math.round(a)}`
-}
-
 function fmtSynced(iso: string | null): string {
   if (!iso) return "never"
   return new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
@@ -110,9 +99,11 @@ export default function GstView({ returns, gstin, legalName, demo = false, demoI
   const [invoicesPeriod, setInvoicesPeriod] = useState<string | null>(null)
   const openMonth = months.find((m) => m.period === invoicesPeriod) ?? null
 
-  // The money line: credit available (2B) vs claimed (3B). A positive gap is the
-  // recoverable rupee — the whole pitch. Drives the hierarchy emphasis below.
-  const recoverable = Math.max(0, Math.round((returns.totals.itcAvailable - returns.totals.itcClaimed) * 100) / 100)
+  // The money line: genuinely-recoverable ITC — per-period max(0, 2B available −
+  // 3B claimed), counting ONLY periods with a FILED 3B whose Section 16(4) deadline
+  // hasn't passed (computed in returns.ts). This is NOT the raw itcAvailable −
+  // itcClaimed gap, which would inflate the figure with not-yet-filed periods.
+  const recoverable = Math.max(0, returns.totals.recoverable)
   const showGap = recoverable > 1000  // ignore rounding-level gaps; emphasize only when material
 
   // Chart: sales (output) vs credit available, per month, oldest→newest.
@@ -168,8 +159,8 @@ export default function GstView({ returns, gstin, legalName, demo = false, demoI
         </div>
       )}
 
-      {/* The four numbers that matter — last 12 months */}
-      <p className="text-xs font-medium uppercase tracking-wide text-gray-400 mb-3">The last 12 months at a glance</p>
+      {/* The four numbers that matter — across the windowed months we have data for */}
+      <p className="text-xs font-medium uppercase tracking-wide text-gray-400 mb-3">The last {months.length} months at a glance</p>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
         {PILLARS.map((p) => {
           const pop = !!p.credit && showGap
@@ -185,7 +176,7 @@ export default function GstView({ returns, gstin, legalName, demo = false, demoI
                 </span>
                 <p.Icon className="w-4 h-4 text-gray-300" />
               </div>
-              <p className={`text-2xl font-semibold mt-3 tabular-nums ${p.num}`}>{inrCompact(p.total(returns))}</p>
+              <p className={`text-2xl font-semibold mt-3 tabular-nums ${p.num}`}>{p.key === "itcAvail" ? inr(p.total(returns)) : inrCompact(p.total(returns))}</p>
               <p className="text-sm font-medium text-gray-700 mt-1">{p.title}</p>
               <p className="text-xs text-gray-400 mt-0.5 leading-snug">{p.plain}</p>
             </div>
