@@ -81,9 +81,6 @@ export default function Sidebar({ user, basePath = "/dashboard", demo = false }:
               {user.name && (
                 <p className="text-sm font-medium text-white truncate">{user.name}</p>
               )}
-              {user.phone && (
-                <p className="text-xs text-zinc-500 mt-0.5">+91 {user.phone}</p>
-              )}
               {user.role && (
                 <p className="text-xs text-zinc-600 mt-0.5 capitalize">{user.role.replace("_", " ")}</p>
               )}
@@ -98,9 +95,6 @@ export default function Sidebar({ user, basePath = "/dashboard", demo = false }:
               <div className="min-w-0 flex-1">
                 {user.name && (
                   <p className="truncate text-sm font-medium text-white">{user.name}</p>
-                )}
-                {user.phone && (
-                  <p className="mt-0.5 text-xs text-zinc-500">+91 {user.phone}</p>
                 )}
                 {user.role && (
                   <p className="mt-0.5 text-xs capitalize text-zinc-600">{user.role.replace("_", " ")}</p>
