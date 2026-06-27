@@ -59,21 +59,27 @@ const EXTRACTION_COLS =
 export interface LatestBill {
   id: string
   vendor: string | null
-  amount: number | null
+  amount: number | null       // invoice total
   mimeType: string
   isImage: boolean
   thumbUrl: string | null     // pre-signed server-side (no client fetch flash)
-  scenario: string | null     // itc_scenario (e.g. "blocked")
+  scenario: string | null     // itc_scenario (e.g. "blocked", "claimable_pending_connector")
   blocked: boolean
+  blockedCategory: string | null
+  itcAmount: number | null    // claimable credit on this bill
+  docType: string | null      // document_type
+  invoiceNo: string | null
+  invoiceDate: string | null
   createdAt: string
 }
 
 /** The N most-recently-forwarded bills, with a signed thumbnail URL for images.
- *  Powers the Overview right-rail — the "bills landing as they come in" feel. */
-export async function getLatestBills(userId: string, n = 6): Promise<LatestBill[]> {
+ *  Powers the Overview right-rail — Documents-style cards stacked vertically. */
+export async function getLatestBills(userId: string, n = 4): Promise<LatestBill[]> {
   const docs = (await getUserDocuments(userId)).slice(0, n)
   return Promise.all(
     docs.map(async (d) => {
+      const e = d.extraction
       const isImage = d.mime_type.startsWith("image/")
       let thumbUrl: string | null = null
       if (isImage) {
@@ -85,13 +91,18 @@ export async function getLatestBills(userId: string, n = 6): Promise<LatestBill[
       }
       return {
         id: d.id,
-        vendor: d.extraction?.vendor_name ?? d.original_filename ?? null,
-        amount: d.extraction?.total_amount ?? null,
+        vendor: e?.vendor_name ?? d.original_filename ?? null,
+        amount: e?.total_amount ?? null,
         mimeType: d.mime_type,
         isImage,
         thumbUrl,
-        scenario: d.extraction?.itc_scenario ?? null,
-        blocked: !!d.extraction?.itc_blocked,
+        scenario: e?.itc_scenario ?? null,
+        blocked: !!e?.itc_blocked,
+        blockedCategory: e?.blocked_category ?? null,
+        itcAmount: e?.itc_amount ?? null,
+        docType: e?.document_type ?? null,
+        invoiceNo: e?.invoice_number ?? null,
+        invoiceDate: e?.invoice_date ?? null,
         createdAt: d.created_at,
       }
     }),
