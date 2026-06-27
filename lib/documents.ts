@@ -2,6 +2,7 @@
 // extraction + ITC verdict in one query so the client can filter/sort instantly.
 
 import { createServerClient } from "@/lib/supabase/server"
+import { signedUrl } from "@/lib/storage"
 
 export interface LineItem {
   description?: string | null
@@ -54,6 +55,48 @@ const EXTRACTION_COLS =
   "invoice_number, invoice_date, place_of_supply, line_items, taxable_amount, cgst_amount, " +
   "sgst_amount, igst_amount, cess_amount, total_amount, confidence, needs_review, " +
   "itc_scenario, itc_blocked, itc_amount, blocked_category, flagged_for_review"
+
+export interface LatestBill {
+  id: string
+  vendor: string | null
+  amount: number | null
+  mimeType: string
+  isImage: boolean
+  thumbUrl: string | null     // pre-signed server-side (no client fetch flash)
+  scenario: string | null     // itc_scenario (e.g. "blocked")
+  blocked: boolean
+  createdAt: string
+}
+
+/** The N most-recently-forwarded bills, with a signed thumbnail URL for images.
+ *  Powers the Overview right-rail — the "bills landing as they come in" feel. */
+export async function getLatestBills(userId: string, n = 6): Promise<LatestBill[]> {
+  const docs = (await getUserDocuments(userId)).slice(0, n)
+  return Promise.all(
+    docs.map(async (d) => {
+      const isImage = d.mime_type.startsWith("image/")
+      let thumbUrl: string | null = null
+      if (isImage) {
+        try {
+          thumbUrl = await signedUrl({ documentId: d.id, requestingUserId: userId, ttlSeconds: 600 })
+        } catch {
+          thumbUrl = null
+        }
+      }
+      return {
+        id: d.id,
+        vendor: d.extraction?.vendor_name ?? d.original_filename ?? null,
+        amount: d.extraction?.total_amount ?? null,
+        mimeType: d.mime_type,
+        isImage,
+        thumbUrl,
+        scenario: d.extraction?.itc_scenario ?? null,
+        blocked: !!d.extraction?.itc_blocked,
+        createdAt: d.created_at,
+      }
+    }),
+  )
+}
 
 export async function getUserDocuments(userId: string): Promise<DocRow[]> {
   const supabase = createServerClient()

@@ -5,11 +5,13 @@ import { getSession } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
 import { getConnectionView } from "@/lib/gst/auth"
 import { getOverviewVerdict } from "@/lib/gst/overview-verdict"
+import { getLatestBills } from "@/lib/documents"
 import type { FilingStatus } from "@/lib/gst/periods"
 import ComplianceBanner from "./_components/ComplianceBanner"
 import CoveredVerdict from "./_components/CoveredVerdict"
 import NeedsYouList from "./_components/NeedsYouList"
 import OverviewBreakdown from "./_components/OverviewBreakdown"
+import LatestBills from "./_components/LatestBills"
 import Link from "next/link"
 import { Plug, ShieldAlert } from "lucide-react"
 
@@ -31,9 +33,12 @@ export default async function DashboardPage() {
   const gstActive  = conn?.status === "active"
   const gstExpired = conn?.status === "expired"
 
-  const verdict = gstActive
-    ? await getOverviewVerdict(session!.user_id).catch(() => null)
-    : null
+  const [verdict, latestBills] = gstActive
+    ? await Promise.all([
+        getOverviewVerdict(session!.user_id).catch(() => null),
+        getLatestBills(session!.user_id).catch(() => []),
+      ])
+    : [null, []]
 
   // ComplianceBanner reads only filing.backlog; synthesize a minimal, well-typed
   // FilingStatus from the verdict's backlog slice so we don't re-query.
@@ -42,7 +47,7 @@ export default async function DashboardPage() {
     : null
 
   return (
-    <div className="p-8 max-w-4xl">
+    <div className="p-8 max-w-6xl">
       <h1 className="text-2xl font-semibold text-gray-900 mb-6">Overview</h1>
 
       {/* GST connect banner — hidden once active */}
@@ -87,7 +92,9 @@ export default async function DashboardPage() {
       )}
 
       {gstActive && verdict && filing && (
-        <>
+        <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+          {/* Main column — the verdict + needs-you + breakdown */}
+          <div className="min-w-0 flex-1 lg:max-w-3xl">
           {/* 2 · Red backlog ribbon — renders only when filing.backlog is set */}
           <ComplianceBanner
             filing={filing}
@@ -137,7 +144,13 @@ export default async function DashboardPage() {
               <span className="font-semibold">{verdict.billsCaptured} bills captured so far.</span>
             </div>
           </div>
-        </>
+          </div>
+
+          {/* Right rail — recently forwarded bills with thumbnails */}
+          <aside className="w-full flex-shrink-0 lg:sticky lg:top-8 lg:w-80">
+            <LatestBills bills={latestBills} />
+          </aside>
+        </div>
       )}
     </div>
   )
