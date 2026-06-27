@@ -131,6 +131,46 @@ export async function sendVendorReminder(opts: {
   return msg.sid
 }
 
+// Approved WhatsApp Utility template "vendor_reply_alert" — notifies the account
+// owner when a nudged vendor replies. Template (not free-form) so it delivers
+// regardless of the 24h session window.
+const VENDOR_REPLY_ALERT_SID = process.env.TWILIO_VENDOR_REPLY_ALERT_SID ?? "HX2fa24fb9a9127a4a346a813e509759b6"
+
+/**
+ * Alert the account owner that a vendor replied to a reminder.
+ * {{1}} vendor name · {{2}} the AI's read (must be non-empty).
+ */
+export async function sendOwnerReplyAlert(opts: {
+  phone: string
+  vendorName: string
+  detail: string
+  userId?: string | null
+}): Promise<string> {
+  const to = waAddress(opts.phone)
+  const vars = { "1": opts.vendorName, "2": opts.detail }
+  const msg = await client.messages.create({
+    from: FROM,
+    to,
+    contentSid: VENDOR_REPLY_ALERT_SID,
+    contentVariables: JSON.stringify(vars),
+  } as Parameters<typeof client.messages.create>[0])
+
+  console.log(`[sendOwnerReplyAlert] to=${to} sid=${msg.sid} status=${msg.status} errorCode=${msg.errorCode ?? "none"}`)
+
+  await logOutbound({
+    userId: opts.userId,
+    waPhone: e164(opts.phone),
+    twilioSid: msg.sid,
+    messageType: "template",
+    templateSid: VENDOR_REPLY_ALERT_SID,
+    templateVariables: vars,
+    status: "queued",
+    rawPayload: { sid: msg.sid, status: msg.status },
+  })
+
+  return msg.sid
+}
+
 /** Send a plain text or media message (e.g. welcome message with image). */
 export async function sendMessage(opts: {
   phone: string

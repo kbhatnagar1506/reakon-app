@@ -5,7 +5,7 @@
 
 import { createServerClient } from "@/lib/supabase/server"
 import { normGstin, classifyVendorReply } from "@/lib/gemini"
-import { sendVendorReminder, sendMessage } from "@/lib/whatsapp"
+import { sendVendorReminder, sendMessage, sendOwnerReplyAlert } from "@/lib/whatsapp"
 import { upsertVendorContact } from "@/lib/gst/vendors"
 
 // Don't re-nudge the same vendor inside this window (anti-spam + WhatsApp quality).
@@ -112,18 +112,25 @@ export async function handleVendorReply(opts: { fromWaPhone: string; body: strin
   // Ping the owner with the vendor's words (free-form; delivers within their 24h window).
   const { data: owner } = await supabase.from("users").select("phone").eq("id", vc.user_id as string).maybeSingle()
   if (owner?.phone) {
-    const read =
-      cls.intent === "filed" ? "They say it's already filed — we'll re-check your 2B on the next sync."
-      : cls.intent === "will_file" ? "They say they'll file it soon."
-      : cls.intent === "dispute" ? "They're disputing it (wrong invoice / not theirs) — worth a look."
-      : ""
+    const vendorName = vc.vendor_name ?? "A vendor"
+    const detail =
+      cls.intent === "filed" ? "they say it's already filed"
+      : cls.intent === "will_file" ? "they say they'll file it soon"
+      : cls.intent === "dispute" ? "they're disputing it — worth a look"
+      : (cls.summary || "tap to read their reply")
     try {
-      await sendMessage({
-        phone: String(owner.phone),
-        userId: vc.user_id as string,
-        body: `📩 ${vc.vendor_name ?? "A vendor"} replied to your GST reminder:\n\n"${body}"${read ? `\n\n${read}` : ""}`,
-      })
-    } catch { /* best-effort — owner may be outside the 24h window */ }
+      // Approved template → delivers regardless of the owner's 24h session window.
+      await sendOwnerReplyAlert({ phone: String(owner.phone), vendorName, detail, userId: vc.user_id as string })
+    } catch {
+      // Template not approved yet / send failed → free-form fallback (delivers within 24h).
+      try {
+        await sendMessage({
+          phone: String(owner.phone),
+          userId: vc.user_id as string,
+          body: `📩 ${vendorName} replied to your GST reminder:\n\n"${body}"\n\n${detail}`,
+        })
+      } catch { /* best-effort */ }
+    }
   }
 
   // Acknowledge the vendor.
