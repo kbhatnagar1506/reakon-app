@@ -63,6 +63,9 @@ export type ExtractionFields = {
    *  null normalized vendor_gstin means a malformed/fake number on the bill. */
   vendor_gstin_raw: string | null
   vendor_address: string | null
+  /** Supplier contact printed on the invoice — feeds the vendor recovery loop. */
+  vendor_phone: string | null
+  vendor_email: string | null
   buyer_name: string | null
   buyer_gstin: string | null
   invoice_number: string | null
@@ -112,6 +115,8 @@ const responseSchema = {
     vendor_name:     { type: Type.STRING, nullable: true },
     vendor_gstin:    { type: Type.STRING, nullable: true },
     vendor_address:  { type: Type.STRING, nullable: true },
+    vendor_phone:    { type: Type.STRING, nullable: true },
+    vendor_email:    { type: Type.STRING, nullable: true },
     buyer_name:      { type: Type.STRING, nullable: true },
     buyer_gstin:     { type: Type.STRING, nullable: true },
     invoice_number:  { type: Type.STRING, nullable: true },
@@ -131,6 +136,7 @@ const responseSchema = {
   required: ["document_type", "currency", "confidence", "line_items"],
   propertyOrdering: [
     "document_type", "vendor_name", "vendor_gstin", "vendor_address",
+    "vendor_phone", "vendor_email",
     "buyer_name", "buyer_gstin", "invoice_number", "invoice_date",
     "place_of_supply", "line_items", "taxable_amount", "cgst_amount",
     "sgst_amount", "igst_amount", "cess_amount", "total_amount",
@@ -150,6 +156,7 @@ Rules:
 - taxable_amount is the total taxable value before tax. cgst/sgst/igst/cess are the tax amounts. total_amount is the final invoice total (grand total / amount payable).
 - For intra-state supply you'll see CGST + SGST; for inter-state you'll see IGST. Leave the others null.
 - vendor_gstin: read the SUPPLIER's GSTIN exactly as printed, character by character, even if it looks malformed or fails the format — do not "fix" it and do not blank it out just because it looks wrong. Use null only when no supplier GSTIN is printed at all.
+- vendor_phone / vendor_email: the SUPPLIER's contact phone (digits only, with country code if shown) and email, if printed anywhere on the invoice (header, footer, "Contact"). These belong to the supplier/vendor, NOT the buyer. Use null if not printed.
 - reverse_charge: true ONLY if the document explicitly indicates tax is payable under reverse charge (e.g. "Tax payable under reverse charge: Yes", "RCM applicable", reverse-charge note). Otherwise false.
 - confidence: your 0..1 confidence in the overall extraction. Be honest — use < 0.6 for blurry, partial, cropped, or hard-to-read documents.
 - Use null for any field genuinely not present on the document. Never invent values.`
@@ -242,6 +249,8 @@ export async function extractDocument(opts: {
     vendor_gstin:    normGstin((parsed.vendor_gstin as string) ?? null),
     vendor_gstin_raw: vendorGstinRaw,
     vendor_address:  (parsed.vendor_address as string) ?? null,
+    vendor_phone:    (parsed.vendor_phone as string) ?? null,
+    vendor_email:    (parsed.vendor_email as string) ?? null,
     buyer_name:      (parsed.buyer_name as string) ?? null,
     buyer_gstin:     normGstin((parsed.buyer_gstin as string) ?? null),
     invoice_number:  (parsed.invoice_number as string) ?? null,

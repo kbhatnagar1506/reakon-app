@@ -32,7 +32,16 @@ function periodLabel(p?: string | null): string | null {
 
 export type VendorStatus = "at_risk" | "unbooked_only" | "ok"
 
+export interface VendorContact {
+  phone: string | null
+  email: string | null
+  optedOut: boolean
+  lastNudgedAt: string | null
+  nudgeCount: number
+}
+
 export interface VendorRow {
+  key: string              // stable vendor key (normalized GSTIN, else name) — for the nudge API
   gstin: string | null
   name: string
   invoiceCount: number
@@ -43,7 +52,17 @@ export interface VendorRow {
   matchedCount: number     // filed & reconciled — all good
   lastActivity: string | null   // human label of the most recent invoice/period
   lastActivityKey: number       // sortable (YYYYMMDD-ish) for date ordering
+  reprInvoiceNo: string | null  // a representative at-risk invoice, for the reminder message
+  reprInvoiceDate: string | null
+  contact: VendorContact | null // null until captured/added
   status: VendorStatus
+}
+
+/** Stable per-vendor key: normalized GSTIN when present, else upper-cased name.
+ *  MUST match the vendor_contacts upsert key (the unique index is GSTIN-only,
+ *  so GSTIN-less vendors are deduped on name in app code). */
+export function vendorKey(gstin: string | null, name: string): string {
+  return (gstin && (normGstin(gstin) ?? gstin)) || name.toUpperCase()
 }
 
 export interface VendorsView {
@@ -52,6 +71,7 @@ export interface VendorsView {
 }
 
 interface Acc {
+  key: string
   gstin: string | null
   name: string
   invoiceCount: number
@@ -62,6 +82,9 @@ interface Acc {
   matchedCount: number
   lastKey: number
   lastLabel: string | null
+  reprInvoiceNo: string | null
+  reprInvoiceDate: string | null
+  reprTax: number   // pick the largest at-risk invoice as representative
 }
 
 const ATTENTION_OK = new Set(["matched_exact", "matched_fuzzy", "matched_ai", "value_mismatch"])
@@ -73,8 +96,8 @@ export async function getVendors(userId: string): Promise<VendorsView> {
   const { data } = await supabase
     .from("reconciliation_results")
     .select(
-      "state, matched_period, matched_supplier_gstin, matched_supplier_name, matched_date, tax_amount, bill_id, " +
-        "bill:document_extractions(vendor_name, vendor_gstin, invoice_date, documents!inner(deleted_at))",
+      "state, matched_period, matched_supplier_gstin, matched_supplier_name, matched_inum, matched_date, tax_amount, bill_id, " +
+        "bill:document_extractions(vendor_name, vendor_gstin, invoice_number, invoice_date, documents!inner(deleted_at))",
     )
     .eq("user_id", userId)
 
@@ -89,31 +112,38 @@ export async function getVendors(userId: string): Promise<VendorsView> {
     // Keep only in-window (or bill-only) rows, mirroring the rest of the dashboard.
     if (r.matched_period && !win.has(r.matched_period as string)) continue
 
-    const bill = r.bill as { vendor_name?: string; vendor_gstin?: string; invoice_date?: string } | null
+    const bill = r.bill as { vendor_name?: string; vendor_gstin?: string; invoice_number?: string; invoice_date?: string } | null
     const rawGstin = (bill?.vendor_gstin as string) ?? (r.matched_supplier_gstin as string) ?? null
     const name = (bill?.vendor_name as string) ?? (r.matched_supplier_name as string) ?? "Unknown vendor"
-    const key = (rawGstin && (normGstin(rawGstin) ?? rawGstin)) || name.toUpperCase()
+    const key = vendorKey(rawGstin, name)
 
     const tax = Number(r.tax_amount) || 0
     const date = (bill?.invoice_date as string) ?? (r.matched_date as string) ?? null
     const k = dateKey(date) || (r.matched_period ? Number((r.matched_period as string).slice(2) + (r.matched_period as string).slice(0, 2)) * 100 : 0)
     const label = date ?? periodLabel(r.matched_period as string)
+    const invNo = (bill?.invoice_number as string) ?? (r.matched_inum as string) ?? null
 
     let v = byVendor.get(key)
     if (!v) {
-      v = { gstin: rawGstin, name, invoiceCount: 0, totalTax: 0, atRiskCount: 0, atRiskTax: 0, unbookedCount: 0, matchedCount: 0, lastKey: 0, lastLabel: null }
+      v = { key, gstin: rawGstin, name, invoiceCount: 0, totalTax: 0, atRiskCount: 0, atRiskTax: 0, unbookedCount: 0, matchedCount: 0, lastKey: 0, lastLabel: null, reprInvoiceNo: null, reprInvoiceDate: null, reprTax: -1 }
       byVendor.set(key, v)
     }
     v.invoiceCount += 1
     v.totalTax += tax
-    if (state === "missing_in_2b") { v.atRiskCount += 1; v.atRiskTax += tax }
+    if (state === "missing_in_2b") {
+      v.atRiskCount += 1; v.atRiskTax += tax
+      if (tax > v.reprTax) { v.reprTax = tax; v.reprInvoiceNo = invNo; v.reprInvoiceDate = date }   // largest at-risk invoice
+    }
     else if (state === "unbooked") v.unbookedCount += 1
     else if (ATTENTION_OK.has(state)) v.matchedCount += 1
     if (k > v.lastKey) { v.lastKey = k; v.lastLabel = label }
     if (rawGstin && !v.gstin) v.gstin = rawGstin
   }
 
+  const contacts = await getVendorContactsMap(userId)
+
   const vendors: VendorRow[] = [...byVendor.values()].map((v) => ({
+    key: v.key,
     gstin: v.gstin,
     name: v.name,
     invoiceCount: v.invoiceCount,
@@ -124,6 +154,9 @@ export async function getVendors(userId: string): Promise<VendorsView> {
     matchedCount: v.matchedCount,
     lastActivity: v.lastLabel,
     lastActivityKey: v.lastKey,
+    reprInvoiceNo: v.reprInvoiceNo,
+    reprInvoiceDate: v.reprInvoiceDate,
+    contact: contacts.get(v.key) ?? null,
     status: v.atRiskTax > 0 ? "at_risk" : v.unbookedCount > 0 && v.matchedCount === 0 ? "unbooked_only" : "ok",
   }))
 
@@ -145,4 +178,65 @@ export async function getVendors(userId: string): Promise<VendorsView> {
   totals.atRiskTax = r2(totals.atRiskTax)
 
   return { vendors, totals }
+}
+
+/** vendorKey → contact, for one user. */
+export async function getVendorContactsMap(userId: string): Promise<Map<string, VendorContact>> {
+  const supabase = createServerClient()
+  const { data } = await supabase
+    .from("vendor_contacts")
+    .select("vendor_gstin, vendor_name, phone, email, opted_out, last_nudged_at, nudge_count")
+    .eq("user_id", userId)
+  const m = new Map<string, VendorContact>()
+  for (const r of data ?? []) {
+    const key = vendorKey((r.vendor_gstin as string) ?? null, (r.vendor_name as string) ?? "")
+    m.set(key, {
+      phone: (r.phone as string) ?? null,
+      email: (r.email as string) ?? null,
+      optedOut: !!r.opted_out,
+      lastNudgedAt: (r.last_nudged_at as string) ?? null,
+      nudgeCount: Number(r.nudge_count ?? 0),
+    })
+  }
+  return m
+}
+
+/**
+ * Capture/refresh a vendor contact. From invoice OCR (`source:"invoice"`) we only
+ * FILL empty fields; from the user we overwrite. Never clobbers a known value with
+ * null. Dedup key matches the GSTIN-only unique index (GSTIN-less → keyed on name).
+ */
+export async function upsertVendorContact(opts: {
+  userId: string
+  vendorGstin: string | null
+  vendorName: string
+  phone?: string | null
+  email?: string | null
+  source: "invoice" | "user"
+}): Promise<void> {
+  const supabase = createServerClient()
+  const gstin = opts.vendorGstin ? (normGstin(opts.vendorGstin) ?? opts.vendorGstin) : null
+  const phone = opts.phone?.trim() || null
+  const email = opts.email?.trim() || null
+  if (!phone && !email && opts.source === "invoice") return // nothing to capture
+
+  let sel = supabase.from("vendor_contacts").select("id, phone, email").eq("user_id", opts.userId)
+  sel = gstin ? sel.eq("vendor_gstin", gstin) : sel.is("vendor_gstin", null).eq("vendor_name", opts.vendorName)
+  const { data: existing } = await sel.maybeSingle()
+
+  if (existing) {
+    const patch: Record<string, unknown> = {}
+    if (phone && (opts.source === "user" || !existing.phone)) patch.phone = phone
+    if (email && (opts.source === "user" || !existing.email)) patch.email = email
+    if (Object.keys(patch).length) await supabase.from("vendor_contacts").update(patch).eq("id", existing.id)
+  } else {
+    await supabase.from("vendor_contacts").insert({
+      user_id: opts.userId,
+      vendor_gstin: gstin,
+      vendor_name: opts.vendorName,
+      phone,
+      email,
+      source: opts.source,
+    })
+  }
 }

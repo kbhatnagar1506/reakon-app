@@ -1,11 +1,19 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { Users, AlertTriangle, CheckCircle2, FileWarning, Calendar, TrendingDown } from "lucide-react"
+import { Users, AlertTriangle, CheckCircle2, FileWarning, Calendar, TrendingDown, Send, Loader2, Check } from "lucide-react"
 import { inr } from "@/lib/format"
 
 type VendorStatus = "at_risk" | "unbooked_only" | "ok"
+interface VendorContact {
+  phone: string | null
+  email: string | null
+  optedOut: boolean
+  lastNudgedAt: string | null
+  nudgeCount: number
+}
 interface VendorRow {
+  key: string
   gstin: string | null
   name: string
   invoiceCount: number
@@ -16,6 +24,9 @@ interface VendorRow {
   matchedCount: number
   lastActivity: string | null
   lastActivityKey: number
+  reprInvoiceNo: string | null
+  reprInvoiceDate: string | null
+  contact: VendorContact | null
   status: VendorStatus
 }
 interface VendorsView {
@@ -40,6 +51,86 @@ const STATUS: Record<VendorStatus, { label: string; cls: string; Icon: typeof Ch
 }
 
 const CARD_SHADOW = "0 1px 2px rgba(16,24,40,0.04), 0 1px 3px rgba(16,24,40,0.06)"
+
+function NudgeButton({ v }: { v: VendorRow }) {
+  const recentlyNudged = v.contact?.lastNudgedAt
+    ? Date.now() - new Date(v.contact.lastNudgedAt).getTime() < 7 * 86_400_000
+    : false
+  const [phase, setPhase] = useState<"idle" | "input" | "sending" | "sent">(recentlyNudged ? "sent" : "idle")
+  const [phone, setPhone] = useState("")
+  const [err, setErr] = useState<string | null>(null)
+
+  if (!v.reprInvoiceNo) return null
+  if (v.contact?.optedOut) return <span className="text-[11px] text-gray-400">opted out</span>
+  if (phase === "sent") {
+    return (
+      <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600">
+        <Check className="w-3 h-3" /> reminded
+      </span>
+    )
+  }
+
+  const hasPhone = !!v.contact?.phone
+
+  async function send(p?: string) {
+    setPhase("sending")
+    setErr(null)
+    try {
+      const res = await fetch("/api/vendors/nudge", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          vendorGstin: v.gstin,
+          vendorName: v.name,
+          phone: p,
+          invoiceNo: v.reprInvoiceNo,
+          invoiceDate: fmtDate(v.reprInvoiceDate),
+        }),
+      })
+      const body = await res.json().catch(() => ({}))
+      if (res.ok && body.ok) setPhase("sent")
+      else { setErr(body.error ?? "Failed"); setPhase(hasPhone ? "idle" : "input") }
+    } catch {
+      setErr("Network error")
+      setPhase(hasPhone ? "idle" : "input")
+    }
+  }
+
+  if (phase === "input") {
+    return (
+      <div className="flex items-center gap-1">
+        <input
+          value={phone}
+          onChange={(e) => setPhone(e.target.value)}
+          placeholder="WhatsApp no."
+          className="w-24 text-xs px-2 py-1 rounded-md border border-gray-200 focus:outline-none focus:border-gray-400"
+        />
+        <button
+          disabled={phone.trim().length < 8}
+          onClick={() => send(phone.trim())}
+          className="text-xs font-medium px-2 py-1 rounded-md bg-gray-900 text-white disabled:opacity-40"
+        >
+          Send
+        </button>
+        {err && <span className="text-[11px] text-red-500 max-w-[110px]">{err}</span>}
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex items-center gap-1">
+      <button
+        onClick={() => (hasPhone ? send() : setPhase("input"))}
+        disabled={phase === "sending"}
+        className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-md border border-gray-200 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+      >
+        {phase === "sending" ? <Loader2 className="w-3 h-3 animate-spin" /> : <Send className="w-3 h-3" />}
+        {hasPhone ? "Nudge" : "Add number"}
+      </button>
+      {err && <span className="text-[11px] text-red-500 max-w-[110px]">{err}</span>}
+    </div>
+  )
+}
 
 export default function VendorsView({ view }: { view: VendorsView }) {
   const [sort, setSort] = useState<"date" | "risk">("date")
@@ -122,7 +213,7 @@ export default function VendorsView({ view }: { view: VendorsView }) {
                   <span className={`hidden sm:inline-flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-md border flex-shrink-0 ${st.cls}`}>
                     <st.Icon className="w-3 h-3" /> {st.label}
                   </span>
-                  <div className="text-right flex-shrink-0 w-28">
+                  <div className="text-right flex-shrink-0 w-24">
                     {v.atRiskTax > 0 ? (
                       <>
                         <p className="text-sm font-semibold text-red-600 tabular-nums">{inr(v.atRiskTax)}</p>
@@ -134,6 +225,9 @@ export default function VendorsView({ view }: { view: VendorsView }) {
                         <p className="text-[11px] text-gray-400">credit</p>
                       </>
                     )}
+                  </div>
+                  <div className="flex-shrink-0 w-44 flex justify-end">
+                    {v.status === "at_risk" && <NudgeButton v={v} />}
                   </div>
                 </div>
               )

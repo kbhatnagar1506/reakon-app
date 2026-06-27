@@ -9,6 +9,7 @@
 
 import { createServerClient } from "@/lib/supabase/server"
 import { extractDocument, type ExtractionResult } from "@/lib/gemini"
+import { upsertVendorContact } from "@/lib/gst/vendors"
 import type { ItcVerdict } from "@/lib/itc/engine"
 
 export type { ExtractionResult } from "@/lib/gemini"
@@ -46,6 +47,8 @@ export async function saveExtraction(opts: {
       vendor_name:     result.vendor_name,
       vendor_gstin:    result.vendor_gstin,
       vendor_address:  result.vendor_address,
+      vendor_phone:    result.vendor_phone,
+      vendor_email:    result.vendor_email,
       buyer_name:      result.buyer_name,
       buyer_gstin:     result.buyer_gstin,
       invoice_number:  result.invoice_number,
@@ -68,6 +71,23 @@ export async function saveExtraction(opts: {
     { onConflict: "document_id" }
   )
   if (error) throw new Error(`saveExtraction failed: ${error.message}`)
+
+  // Capture the vendor's contact off the invoice (purchase-like only) for the
+  // recovery loop. Non-fatal — never let a contact write break extraction.
+  if (result.direction !== "sales" && (result.vendor_phone || result.vendor_email) && (result.vendor_gstin || result.vendor_name)) {
+    try {
+      await upsertVendorContact({
+        userId,
+        vendorGstin: result.vendor_gstin,
+        vendorName: result.vendor_name ?? "Unknown vendor",
+        phone: result.vendor_phone,
+        email: result.vendor_email,
+        source: "invoice",
+      })
+    } catch (e) {
+      console.error(`[saveExtraction] vendor_contact capture failed (non-fatal): ${(e as Error).message}`)
+    }
+  }
 }
 
 /**
