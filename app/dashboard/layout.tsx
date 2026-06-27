@@ -5,7 +5,6 @@ import { redirect } from "next/navigation"
 import { getSession } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
 import Sidebar from "./Sidebar"
-import AccountMenu from "./AccountMenu"
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const cookieStore = await cookies()
@@ -33,7 +32,6 @@ export default async function DashboardLayout({ children }: { children: React.Re
       >
         {children}
       </div>
-      <AccountMenu user={user} />
     </div>
   )
 }

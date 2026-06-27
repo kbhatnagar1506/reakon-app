@@ -3,7 +3,7 @@
 import Link from "next/link"
 import Image from "next/image"
 import { usePathname, useRouter } from "next/navigation"
-import { LayoutDashboard, FileText, Plus, LogOut, ShieldCheck, Landmark, Inbox, Radar, GitCompareArrows, Store } from "lucide-react"
+import { LayoutDashboard, FileText, Plus, LogOut, ShieldCheck, Landmark, Inbox, Radar, GitCompareArrows, Store, Settings } from "lucide-react"
 
 const NAV = [
   { suffix: "",            label: "Overview",       icon: LayoutDashboard },
@@ -76,17 +76,39 @@ export default function Sidebar({ user, basePath = "/dashboard", demo = false }:
           className="px-3 py-4 space-y-3 border-t border-[#1f1f1f]"
           style={{ backgroundColor: "#0f0f0f" }}
         >
-          <div className="px-3">
-            {user.name && (
-              <p className="text-sm font-medium text-white truncate">{user.name}</p>
-            )}
-            {user.phone && (
-              <p className="text-xs text-zinc-500 mt-0.5">+91 {user.phone}</p>
-            )}
-            {user.role && (
-              <p className="text-xs text-zinc-600 mt-0.5 capitalize">{user.role.replace("_", " ")}</p>
-            )}
-          </div>
+          {demo ? (
+            <div className="px-3">
+              {user.name && (
+                <p className="text-sm font-medium text-white truncate">{user.name}</p>
+              )}
+              {user.phone && (
+                <p className="text-xs text-zinc-500 mt-0.5">+91 {user.phone}</p>
+              )}
+              {user.role && (
+                <p className="text-xs text-zinc-600 mt-0.5 capitalize">{user.role.replace("_", " ")}</p>
+              )}
+            </div>
+          ) : (
+            <Link
+              href={`${basePath}/settings`}
+              className={`group flex items-center gap-2 rounded-xl px-3 py-2 transition-colors ${
+                pathname.startsWith(`${basePath}/settings`) ? "bg-[#171717]" : "hover:bg-[#141414]"
+              }`}
+            >
+              <div className="min-w-0 flex-1">
+                {user.name && (
+                  <p className="truncate text-sm font-medium text-white">{user.name}</p>
+                )}
+                {user.phone && (
+                  <p className="mt-0.5 text-xs text-zinc-500">+91 {user.phone}</p>
+                )}
+                {user.role && (
+                  <p className="mt-0.5 text-xs capitalize text-zinc-600">{user.role.replace("_", " ")}</p>
+                )}
+              </div>
+              <Settings className="h-4 w-4 flex-shrink-0 text-zinc-600 transition-colors group-hover:text-zinc-300" />
+            </Link>
+          )}
           {demo ? (
             <div className="flex items-center gap-2 px-3 py-2 text-xs text-zinc-500">
               <span className="relative flex h-2 w-2">
