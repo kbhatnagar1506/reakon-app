@@ -147,7 +147,7 @@ export default async function DashboardPage() {
           </div>
 
           {/* Right rail — recently forwarded bills with thumbnails */}
-          <aside className="w-full flex-shrink-0 lg:sticky lg:top-8 lg:w-80">
+          <aside className="w-full flex-shrink-0 lg:sticky lg:top-8 lg:w-96">
             <LatestBills bills={latestBills} />
           </aside>
         </div>
