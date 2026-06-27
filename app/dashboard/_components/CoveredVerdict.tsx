@@ -6,9 +6,9 @@ import { Loader2, RefreshCcw, ShieldCheck, ArrowDown } from "lucide-react"
 import { inr } from "@/lib/format"
 import type { OverviewVerdict } from "@/lib/gst/overview-verdict"
 
-// Soft elevation matching the rest of the Overview cards.
+// Layered soft elevation so the card floats on the #fafafa canvas.
 const CARD_SHADOW = {
-  boxShadow: "0 1px 2px rgba(16,24,40,0.04), 0 1px 3px rgba(16,24,40,0.06)",
+  boxShadow: "0 1px 3px rgba(16,24,40,0.05), 0 10px 28px -10px rgba(16,24,40,0.12)",
 } as const
 
 /** Ease the hero figure up from 0 on mount — respects reduced-motion. */
@@ -99,7 +99,7 @@ export default function CoveredVerdict(props: HeroProps) {
     <button
       onClick={refresh}
       disabled={syncing}
-      className="inline-flex items-center gap-2 text-sm font-medium px-3.5 py-2 rounded-lg border border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50 disabled:opacity-60 transition-colors"
+      className="inline-flex items-center gap-2 text-sm font-medium px-4 py-2 rounded-xl border border-emerald-200 bg-white/80 text-emerald-700 shadow-sm hover:bg-white hover:border-emerald-300 disabled:opacity-60 transition-all"
     >
       {syncing ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCcw className="w-4 h-4" />}
       {syncing ? "Syncing…" : "Refresh"}
@@ -110,7 +110,8 @@ export default function CoveredVerdict(props: HeroProps) {
   // Nothing needs the user: a full, calm emerald panel.
   if (allClear) {
     return (
-      <section className="reveal relative overflow-hidden rounded-2xl border border-emerald-100 bg-emerald-50 px-6 py-8" style={CARD_SHADOW}>
+      <section className="reveal relative overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-emerald-50/50 to-white px-7 py-9" style={CARD_SHADOW}>
+        <span className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-emerald-300/20 blur-3xl" aria-hidden="true" />
         <span className="sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/50 to-transparent" aria-hidden="true" />
         {error && (
           <p className="mb-4 text-sm text-red-700">{error}</p>
@@ -139,7 +140,8 @@ export default function CoveredVerdict(props: HeroProps) {
 
   // ── WATCHING STRIP (default) ─────────────────────────────────────────────
   return (
-    <section className="reveal relative overflow-hidden rounded-2xl border border-emerald-100 bg-emerald-50 px-6 py-5" style={CARD_SHADOW}>
+    <section className="reveal relative overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-emerald-50/50 to-white px-7 py-6" style={CARD_SHADOW}>
+      <span className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-emerald-300/20 blur-3xl" aria-hidden="true" />
       <span className="sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/50 to-transparent" aria-hidden="true" />
       {error && (
         <p className="relative mb-4 text-sm text-red-700">{error}</p>
@@ -147,10 +149,10 @@ export default function CoveredVerdict(props: HeroProps) {
 
       <div className="relative flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         {/* Left: verb + number + honest subline */}
-        <div className="flex items-start gap-3.5">
-          <span className="relative mt-1 flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-emerald-100">
-            <span className="pulse-ring absolute inset-0 rounded-full bg-emerald-400/40" aria-hidden="true" />
-            <ShieldCheck className="relative h-5 w-5 text-emerald-600" />
+        <div className="flex items-start gap-4">
+          <span className="relative mt-0.5 flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-emerald-100 ring-1 ring-emerald-200/60">
+            <span className="pulse-ring absolute inset-0 rounded-2xl bg-emerald-400/30" aria-hidden="true" />
+            <ShieldCheck className="relative h-6 w-6 text-emerald-600" />
           </span>
           <div>
             <div className="flex items-center gap-2">

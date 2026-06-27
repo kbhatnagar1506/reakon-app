@@ -85,19 +85,19 @@ export default function NeedsYouList({
             <Link
               key={card.id}
               href={card.ctaHref}
-              className="reveal group flex items-start gap-4 rounded-2xl bg-white border border-gray-100 px-5 py-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-gray-200 hover:shadow-md"
+              className="reveal group flex items-center gap-4 rounded-2xl bg-white border border-gray-100 px-5 py-4 shadow-[0_1px_3px_rgba(16,24,40,0.04),0_8px_24px_-12px_rgba(16,24,40,0.10)] transition-all duration-200 hover:-translate-y-0.5 hover:border-gray-200 hover:shadow-[0_4px_14px_rgba(16,24,40,0.07),0_20px_40px_-14px_rgba(16,24,40,0.18)]"
               style={{ animationDelay: `${120 + i * 70}ms` }}
             >
               {/* Left rounded tile tinted to the card tone */}
               <div
-                className={`flex-shrink-0 flex items-center justify-center w-11 h-11 rounded-xl border transition-transform duration-200 group-hover:scale-105 ${tone.tile}`}
+                className={`flex-shrink-0 flex items-center justify-center w-12 h-12 rounded-xl border transition-transform duration-200 group-hover:scale-105 ${tone.tile}`}
               >
-                <Icon className={`w-5 h-5 ${tone.icon}`} />
+                <Icon className={`w-[22px] h-[22px] ${tone.icon}`} />
               </div>
 
               {/* Title + body */}
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-gray-900 leading-snug">
+                <p className="text-[15px] font-semibold text-gray-900 leading-snug">
                   {card.title}
                 </p>
                 <p className="mt-1 text-sm text-gray-600 leading-relaxed">
@@ -105,8 +105,8 @@ export default function NeedsYouList({
                 </p>
               </div>
 
-              {/* One right-aligned CTA */}
-              <span className="flex-shrink-0 self-center inline-flex items-center gap-1 text-sm font-medium text-gray-700 group-hover:text-black whitespace-nowrap transition-colors">
+              {/* One right-aligned CTA — pill button affordance */}
+              <span className="flex-shrink-0 self-center inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3.5 py-2 text-sm font-medium text-gray-700 whitespace-nowrap transition-all duration-200 group-hover:border-gray-300 group-hover:bg-gray-50 group-hover:text-gray-900">
                 {card.ctaLabel}
                 <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
               </span>
