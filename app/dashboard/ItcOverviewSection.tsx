@@ -28,8 +28,16 @@ interface ItcOverview {
   latestPeriod: string | null
 }
 
-export default function ItcOverviewSection({ initial, demo = false, basePath = "/dashboard" }: {
-  initial: ItcOverview; demo?: boolean; basePath?: string
+interface EligibleClaimable {
+  eligible: number
+  locked: { available: number }
+  current: { net: number }
+  reductions: { blockedInPortal: number; reversal180: number }
+  flagged: { unbookedInWindow: number }
+}
+
+export default function ItcOverviewSection({ initial, eligible, demo = false, basePath = "/dashboard" }: {
+  initial: ItcOverview; eligible?: EligibleClaimable; demo?: boolean; basePath?: string
 }) {
   const router = useRouter()
   const [syncing, setSyncing] = useState(false)
@@ -95,12 +103,38 @@ export default function ItcOverviewSection({ initial, demo = false, basePath = "
         </div>
       ) : (
         <>
+          {eligible && eligible.flagged.unbookedInWindow > 0 && (
+            <Link
+              href={`${basePath}/reconcile`}
+              className="mb-4 flex items-start gap-2 rounded-lg border border-blue-100 bg-blue-50/60 px-4 py-3 text-sm text-blue-800 hover:bg-blue-50 transition-colors"
+            >
+              <AlertTriangle className="w-4 h-4 mt-0.5 flex-shrink-0 text-blue-500" />
+              <span>
+                <span className="font-semibold">{inr(eligible.flagged.unbookedInWindow)}</span> of credit is in your
+                2B but we don&apos;t have the bill yet — forward them so we can confirm it&apos;s claimable.
+                <ArrowRight className="inline w-3.5 h-3.5 ml-1 -mt-0.5" />
+              </span>
+            </Link>
+          )}
+
           {/* Headline cards */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5">
             <div className="rounded-2xl border border-gray-100 shadow-sm bg-white px-5 py-4">
-              <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">ITC available</p>
-              <p className="text-2xl font-semibold text-gray-900 mt-1">{inr(totals.itcAvailable)}</p>
-              <p className="text-xs text-gray-400 mt-1">across {totals.months} months</p>
+              <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">
+                {eligible ? "ITC eligible to claim" : "ITC available"}
+              </p>
+              <p className="text-2xl font-semibold text-gray-900 mt-1">
+                {inr(eligible ? eligible.eligible : totals.itcAvailable)}
+              </p>
+              {eligible && (eligible.reductions.blockedInPortal > 0 || eligible.reductions.reversal180 > 0) ? (
+                <p className="text-xs text-amber-600 mt-1">
+                  −{inr(eligible.reductions.blockedInPortal + eligible.reductions.reversal180)} blocked / reversed · net of 17(5)
+                </p>
+              ) : (
+                <p className="text-xs text-gray-400 mt-1">
+                  {eligible ? `of ${inr(totals.itcAvailable + eligible.current.net)} in 2B / 2A` : `across ${totals.months} months`}
+                </p>
+              )}
             </div>
             <div className="rounded-2xl border border-gray-100 shadow-sm bg-white px-5 py-4">
               <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Invoices</p>

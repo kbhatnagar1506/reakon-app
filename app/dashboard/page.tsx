@@ -5,6 +5,7 @@ import { getSession } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
 import { getConnectionView } from "@/lib/gst/auth"
 import { getItcOverview } from "@/lib/gst/overview"
+import { getEligibleClaimable } from "@/lib/itc/eligible"
 import ItcOverviewSection from "./ItcOverviewSection"
 import Link from "next/link"
 import { Plug, ShieldAlert } from "lucide-react"
@@ -23,7 +24,12 @@ export default async function DashboardPage() {
   const gstActive  = conn?.status === "active"
   const gstExpired = conn?.status === "expired"
 
-  const itcOverview = gstActive ? await getItcOverview(session!.user_id).catch(() => null) : null
+  const [itcOverview, eligible] = gstActive
+    ? await Promise.all([
+        getItcOverview(session!.user_id).catch(() => null),
+        getEligibleClaimable(session!.user_id).catch(() => null),
+      ])
+    : [null, null]
 
   return (
     <div className="p-8 max-w-4xl">
@@ -70,7 +76,7 @@ export default async function DashboardPage() {
         </div>
       )}
 
-      {gstActive && itcOverview && <ItcOverviewSection initial={itcOverview} />}
+      {gstActive && itcOverview && <ItcOverviewSection initial={itcOverview} eligible={eligible ?? undefined} />}
 
       {gstActive && (
         <div className="mt-6 bg-gray-50 border border-gray-200 rounded-xl px-5 py-4">
