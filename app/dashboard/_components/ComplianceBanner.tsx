@@ -1,8 +1,11 @@
 import { AlertTriangle } from "lucide-react"
 import type { FilingStatus } from "@/lib/gst/periods"
+import { inr } from "@/lib/format"
 
 /** Surfaces the "3B backlog → 2B paused" state. Renders nothing when caught up. */
-export default function ComplianceBanner({ filing }: { filing: FilingStatus }) {
+export default function ComplianceBanner({ filing, pastCutoffTax, latestPeriodLabel }: {
+  filing: FilingStatus; pastCutoffTax?: number; latestPeriodLabel?: string
+}) {
   if (!filing.backlog) return null
   const b = filing.backlog
   const paused = b.twobPaused.length
@@ -19,6 +22,11 @@ export default function ComplianceBanner({ filing }: { filing: FilingStatus }) {
           ) : null}{" "}
           File your pending GSTR-3B to unlock it.
         </p>
+        {pastCutoffTax && pastCutoffTax > 0 ? (
+          <p className="mt-2 text-xs text-red-700/80">
+            This is why {inr(pastCutoffTax)} below is stuck, and why your figures stop at {latestPeriodLabel}.
+          </p>
+        ) : null}
       </div>
     </div>
   )

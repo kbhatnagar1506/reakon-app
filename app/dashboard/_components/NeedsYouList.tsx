@@ -1,0 +1,134 @@
+import Link from "next/link"
+import {
+  Inbox,
+  MessageCircle,
+  Store,
+  CalendarClock,
+  Eye,
+  CopyCheck,
+  Clock,
+  CircleDot,
+  type LucideIcon,
+} from "lucide-react"
+import { inr } from "@/lib/format"
+import type { ExceptionCard } from "@/lib/gst/overview-verdict"
+
+/** lucide icon names the aggregator emits → component. Fallback keeps render safe. */
+const ICONS: Record<string, LucideIcon> = {
+  Inbox,
+  MessageCircle,
+  Store,
+  CalendarClock,
+  Eye,
+  CopyCheck,
+}
+
+/** tone → tile tint (bg / border / icon) + title-accent classes. */
+const TONE: Record<
+  ExceptionCard["tone"],
+  { tile: string; icon: string }
+> = {
+  info: { tile: "bg-blue-50 border-blue-100", icon: "text-blue-600" },
+  success: { tile: "bg-emerald-50 border-emerald-100", icon: "text-emerald-600" },
+  warning: { tile: "bg-amber-50 border-amber-100", icon: "text-amber-600" },
+  gray: { tile: "bg-gray-50 border-gray-100", icon: "text-gray-500" },
+}
+
+const CARD_SHADOW = {
+  boxShadow: "0 1px 2px rgba(16,24,40,0.04), 0 1px 3px rgba(16,24,40,0.06)",
+}
+
+export default function NeedsYouList({
+  cards,
+  recoverableNow,
+  atRiskOutside,
+  topVendorName,
+  nearestDeadline,
+}: {
+  cards: ExceptionCard[]
+  recoverableNow: number
+  atRiskOutside: number
+  topVendorName: string | null
+  nearestDeadline: { label: string; daysLeft: number }
+}) {
+  // Render nothing if there's nothing the owner needs to do.
+  if (cards.length === 0) return null
+
+  const deadlineUrgent = nearestDeadline.daysLeft < 60
+
+  return (
+    <section id="needs-you" className="mt-8 scroll-mt-6">
+      {/* Heading + count pill + nearest-deadline chip */}
+      <div className="flex items-center justify-between gap-3 mb-4">
+        <div className="flex items-center gap-2.5">
+          <h2 className="text-lg font-semibold text-gray-900">Needs you</h2>
+          <span className="inline-flex items-center justify-center min-w-[1.5rem] h-6 px-2 rounded-full bg-gray-900 text-white text-xs font-semibold">
+            {cards.length}
+          </span>
+        </div>
+        <span
+          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-medium ${
+            deadlineUrgent
+              ? "bg-amber-50 border border-amber-100 text-amber-700"
+              : "bg-gray-50 border border-gray-100 text-gray-600"
+          }`}
+        >
+          <Clock className="w-3.5 h-3.5" />
+          next deadline · {nearestDeadline.label} · {nearestDeadline.daysLeft} days
+        </span>
+      </div>
+
+      {/* Ranked exception cards */}
+      <div className="flex flex-col gap-3">
+        {cards.map((card) => {
+          const tone = TONE[card.tone]
+          const Icon = ICONS[card.icon] ?? CircleDot
+          return (
+            <div
+              key={card.id}
+              className="flex items-start gap-4 rounded-2xl bg-white border border-gray-100 px-5 py-4"
+              style={CARD_SHADOW}
+            >
+              {/* Left rounded tile tinted to the card tone */}
+              <div
+                className={`flex-shrink-0 flex items-center justify-center w-11 h-11 rounded-xl border ${tone.tile}`}
+              >
+                <Icon className={`w-5 h-5 ${tone.icon}`} />
+              </div>
+
+              {/* Title + body */}
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-gray-900 leading-snug">
+                  {card.title}
+                </p>
+                <p className="mt-1 text-sm text-gray-600 leading-relaxed">
+                  {card.body}
+                </p>
+              </div>
+
+              {/* One right-aligned CTA link */}
+              <Link
+                href={card.ctaHref}
+                className="flex-shrink-0 self-center text-sm font-medium text-gray-700 hover:text-black whitespace-nowrap transition-colors"
+              >
+                {card.ctaLabel}
+              </Link>
+            </div>
+          )
+        })}
+      </div>
+
+      {/* Quiet recoverable-now line */}
+      <p className="mt-4 text-sm text-gray-600">
+        Recoverable now: {inr(recoverableNow)} across the items above.
+        {atRiskOutside > 0 && (
+          <>
+            {" "}
+            {inr(atRiskOutside)} at risk shown separately — it isn&apos;t in your
+            2B until {topVendorName ?? "the vendor"} files.
+          </>
+        )}
+      </p>
+    </section>
+  )
+}
