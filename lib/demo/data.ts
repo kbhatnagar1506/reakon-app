@@ -602,6 +602,10 @@ export const demo2a: Live2a = {
     { period: "052026", label: "May 2026", docs: 14 },
     { period: "062026", label: "Jun 2026", docs: 0 },
   ],
+  eligible: [
+    { period: "052026", label: "May 2026", docs: 14 },
+    { period: "062026", label: "Jun 2026", docs: 0 },
+  ],
   empty: false,
 }
 

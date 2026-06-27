@@ -603,13 +603,25 @@ function imsDeadlineFor(period: string | null | undefined): Date | null {
 function normInum(s: string | null | undefined): string {
   return (s ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "")
 }
-/** Membership key: normalized supplier GSTIN (raw fallback) + normalized inum. */
+/** Membership key: normalized supplier GSTIN (raw fallback) + normalized inum.
+ *  IDENTICAL to reconcile.ts / invoices.ts (normGstin from @/lib/gemini + normInum
+ *  above) so a 2B cdnr note keyed by ntnum matches the same IMS note here. */
 function memberKey(gstin: string | null | undefined, inum: string | null | undefined): string {
   return `${normGstin(gstin ?? null) ?? String(gstin ?? "")}|${normInum(inum)}`
 }
 
+/** A credit note (b2bcn/b2bcna section, or typ/doc_type 'C') REDUCES recipient ITC,
+ *  so its tax counts NEGATIVE — same sign convention as the 2B cdnr path. Debit notes
+ *  ('D') and invoices stay positive (they add ITC). */
+function isCreditNote(r: Pick<ImsRow, "section" | "doc_type">): boolean {
+  return r.section.includes("cn") || String(r.doc_type ?? "").toUpperCase() === "C"
+}
+
 function toItem(r: ImsRow, now: Date, memberByPeriod: Map<string, Set<string>>): ImsInboxItem {
   const igst = Number(r.igst ?? 0), cgst = Number(r.cgst ?? 0), sgst = Number(r.sgst ?? 0), cess = Number(r.cess ?? 0)
+  // Credit notes reduce ITC → signed negative so every rollup that sums it.tax
+  // (taxAtRisk / pastCutoffTax / settledTax) nets a settled CN instead of inflating.
+  const sign = isCreditNote(r) ? -1 : 1
   const deadline = imsDeadlineFor(r.source_rtnprd)
   const memberSet = r.source_rtnprd ? memberByPeriod.get(r.source_rtnprd) : undefined
   const settledIn2b = memberSet ? memberSet.has(memberKey(r.supplier_gstin, r.doc_number)) : false
@@ -627,7 +639,7 @@ function toItem(r: ImsRow, now: Date, memberByPeriod: Map<string, Set<string>>):
     invValue: Number(r.inv_value ?? 0),
     taxable: Number(r.taxable ?? 0),
     igst, cgst, sgst, cess,
-    tax: Math.round((igst + cgst + sgst + cess) * 100) / 100,
+    tax: Math.round(sign * (igst + cgst + sgst + cess) * 100) / 100,
     portalStatus: r.portal_status,
     desiredAction: r.desired_action,
     pushState: r.push_state,
@@ -646,7 +658,12 @@ export async function getImsInbox(userId: string): Promise<ImsInbox> {
   const { data } = await supabase
     .from("ims_invoices").select("*").eq("user_id", userId)
     .order("fetched_at", { ascending: false }).limit(2000)
-  const rows = (data ?? []) as ImsRow[]
+  // Defensive read-window bound (the select itself isn't windowed). Mirror
+  // reconcile's keep-null pattern: rows with no source period are kept (their
+  // deadline/settlement is period-less anyway); non-null periods must be in window.
+  const rows = ((data ?? []) as ImsRow[]).filter(
+    (r) => !r.source_rtnprd || inWindow(r.source_rtnprd, now),
+  )
 
   // Build a per-invoice 2B membership set for every period our inbox actually
   // references that ALSO has a generated 2B. We test true membership (this exact

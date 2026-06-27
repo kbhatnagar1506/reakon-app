@@ -87,14 +87,27 @@ export function lastNPeriods(n: number, now: Date = new Date()): string[] {
   return out
 }
 
-/** Roll up the b2b section of a 2B docdata payload (v1: b2b only). */
+/**
+ * Roll up a 2B docdata payload into ITC-available totals.
+ *
+ * Net CDNR per the shared CDNR contract:
+ *   itcAvailable = sum(b2b tax) - sum(cdnr C tax) + sum(cdnr D tax)
+ * A credit note received (typ "C") reverses ITC the supplier had passed on; a debit
+ * note received (typ "D") adds ITC. The b2b-scoped metrics (supplierCount/totalDocs/
+ * totalTaxable/itcUnavailable and the per-head tax columns) stay b2b-only — only
+ * itcAvailable nets the cdnr notes. Shape verified live (06AAJCV6335K1ZX, Dec'25):
+ * cdnr[].nt[] entries carry `typ` (C/D) + flat cgst/sgst/igst/cess.
+ */
 export function summarize2b(docdata: unknown): Rollup {
   const r: Rollup = {
     supplierCount: 0, totalDocs: 0, totalTaxable: 0,
     totalCgst: 0, totalSgst: 0, totalIgst: 0, totalCess: 0,
     itcAvailable: 0, itcUnavailable: 0,
   }
-  const dd = docdata as { b2b?: Array<{ inv?: unknown[] }> } | null | undefined
+  const dd = docdata as {
+    b2b?: Array<{ inv?: unknown[] }>
+    cdnr?: Array<{ nt?: unknown[] }>
+  } | null | undefined
   const b2b = Array.isArray(dd?.b2b) ? dd!.b2b : []
   for (const supplier of b2b) {
     const invs = Array.isArray(supplier?.inv) ? supplier.inv : []
@@ -108,6 +121,18 @@ export function summarize2b(docdata: unknown): Rollup {
       const tax = cgst + sgst + igst + cess
       if (String(inv.itcavl).toUpperCase() === "Y") r.itcAvailable += tax
       else r.itcUnavailable += tax
+    }
+  }
+  // Net credit/debit notes received into itcAvailable: C subtracts, D adds.
+  const cdnr = Array.isArray(dd?.cdnr) ? dd!.cdnr : []
+  for (const supplier of cdnr) {
+    const notes = Array.isArray(supplier?.nt) ? supplier.nt : []
+    for (const raw of notes) {
+      const nt = raw as Record<string, unknown>
+      const tax = num(nt.cgst) + num(nt.sgst) + num(nt.igst) + num(nt.cess)
+      const typ = String(nt.typ).toUpperCase()
+      if (typ === "C") r.itcAvailable -= tax
+      else if (typ === "D") r.itcAvailable += tax
     }
   }
   // Round to paise to keep numeric(15,2) clean.
@@ -214,10 +239,7 @@ async function persistSnapshot(
     await supabase.from("gstr2b_snapshots").update({ is_current: false }).eq("id", current.id)
   }
 
-  const { error } = await supabase.from("gstr2b_snapshots").insert({
-    user_id: userId,
-    gstin,
-    rtnprd,
+  const row = {
     gendt: page.gendt,
     chksum: page.chksum,
     raw_payload: page.raw ?? {},
@@ -233,9 +255,34 @@ async function persistSnapshot(
     status: "ready",
     is_current: true,
     fetched_at: new Date().toISOString(),
-  })
-  if (error) throw new Error(`gstr2b_snapshots insert failed (${rtnprd}): ${error.message}`)
-  return "ready"
+  }
+
+  const { error } = await supabase
+    .from("gstr2b_snapshots")
+    .insert({ user_id: userId, gstin, rtnprd, ...row })
+  if (!error) return "ready"
+
+  // Identity collision (a prior run already inserted this exact chksum but then
+  // crashed before/while flipping is_current, OR the demote above left the period
+  // with zero current rows). A plain re-insert collides with
+  // gstr2b_snapshots_identity_uniq (user_id,gstin,rtnprd,coalesce(chksum,'')) and
+  // would strand the period FOREVER with no current row. The index is on the
+  // coalesce() EXPRESSION, so PostgREST on_conflict can't target it — instead
+  // recover idempotently: promote the pre-existing identity row back to current
+  // and refresh its rollup. This downgrades 2B to the self-healing behavior of
+  // 3B/GSTR-1. (A single atomic demote+upsert RPC is the proper fix — see notes.)
+  if (error.code === "23505") {
+    let q = supabase
+      .from("gstr2b_snapshots")
+      .update(row)
+      .eq("user_id", userId).eq("gstin", gstin).eq("rtnprd", rtnprd)
+    // Match the colliding identity row on chksum (NULL-safe, mirroring the
+    // coalesce(chksum,'') index).
+    q = page.chksum === null ? q.is("chksum", null) : q.eq("chksum", page.chksum)
+    await q
+    return "ready"
+  }
+  throw new Error(`gstr2b_snapshots insert failed (${rtnprd}): ${error.message}`)
 }
 
 /** Resolve a user by GSTIN and sync (ops/diag backfill — diag is CRON_SECRET-gated). */
@@ -313,6 +360,28 @@ async function persist3bSummary(
   const ci = num(net.iamt), cc = num(net.camt), cs = num(net.samt), ce = num(net.csamt)
   const osup = d.sup_details?.osup_det ?? {}
 
+  const derived = {
+    claimed_igst: r2(ci), claimed_cgst: r2(cc), claimed_sgst: r2(cs), claimed_cess: r2(ce),
+    claimed_total: r2(ci + cc + cs + ce),
+    outward_taxable: r2(num(osup.txval)),
+    outward_tax: r2(num(osup.iamt) + num(osup.camt) + num(osup.samt) + num(osup.csamt)),
+    filed: true,
+  }
+
+  // Skip the heavy demote+insert when nothing semantic changed. Compare the DERIVED
+  // columns only — raw_payload carries volatile HTTP headers, so hashing the whole
+  // payload would defeat itself and write a duplicate every sync. (3B has no chksum
+  // guard like 2B; without this it churned ~81 duplicate heavy rows.)
+  const { data: cur } = await supabase
+    .from("gstr3b_summaries")
+    .select("id, claimed_igst, claimed_cgst, claimed_sgst, claimed_cess, claimed_total, outward_taxable, outward_tax, filed")
+    .eq("user_id", userId).eq("gstin", ctx.gstin).eq("retperiod", retperiod).eq("is_current", true)
+    .maybeSingle()
+  if (cur && (Object.keys(derived) as (keyof typeof derived)[]).every((k) => num(cur[k]) === num(derived[k]) || cur[k] === derived[k])) {
+    await supabase.from("gstr3b_summaries").update({ fetched_at: new Date().toISOString() }).eq("id", cur.id)
+    return true
+  }
+
   // Demote any existing current row for this period, then insert the fresh one.
   await supabase
     .from("gstr3b_summaries")
@@ -323,11 +392,7 @@ async function persist3bSummary(
     user_id: userId,
     gstin: ctx.gstin,
     retperiod,
-    claimed_igst: r2(ci), claimed_cgst: r2(cc), claimed_sgst: r2(cs), claimed_cess: r2(ce),
-    claimed_total: r2(ci + cc + cs + ce),
-    outward_taxable: r2(num(osup.txval)),
-    outward_tax: r2(num(osup.iamt) + num(osup.camt) + num(osup.samt) + num(osup.csamt)),
-    filed: true,
+    ...derived,
     raw_payload: summary.raw ?? {},
     is_current: true,
     fetched_at: new Date().toISOString(),
@@ -347,6 +412,32 @@ async function persist1Summary(
   const summary = await provider.fetch1Summary(ctx as Parameters<typeof provider.fetch1Summary>[0], retperiod)
   const roll = summarize1(summary.data)
   if (!roll.filed) return false
+
+  const derived = {
+    outward_taxable: roll.taxable,
+    outward_igst: roll.igst,
+    outward_cgst: roll.cgst,
+    outward_sgst: roll.sgst,
+    outward_cess: roll.cess,
+    outward_tax: roll.tax,
+    total_records: roll.records,
+    gross_turnover: roll.grossTurnover,
+    filed: true,
+  }
+
+  // Skip the heavy demote+insert (AND the extra /gstr1/b2b call below) when nothing
+  // semantic changed. Compare the DERIVED columns only — raw_payload carries volatile
+  // HTTP headers, so whole-payload hashing would defeat itself. GSTR-1 has no chksum
+  // guard like 2B; without this it churned ~63 duplicate heavy rows.
+  const { data: cur } = await supabase
+    .from("gstr1_summaries")
+    .select("id, outward_taxable, outward_igst, outward_cgst, outward_sgst, outward_cess, outward_tax, total_records, gross_turnover, filed")
+    .eq("user_id", userId).eq("gstin", ctx.gstin).eq("retperiod", retperiod).eq("is_current", true)
+    .maybeSingle()
+  if (cur && (Object.keys(derived) as (keyof typeof derived)[]).every((k) => num(cur[k]) === num(derived[k]) || cur[k] === derived[k])) {
+    await supabase.from("gstr1_summaries").update({ fetched_at: new Date().toISOString() }).eq("id", cur.id)
+    return true
+  }
 
   // Pull invoice-level B2B sales for the drill-down — but only when the summary
   // shows entries (a nil/unfiled period costs no extra call). Best-effort: a b2b
@@ -370,15 +461,7 @@ async function persist1Summary(
     user_id: userId,
     gstin: ctx.gstin,
     retperiod,
-    outward_taxable: roll.taxable,
-    outward_igst: roll.igst,
-    outward_cgst: roll.cgst,
-    outward_sgst: roll.sgst,
-    outward_cess: roll.cess,
-    outward_tax: roll.tax,
-    total_records: roll.records,
-    gross_turnover: roll.grossTurnover,
-    filed: true,
+    ...derived,
     raw_payload: summary.raw ?? {},
     b2b_payload: b2bPayload,
     is_current: true,

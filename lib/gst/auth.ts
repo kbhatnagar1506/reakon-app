@@ -268,7 +268,7 @@ export async function refreshDueSessions(): Promise<RefreshSweepResult> {
         // Session truly lapsed / unrenewable — needs a fresh OTP.
         await supabase
           .from("gst_credentials")
-          .update({ status: "expired", refresh_lock_at: null, last_error: e.message })
+          .update({ status: "expired", txn_enc: null, sek_enc: null, refresh_lock_at: null, last_error: e.message })
           .eq("user_id", row.user_id)
         expired++
       } else {
@@ -280,7 +280,7 @@ export async function refreshDueSessions(): Promise<RefreshSweepResult> {
             refresh_failures: failures,
             refresh_lock_at: null,
             last_error: e instanceof Error ? e.message : String(e),
-            ...(giveUp ? { status: "expired" as ConnStatus } : {}),
+            ...(giveUp ? { status: "expired" as ConnStatus, txn_enc: null, sek_enc: null } : {}),
           })
           .eq("user_id", row.user_id)
         if (giveUp) expired++
@@ -343,6 +343,6 @@ export async function disconnect(userId: string): Promise<void> {
   const supabase = createServerClient()
   await supabase
     .from("gst_credentials")
-    .update({ status: "revoked", txn_enc: null, token_expires_at: null, pending_otp: false, otp_txn: null })
+    .update({ status: "revoked", txn_enc: null, sek_enc: null, token_expires_at: null, pending_otp: false, otp_txn: null })
     .eq("user_id", userId)
 }

@@ -159,13 +159,19 @@ export async function findDuplicateExtraction(opts: {
   if (!result.invoice_number) return null
 
   const supabase = createServerClient()
+  // Gate on soft-delete: the PARENT `documents.deleted_at` is the source of truth
+  // (the extraction's own deleted_at can diverge, so check both). Without this a
+  // re-sent invoice whose prior copy was soft-deleted is wrongly classed
+  // 'duplicate', and the new genuine purchase bill is saved with itc_amount=null.
   let q = supabase
     .from("document_extractions")
-    .select("document_id")
+    .select("document_id, documents!inner(deleted_at)")
     .eq("user_id", userId)
     .eq("status", "done")
     .eq("invoice_number", result.invoice_number)
     .neq("document_id", documentId)
+    .is("deleted_at", null)
+    .is("documents.deleted_at", null)
 
   if (result.vendor_gstin) q = q.eq("vendor_gstin", result.vendor_gstin)
   else if (result.vendor_name) q = q.ilike("vendor_name", result.vendor_name)

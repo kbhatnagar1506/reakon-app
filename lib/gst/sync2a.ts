@@ -181,6 +181,9 @@ export interface Live2a {
   suppliers: Live2aSupplier[]
   /** All synced periods (for context / a switcher). */
   available: { period: string; label: string; docs: number }[]
+  /** Subset of `available` that is selectable on the live view (in-window or the
+   *  current period sync2a writes) — newest first. For an optional UI period switcher. */
+  eligible: { period: string; label: string; docs: number }[]
   empty: boolean
 }
 
@@ -200,16 +203,26 @@ export async function getLive2a(userId: string): Promise<Live2a> {
   const rows = (data ?? []) as Snap2aRow[]
 
   const available = rows.map((r) => ({ period: r.retperiod, label: periodLabel(r.retperiod), docs: Number(r.total_docs ?? 0) }))
-  // Prefer the most recent IN-WINDOW period that actually has docs; this keeps stale
+  // Eligible = in the rolling read window (ends at the previous completed month) OR the
+  // CURRENT period that sync2a actively writes. inWindow() intentionally ends one month
+  // back (other sections depend on that); without the current-period escape hatch the
+  // current month's 2A row could never be selected, leaving the live view permanently a
+  // month behind once it starts receiving docs.
+  const currentPeriod = current2aPeriods()[0]
+  const isEligible = (r: Snap2aRow) => inWindow(r.retperiod) || r.retperiod === currentPeriod
+  // Prefer the most recent ELIGIBLE period that actually has docs; this keeps stale
   // out-of-window 2A periods (rows are MMYYYY-sorted desc) from surfacing on the live
-  // view. Fall back to the newest in-window row, then the newest row overall.
-  const inWin = rows.filter((r) => inWindow(r.retperiod))
-  const chosen = inWin.find((r) => Number(r.total_docs ?? 0) > 0)
-    ?? inWin[0] ?? rows.find((r) => Number(r.total_docs ?? 0) > 0) ?? rows[0] ?? null
+  // view. Fall back to the newest eligible row, then the newest row overall. So the
+  // current month surfaces once it has docs, but falls back to the previous month while
+  // still empty (and the out-of-window seed period stays suppressed).
+  const eligibleRows = rows.filter(isEligible)
+  const chosen = eligibleRows.find((r) => Number(r.total_docs ?? 0) > 0)
+    ?? eligibleRows[0] ?? rows.find((r) => Number(r.total_docs ?? 0) > 0) ?? rows[0] ?? null
+  const eligible = eligibleRows.map((r) => ({ period: r.retperiod, label: periodLabel(r.retperiod), docs: Number(r.total_docs ?? 0) }))
 
   if (!chosen) {
     return { gstin: rows[0]?.gstin ?? null, period: null, label: null, lastRefreshed: null,
-      totals: { suppliers: 0, docs: 0, taxable: 0, tax: 0 }, suppliers: [], available, empty: true }
+      totals: { suppliers: 0, docs: 0, taxable: 0, tax: 0 }, suppliers: [], available, eligible, empty: true }
   }
 
   const suppliers: Live2aSupplier[] = parse2aB2b(chosen.raw_payload)
@@ -238,6 +251,7 @@ export async function getLive2a(userId: string): Promise<Live2a> {
     },
     suppliers,
     available,
+    eligible,
     empty: Number(chosen.total_docs ?? 0) === 0,
   }
 }

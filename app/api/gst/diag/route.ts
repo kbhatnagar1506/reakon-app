@@ -17,6 +17,7 @@ import { loadContextByGstin } from "@/lib/gst/auth"
 import { sync2bByGstin, summarize1 } from "@/lib/gst/sync2b"
 import { getMonthInvoices } from "@/lib/gst/returns"
 import { getProvider, GstError } from "@/lib/gst"
+import { redactSecrets } from "@/lib/gst/errors"
 import { createServerClient } from "@/lib/supabase/server"
 import { signedUrl } from "@/lib/storage"
 import { extractDocumentFields } from "@/lib/extract"
@@ -173,7 +174,7 @@ export async function GET(req: NextRequest) {
     if (e instanceof GstError) {
       // Surface the typed kind/code + raw payload so bring-up failures are legible.
       return NextResponse.json(
-        { error: e.message, kind: e.kind, code: e.code, httpStatus: e.httpStatus, raw: e.raw },
+        { error: e.message, kind: e.kind, code: e.code, httpStatus: e.httpStatus, raw: redactSecrets(e.raw) },
         { status: 502 },
       )
     }

@@ -74,6 +74,35 @@ export default function Gstr2aView({ data, demo = false }: { data: Live2a; demo?
         </span>
       </div>
 
+      {/* Period strip — shows which return periods are in the live window so the current
+          month is reachable/visible even before any supplier has filed (0 docs). Only the
+          period sync2a actively writes is selected server-side, so this is read-only
+          context, not a data swap; renders only when there's more than one eligible period. */}
+      {data.eligible.length > 1 && (
+        <div className="mb-5 flex flex-wrap items-center gap-2">
+          <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide mr-1">Periods</span>
+          {data.eligible.map((p) => {
+            const active = p.period === data.period
+            return (
+              <span
+                key={p.period}
+                aria-current={active ? "true" : undefined}
+                className={`inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1 rounded-full border transition-colors ${
+                  active
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    : "bg-white text-gray-500 border-gray-200"
+                }`}
+              >
+                {p.label}
+                <span className={`tabular-nums ${active ? "text-emerald-500" : "text-gray-400"}`}>
+                  {p.docs > 0 ? `${p.docs} inv` : "no docs yet"}
+                </span>
+              </span>
+            )
+          })}
+        </div>
+      )}
+
       {data.empty ? (
         <div className="rounded-2xl bg-white py-16 px-6 text-center" style={{ boxShadow: CARD_SHADOW }}>
           <div className="w-12 h-12 rounded-2xl bg-gray-100 flex items-center justify-center mx-auto mb-4">

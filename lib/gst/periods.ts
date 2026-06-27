@@ -87,6 +87,13 @@ export async function getFilingStatus(userId: string, now: Date = new Date()): P
   const endKey = Math.max(periodKey(end), ...allSynced.map(periodKey))
   const endPeriod = allSynced.concat(end).reduce((acc, p) => (periodKey(p) === endKey ? p : acc), end)
 
+  // Last filed 3B — hoisted above the period map so the "missing" branch can
+  // distinguish a genuine pre-filing gap from a 3B-backlog month (where 3B has
+  // stopped and GSTN has paused 2B generation). Keeps this layer consistent with
+  // the ComplianceBanner / IMS at-risk copy on the same page (GTR2B-002).
+  const filed3b = [...g3bSet].sort((a, b) => periodKey(a) - periodKey(b))
+  const lastFiled3b = filed3b[filed3b.length - 1] ?? null
+
   const expectedChrono = periodsBetween(earliest, endPeriod)
   const periods: PeriodFiling[] = expectedChrono
     .map((p) => {
@@ -98,7 +105,11 @@ export async function getFilingStatus(userId: string, now: Date = new Date()): P
       if (twobReady && threebFiled) {
         status = "complete"
       } else if (!twobReady && !threebFiled && !gstr1Filed) {
-        status = "missing"; reason = "No return data yet"
+        // A backlog month (after the last filed 3B) reads as "3B pending · 2B paused"
+        // to match the banner; a genuine pre-filing gap keeps the generic copy.
+        const inBacklog = lastFiled3b != null && periodKey(p) > periodKey(lastFiled3b)
+        status = inBacklog ? "partial" : "missing"
+        reason = inBacklog ? "GSTR-3B pending · 2B paused" : "No return data yet"
       } else {
         status = "partial"
         reason = !threebFiled && !twobReady ? "GSTR-3B not filed · 2B not generated"
@@ -113,8 +124,7 @@ export async function getFilingStatus(userId: string, now: Date = new Date()): P
   const incomplete = periods.filter((p) => p.status !== "complete")
 
   // 3B backlog: the run of unfiled-3B periods after the last filed 3B.
-  const filed3b = [...g3bSet].sort((a, b) => periodKey(a) - periodKey(b))
-  const lastFiled3b = filed3b[filed3b.length - 1] ?? null
+  // (lastFiled3b is computed above, before the period map.)
   let backlog: FilingStatus["backlog"] = null
   if (lastFiled3b) {
     const after = periods

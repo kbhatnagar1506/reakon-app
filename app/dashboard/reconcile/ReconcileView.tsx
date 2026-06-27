@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import {
-  RefreshCw, Loader2, CheckCircle2, AlertTriangle, HelpCircle, FileWarning, ChevronDown, Sparkles, CopyCheck,
+  RefreshCw, Loader2, CheckCircle2, AlertTriangle, HelpCircle, FileWarning, ChevronDown, Sparkles, CopyCheck, Clock,
 } from "lucide-react"
 import type { ReconView, ReconFinding, ReconSide } from "@/lib/gst/reconcile"
 
@@ -11,6 +11,19 @@ const CARD_SHADOW = "0 1px 3px rgba(0,0,0,0.06), 0 4px 16px -4px rgba(0,0,0,0.10
 function money(n: number | null): string {
   if (n === null) return "—"
   return "₹" + Math.round(n).toLocaleString("en-IN")
+}
+
+/** Compact "how long ago" for the last reconcile run — purely presentational. */
+function relativeTime(iso: string): string | null {
+  const then = new Date(iso).getTime()
+  if (Number.isNaN(then)) return null
+  const mins = Math.round((Date.now() - then) / 60000)
+  if (mins < 1) return "just now"
+  if (mins < 60) return `${mins} min ago`
+  const hrs = Math.round(mins / 60)
+  if (hrs < 24) return `${hrs} hr${hrs === 1 ? "" : "s"} ago`
+  const days = Math.round(hrs / 24)
+  return `${days} day${days === 1 ? "" : "s"} ago`
 }
 
 export default function ReconcileView({ view, demo = false }: { view: ReconView; demo?: boolean }) {
@@ -36,6 +49,7 @@ export default function ReconcileView({ view, demo = false }: { view: ReconView;
   const lastRun = view.lastRun
     ? new Date(view.lastRun).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })
     : null
+  const lastRunAgo = view.lastRun ? relativeTime(view.lastRun) : null
 
   return (
     <div>
@@ -76,6 +90,7 @@ export default function ReconcileView({ view, demo = false }: { view: ReconView;
                 : "Forward your purchase bills on WhatsApp and we'll match each one against your 2B/2A automatically."}
               {lastRun ? <span className="text-gray-400"> · checked {lastRun}</span> : null}
             </p>
+            {lastRun ? <StalenessHint ago={lastRunAgo} /> : null}
           </div>
         </div>
       ) : (
@@ -92,6 +107,7 @@ export default function ReconcileView({ view, demo = false }: { view: ReconView;
                 The rest are pulled out below — your eye should go straight to them.
                 {lastRun ? <span className="text-gray-400"> · checked {lastRun}</span> : null}
               </p>
+              {lastRun ? <StalenessHint ago={lastRunAgo} /> : null}
             </div>
           </div>
           {/* exception tally — visibility, not scores */}
@@ -144,6 +160,19 @@ export default function ReconcileView({ view, demo = false }: { view: ReconView;
       {/* UNBOOKED — 2B has it, we don't have the bill */}
       {view.unbooked.length > 0 && <Unbooked items={view.unbooked} />}
     </div>
+  )
+}
+
+/** Subtle reassurance that findings auto-refresh on the daily run — and how to refresh now. */
+function StalenessHint({ ago }: { ago: string | null }) {
+  return (
+    <p className="flex items-center gap-1.5 mt-2 text-[11px] text-gray-400">
+      <Clock className="w-3 h-3 flex-shrink-0" />
+      <span>
+        {ago ? <>Last checked {ago}. </> : null}
+        Findings refresh automatically every day — or hit <span className="font-medium text-gray-500">Re-run</span> to check now.
+      </span>
+    </p>
   )
 }
 

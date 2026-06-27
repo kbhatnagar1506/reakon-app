@@ -1,5 +1,7 @@
 // Invoice-level read layer for the ITC tracking UI. Flattens the stored 2B
-// raw_payload (docdata.b2b) into normalized per-invoice rows, plus supplier
+// raw_payload (docdata.b2b invoices + docdata.cdnr credit/debit notes) into
+// normalized per-invoice rows — notes emitted as signed rows (negative tax for
+// credit notes, positive for debit) so they net against b2b — plus supplier
 // roll-ups, a 12-month trend, IMS breakdown, and headline KPIs — everything the
 // /dashboard/credit page renders, computed server-side in one pass.
 
@@ -77,13 +79,59 @@ function r2(n: number): number {
   return Math.round(n * 100) / 100
 }
 
-/** Navigate the (double-nested) 2B envelope to docdata.b2b, defensively. */
-function extractB2b(rawPayload: unknown): Array<Record<string, unknown>> {
+/** Navigate the (double-nested) 2B envelope to one docdata section, defensively. */
+function extractSection(rawPayload: unknown, key: string): Array<Record<string, unknown>> {
   const rp = rawPayload as Record<string, any> | null | undefined
   const docdata =
     rp?.data?.data?.docdata ?? rp?.data?.docdata ?? rp?.docdata ?? null
-  const b2b = docdata?.b2b
-  return Array.isArray(b2b) ? b2b : []
+  const sec = docdata?.[key]
+  return Array.isArray(sec) ? sec : []
+}
+
+/** Navigate the (double-nested) 2B envelope to docdata.b2b, defensively. */
+function extractB2b(rawPayload: unknown): Array<Record<string, unknown>> {
+  return extractSection(rawPayload, "b2b")
+}
+
+/** Navigate the (double-nested) 2B envelope to docdata.cdnr, defensively. */
+function extractCdnr(rawPayload: unknown): Array<Record<string, unknown>> {
+  return extractSection(rawPayload, "cdnr")
+}
+
+/**
+ * Flatten the cdnr (credit/debit note) section into signed invoice-shaped rows.
+ * Credit notes (typ='C') REDUCE recipient ITC → tax emitted NEGATIVE; debit
+ * notes (typ='D') INCREASE ITC → positive. Each note is keyed by its note number
+ * (ntnum) under vendor = ctin, so rollups, trend and IMS/reconcile membership all
+ * net the notes against b2b. invoiceValue and taxable carry the same sign as tax.
+ */
+function flattenCdnr(rawPayload: unknown, period: string): CreditInvoice[] {
+  const label = periodLabel(period)
+  const out: CreditInvoice[] = []
+  for (const supplier of extractCdnr(rawPayload)) {
+    const ctin = String(supplier.ctin ?? "")
+    const name = String(supplier.trdnm ?? "") || ctin || "Unknown supplier"
+    const filedDate = String(supplier.supfildt ?? "")
+    const notes = Array.isArray(supplier.nt) ? supplier.nt : []
+    for (const raw of notes as Array<Record<string, unknown>>) {
+      // 'C' credit note reduces ITC (negative); anything else ('D' debit) adds it.
+      const sign = String(raw.typ ?? "").toUpperCase() === "C" ? -1 : 1
+      const igst = sign * num(raw.igst), cgst = sign * num(raw.cgst)
+      const sgst = sign * num(raw.sgst), cess = sign * num(raw.cess)
+      const noteNo = String(raw.ntnum ?? "")
+      out.push({
+        id: `${period}|${ctin}|${noteNo}`,
+        period, periodLabel: label,
+        supplierGstin: ctin, supplierName: name,
+        invoiceNo: noteNo, invoiceDate: String(raw.dt ?? ""), dateKey: dateKey(String(raw.dt ?? "")),
+        invoiceValue: sign * num(raw.val), taxable: sign * num(raw.txval),
+        igst, cgst, sgst, cess, totalTax: r2(igst + cgst + sgst + cess),
+        itcAvailable: String(raw.itcavl ?? "").toUpperCase() === "Y",
+        itcReason: String(raw.rsn ?? ""), imsStatus: mapIms(raw.imsStatus), filedDate,
+      })
+    }
+  }
+  return out
 }
 
 function mapIms(raw: unknown): ImsStatus {
@@ -132,6 +180,9 @@ function flatten2b(rawPayload: unknown, period: string): CreditInvoice[] {
       })
     }
   }
+  // Net credit/debit notes in as signed rows so the purchases tab + IMS
+  // settled-membership (consumes this list) cover cdnr alongside b2b.
+  out.push(...flattenCdnr(rawPayload, period))
   return out.sort((a, b) => b.dateKey - a.dateKey || b.totalTax - a.totalTax)
 }
 
@@ -178,6 +229,23 @@ export async function getCreditData(userId: string): Promise<CreditData> {
       invoices: 0,
     }
 
+    // Fold one (already-built) invoice/note row into the invoices list, the
+    // period trend and the supplier roll-up. cdnr rows carry signed tax, so they
+    // net against b2b in every aggregate they touch.
+    const accrue = (inv: CreditInvoice) => {
+      invoices.push(inv)
+      trend.invoices++
+      if (inv.itcAvailable) trend.itcAvailable = r2(trend.itcAvailable + inv.totalTax)
+      else trend.itcUnavailable = r2(trend.itcUnavailable + inv.totalTax)
+
+      const s = supplierMap.get(inv.supplierGstin) ?? { gstin: inv.supplierGstin, name: inv.supplierName, invoiceCount: 0, totalTax: 0, itcAvailable: 0, periods: 0, _periods: new Set<string>() }
+      s.invoiceCount++
+      s.totalTax = r2(s.totalTax + inv.totalTax)
+      if (inv.itcAvailable) s.itcAvailable = r2(s.itcAvailable + inv.totalTax)
+      s._periods.add(inv.period)
+      supplierMap.set(inv.supplierGstin, s)
+    }
+
     for (const supplier of extractB2b(row.raw_payload)) {
       const ctin = String(supplier.ctin ?? "")
       const name = String(supplier.trdnm ?? "") || ctin || "Unknown supplier"
@@ -187,10 +255,9 @@ export async function getCreditData(userId: string): Promise<CreditData> {
       for (const raw of invs as Array<Record<string, unknown>>) {
         const igst = num(raw.igst), cgst = num(raw.cgst), sgst = num(raw.sgst), cess = num(raw.cess)
         const totalTax = r2(igst + cgst + sgst + cess)
-        const itcAvailable = String(raw.itcavl ?? "").toUpperCase() === "Y"
         const invoiceNo = String(raw.inum ?? "")
 
-        invoices.push({
+        accrue({
           id: `${period}|${ctin}|${invoiceNo}`,
           period,
           periodLabel: trend.fullLabel,
@@ -203,24 +270,16 @@ export async function getCreditData(userId: string): Promise<CreditData> {
           igst, cgst, sgst, cess,
           taxable: num(raw.txval),
           totalTax,
-          itcAvailable,
+          itcAvailable: String(raw.itcavl ?? "").toUpperCase() === "Y",
           itcReason: String(raw.rsn ?? ""),
           imsStatus: mapIms(raw.imsStatus),
           filedDate,
         })
-
-        trend.invoices++
-        if (itcAvailable) trend.itcAvailable = r2(trend.itcAvailable + totalTax)
-        else trend.itcUnavailable = r2(trend.itcUnavailable + totalTax)
-
-        const s = supplierMap.get(ctin) ?? { gstin: ctin, name, invoiceCount: 0, totalTax: 0, itcAvailable: 0, periods: 0, _periods: new Set<string>() }
-        s.invoiceCount++
-        s.totalTax = r2(s.totalTax + totalTax)
-        if (itcAvailable) s.itcAvailable = r2(s.itcAvailable + totalTax)
-        s._periods.add(period)
-        supplierMap.set(ctin, s)
       }
     }
+
+    // Net credit/debit notes (signed) into the same trend + supplier aggregates.
+    for (const note of flattenCdnr(row.raw_payload, period)) accrue(note)
 
     trendByPeriod.set(period, trend)
   }

@@ -64,6 +64,12 @@ interface Candidate {
   _tail: string
   _dkey: number
   _matched?: boolean
+  // True for a 2B cdnr credit/debit NOTE (keyed by ntnum). A note has no
+  // independent purchase bill — it nets ITC against the b2b invoice it relates
+  // to — so it stays a live MATCH candidate but is excluded from the reverse
+  // "unbooked" pass (it must never surface as a phantom unbooked finding, which
+  // for a credit note would also carry a confusing negative tax).
+  _note?: boolean
 }
 interface Bill {
   id: string
@@ -94,22 +100,58 @@ interface Finding {
 }
 
 // ── candidate pool ────────────────────────────────────────────────────
-function from2b(invoices: CreditInvoice[]): Candidate[] {
-  return invoices.map((i) => ({
-    id: `2b:${i.id}`,
-    source: "2b" as const,
-    period: i.period,
-    supplierGstin: normGstin(i.supplierGstin) ?? i.supplierGstin,
-    supplierName: i.supplierName,
-    invoiceNo: i.invoiceNo,
-    invoiceDate: i.invoiceDate,
-    taxable: i.taxable,
-    tax: i.totalTax,
-    imsStatus: i.imsStatus,
-    _ninum: normInum(i.invoiceNo),
-    _tail: digitTail(i.invoiceNo),
-    _dkey: i.dateKey || dateKey(i.invoiceDate),
-  }))
+/**
+ * 2B candidate pool. `getCreditData().invoices` already NETS the docdata.cdnr
+ * credit/debit notes (signed: negative tax for typ='C') in alongside docdata.b2b
+ * — keyed by ntnum under vendor=ctin with the SAME normalization the b2b path
+ * uses — so credit notes enter reconciliation here automatically. `noteKeys`
+ * (period|normGstin|normInum(ntnum), derived from the raw cdnr sections) marks
+ * which of those rows are notes so the reverse "unbooked" pass can skip them: a
+ * note nets against its related invoice and has no standalone purchase bill.
+ */
+function from2b(invoices: CreditInvoice[], noteKeys: Set<string>): Candidate[] {
+  return invoices.map((i) => {
+    const ctin = normGstin(i.supplierGstin) ?? i.supplierGstin
+    const ninum = normInum(i.invoiceNo)
+    return {
+      id: `2b:${i.id}`,
+      source: "2b" as const,
+      period: i.period,
+      supplierGstin: ctin,
+      supplierName: i.supplierName,
+      invoiceNo: i.invoiceNo,
+      invoiceDate: i.invoiceDate,
+      taxable: i.taxable,
+      tax: i.totalTax,
+      imsStatus: i.imsStatus,
+      _ninum: ninum,
+      _tail: digitTail(i.invoiceNo),
+      _dkey: i.dateKey || dateKey(i.invoiceDate),
+      _note: noteKeys.has(`${i.period}|${ctin}|${ninum}`),
+    }
+  })
+}
+
+/** Pull the ntnum membership keys (period|normGstin|normInum) for the 2B cdnr
+ *  notes in the given snapshots, so from2b can tag note candidates. Mirrors the
+ *  shared CDNR contract: notes live in raw_payload.…docdata.cdnr[].nt[], keyed by
+ *  ntnum under supplier ctin — IDENTICAL normalization to the b2b/reconcile path. */
+function cdnrNoteKeys(snapshots: Array<{ rtnprd: string; raw_payload: unknown }>): Set<string> {
+  const keys = new Set<string>()
+  for (const snap of snapshots) {
+    const rp = (snap.raw_payload && typeof snap.raw_payload === "object") ? snap.raw_payload as Record<string, any> : null
+    const docdata = rp?.data?.data?.docdata ?? rp?.data?.docdata ?? rp?.docdata ?? null
+    const cdnr = docdata?.cdnr
+    if (!Array.isArray(cdnr)) continue
+    for (const sup of cdnr) {
+      const ctin = normGstin(String(sup?.ctin ?? "")) ?? String(sup?.ctin ?? "")
+      const notes = Array.isArray(sup?.nt) ? sup.nt : []
+      for (const n of notes) {
+        keys.add(`${snap.rtnprd}|${ctin}|${normInum(String(n?.ntnum ?? ""))}`)
+      }
+    }
+  }
+  return keys
 }
 
 /** Parse per-invoice 2A candidates from a gstr2a_snapshots raw payload. */
@@ -293,12 +335,17 @@ export async function reconcileForUser(userId: string): Promise<ReconcileResult>
   // (Full lifecycle gating — is_current/status on gstr2a_snapshots — needs a
   // migration; this window filter is the code-only mitigation.)
   const periods = windowPeriods()
-  const [credit, { data: twoa }] = await Promise.all([
+  // `twob` mirrors getCreditData's snapshot scope (is_current/ready, in-window) so
+  // the cdnr note keys we derive line up exactly with the cdnr rows getCreditData
+  // already netted into credit.invoices.
+  const [credit, { data: twoa }, { data: twob }] = await Promise.all([
     getCreditData(userId).catch(() => null),
     supabase.from("gstr2a_snapshots").select("retperiod, raw_payload").eq("user_id", userId).in("retperiod", periods),
+    supabase.from("gstr2b_snapshots").select("rtnprd, raw_payload").eq("user_id", userId).eq("is_current", true).eq("status", "ready").in("rtnprd", periods),
   ])
+  const noteKeys = cdnrNoteKeys((twob ?? []) as Array<{ rtnprd: string; raw_payload: unknown }>)
   const candidates: Candidate[] = [
-    ...(credit ? from2b(credit.invoices) : []),
+    ...(credit ? from2b(credit.invoices, noteKeys) : []),
     ...((twoa ?? []).flatMap((r) => from2a(r.raw_payload, r.retperiod as string))),
   ]
   console.log(`${tag} ${bills.length} inward bills, ${candidates.length} candidates (2B+2A)`)
@@ -310,14 +357,31 @@ export async function reconcileForUser(userId: string): Promise<ReconcileResult>
 
   // Reverse pass — candidates never matched to a bill = unbooked (2B-side findings).
   // (Only flag claimable 2B docs; skip rejected/pending which aren't ITC anyway.)
+  // Skip cdnr notes: a credit/debit note nets against the b2b invoice it relates
+  // to and has no standalone purchase bill, so it must not surface as a phantom
+  // unbooked finding (a credit note would also carry a confusing negative tax).
   for (const c of candidates) {
     if (c._matched) continue
+    if (c._note) continue
     if (c.source === "2b" && c.imsStatus === "rejected") continue
     findings.push({ bill_id: null, state: "unbooked", tier: "none", match: c, tax_amount: c.tax })
   }
 
-  // Persist (recompute model: clear + insert).
-  await supabase.from("reconciliation_results").delete().eq("user_id", userId)
+  // Persist (recompute model). Insert the NEW set FIRST, then delete the prior
+  // set — so a mid-insert failure leaves the previous run intact rather than
+  // emptying the table (a silent "all clean"). The run boundary is the max
+  // `created_at` of the user's existing rows, captured BEFORE any insert; every
+  // new row gets created_at = now() > boundary, so deleting `created_at <= boundary`
+  // can never touch a freshly inserted row. (A fully duplicate-free swap would
+  // need a run_id column — see needsFollowup; this is the safest code-only form.)
+  const { data: prior } = await supabase
+    .from("reconciliation_results")
+    .select("created_at")
+    .eq("user_id", userId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+  const runBoundary: string | null = prior?.[0]?.created_at ?? null
+
   if (findings.length) {
     const rows = findings.map((f) => ({
       user_id: userId,
@@ -345,6 +409,18 @@ export async function reconcileForUser(userId: string): Promise<ReconcileResult>
       const { error } = await supabase.from("reconciliation_results").insert(rows.slice(i, i + 500))
       if (error) throw new Error(`reconciliation_results insert failed: ${error.message}`)
     }
+    // New set is durably inserted — now drop the prior run.
+    if (runBoundary) {
+      const { error: delErr } = await supabase
+        .from("reconciliation_results")
+        .delete()
+        .eq("user_id", userId)
+        .lte("created_at", runBoundary)
+      if (delErr) console.error(`${tag} prior-run cleanup failed (transient duplicates remain): ${delErr.message}`)
+    }
+  } else {
+    // No findings this run — clear the prior set outright (nothing to preserve).
+    await supabase.from("reconciliation_results").delete().eq("user_id", userId)
   }
 
   const byState: Record<string, number> = {}
@@ -408,9 +484,15 @@ const ATTENTION = new Set<ReconState>(["value_mismatch", "ims_rejected"])
 
 export async function getReconciliation(userId: string): Promise<ReconView> {
   const supabase = createServerClient()
+  // Embed the bill AND its parent document's soft-delete flag (documents!inner —
+  // mirrors the writer at reconcileForUser, where the parent `documents.deleted_at`
+  // is the single source of truth for soft-delete). Without this guard a finding
+  // whose bill's parent document was deleted after the last recon run keeps
+  // rendering as a ghost. PostgREST nulls (not drops) the embed when the !inner
+  // filter excludes the parent, so we filter those rows out below.
   const { data } = await supabase
     .from("reconciliation_results")
-    .select("id, state, tier, match_source, matched_period, matched_supplier_gstin, matched_supplier_name, matched_inum, matched_date, matched_taxable, matched_tax, tax_amount, ai_reasoning, updated_at, bill:document_extractions(vendor_name, vendor_gstin, invoice_number, invoice_date, taxable_amount, cgst_amount, sgst_amount, igst_amount, cess_amount)")
+    .select("id, state, tier, match_source, matched_period, matched_supplier_gstin, matched_supplier_name, matched_inum, matched_date, matched_taxable, matched_tax, tax_amount, ai_reasoning, updated_at, bill_id, bill:document_extractions(vendor_name, vendor_gstin, invoice_number, invoice_date, taxable_amount, cgst_amount, sgst_amount, igst_amount, cess_amount, documents!inner(deleted_at))")
     .eq("user_id", userId)
 
   // Drop any already-persisted findings whose portal match is OUT of the rolling
@@ -420,7 +502,19 @@ export async function getReconciliation(userId: string): Promise<ReconView> {
   const winSet = new Set(windowPeriods())
   const rows = (data ?? []).filter((r: Record<string, any>) => {
     const p = r.matched_period as string | null
-    return !p || winSet.has(p)
+    if (p && !winSet.has(p)) return false
+    // Soft-delete guard: a finding tied to a bill (bill_id set) must still resolve
+    // to a live bill whose parent document isn't soft-deleted. PostgREST nulls the
+    // `bill` embed when the documents!inner filter excludes the parent, so a
+    // non-null bill_id with a null embed (or a deleted parent) is a ghost — drop it.
+    // Unbooked / at-risk / review findings carry bill_id=null and are always kept.
+    if (r.bill_id != null) {
+      const b = Array.isArray(r.bill) ? r.bill[0] : r.bill
+      if (!b) return false
+      const doc = Array.isArray(b.documents) ? b.documents[0] : b.documents
+      if (!doc || doc.deleted_at != null) return false
+    }
+    return true
   })
   const findings: (ReconFinding & { _state: ReconState })[] = rows.map((r: Record<string, any>) => {
     const b = Array.isArray(r.bill) ? r.bill[0] : r.bill
