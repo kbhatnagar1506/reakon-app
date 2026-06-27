@@ -1,6 +1,7 @@
 // Read layer for the dashboard's 12-month ITC overview. Reads only the current,
 // ready snapshots (cheap roll-up columns — no jsonb scan) and aggregates them.
 
+import { cache } from "react"
 import { createServerClient } from "@/lib/supabase/server"
 import { windowPeriods } from "@/lib/gst/window"
 
@@ -44,7 +45,9 @@ function periodKey(rtnprd: string): number {
   return Number(rtnprd.slice(2) + rtnprd.slice(0, 2))
 }
 
-export async function getItcOverview(userId: string): Promise<ItcOverview> {
+// cache(): the Overview composes this read twice (directly + via getEligibleClaimable);
+// React cache dedupes it to one query per server request.
+export const getItcOverview = cache(async (userId: string): Promise<ItcOverview> => {
   const supabase = createServerClient()
   const { data } = await supabase
     .from("gstr2b_snapshots")
@@ -82,4 +85,4 @@ export async function getItcOverview(userId: string): Promise<ItcOverview> {
   )
 
   return { periods, totals, latestPeriod: periods[0]?.rtnprd ?? null }
-}
+})

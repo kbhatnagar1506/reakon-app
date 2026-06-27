@@ -16,6 +16,7 @@
 // real calls let us correct the extractors. Writes are LIVE — every action is
 // logged (redacted) to ims_action_log before and after the portal round-trip.
 
+import { cache } from "react"
 import { createServerClient } from "@/lib/supabase/server"
 import { getProvider } from "@/lib/gst"
 import { GstError } from "@/lib/gst/errors"
@@ -651,7 +652,9 @@ function toItem(r: ImsRow, now: Date, memberByPeriod: Map<string, Set<string>>):
   }
 }
 
-export async function getImsInbox(userId: string): Promise<ImsInbox> {
+// cache(): the Overview composes this heavy read 3x (getOverviewVerdict +
+// getEligibleClaimable + getUnclaimedItc). React cache dedupes to one per request.
+export const getImsInbox = cache(async (userId: string): Promise<ImsInbox> => {
   const supabase = createServerClient()
   const now = new Date()
 
@@ -727,4 +730,4 @@ export async function getImsInbox(userId: string): Promise<ImsInbox> {
     },
     syncedAt,
   }
-}
+})
