@@ -11,7 +11,7 @@ export default function Loading() {
         muted
         playsInline
         aria-hidden="true"
-        className="h-56 w-56 object-contain"
+        className="h-40 w-40 object-contain mix-blend-multiply"
       />
     </div>
   )
