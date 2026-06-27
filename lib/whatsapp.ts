@@ -89,6 +89,48 @@ export async function sendOtpTemplate(opts: {
   return msg.sid
 }
 
+// Approved WhatsApp Utility template "vendormessage" — the vendor-filing reminder.
+// Content SID is not a secret; env override lets us swap templates without a deploy.
+const VENDOR_REMINDER_SID = process.env.TWILIO_VENDOR_REMINDER_SID ?? "HX9b9bb3c924986e20aef614c35c1ab81a"
+
+/**
+ * Send the approved vendor-filing-reminder template to a supplier.
+ * {{1}} vendor name · {{2}} your legal name · {{3}} invoice no · {{4}} invoice date.
+ * Caller is responsible for opt-out/suppression + rate-limit checks before calling.
+ */
+export async function sendVendorReminder(opts: {
+  phone: string
+  vendorName: string
+  yourLegalName: string
+  invoiceNo: string
+  invoiceDate: string   // pre-formatted, e.g. "12 May 2026" (matches the approved sample)
+  userId?: string | null
+}): Promise<string> {
+  const to = waAddress(opts.phone)
+  const vars = { "1": opts.vendorName, "2": opts.yourLegalName, "3": opts.invoiceNo, "4": opts.invoiceDate }
+  const msg = await client.messages.create({
+    from: FROM,
+    to,
+    contentSid: VENDOR_REMINDER_SID,
+    contentVariables: JSON.stringify(vars),
+  } as Parameters<typeof client.messages.create>[0])
+
+  console.log(`[sendVendorReminder] to=${to} sid=${msg.sid} status=${msg.status} errorCode=${msg.errorCode ?? "none"} errorMsg=${msg.errorMessage ?? "none"}`)
+
+  await logOutbound({
+    userId: opts.userId,
+    waPhone: e164(opts.phone),
+    twilioSid: msg.sid,
+    messageType: "template",
+    templateSid: VENDOR_REMINDER_SID,
+    templateVariables: vars,
+    status: "queued",
+    rawPayload: { sid: msg.sid, status: msg.status },
+  })
+
+  return msg.sid
+}
+
 /** Send a plain text or media message (e.g. welcome message with image). */
 export async function sendMessage(opts: {
   phone: string
