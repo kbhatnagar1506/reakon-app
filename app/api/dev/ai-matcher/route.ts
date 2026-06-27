@@ -13,30 +13,28 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 })
   }
 
-  let pass = 0
-  const results: Array<Record<string, unknown>> = []
+  // Run in parallel — 14 sequential Gemini calls blow past Heroku's 30s web timeout.
+  const results = await Promise.all(
+    AI_MATCH_CASES.map(async (c) => {
+      try {
+        const r = await matchInvoiceAI(c.bill, c.candidates)
+        const acceptable = new Set([c.expect.verdict, ...(c.accept ?? [])])
+        const verdictOk = acceptable.has(r.verdict)
+        const idOk = !(c.expect.verdict === "matched" && r.verdict === "matched") || r.matchedCandidateId === c.expect.matchedId
+        const ok = verdictOk && idOk
+        return {
+          name: c.name,
+          ok,
+          expected: c.expect.verdict + (c.expect.matchedId ? `(${c.expect.matchedId})` : "") + (c.accept ? ` |${c.accept.join("/")}` : ""),
+          got: r.verdict + (r.matchedCandidateId ? `(${r.matchedCandidateId})` : "") + ` [${r.confidence}]`,
+          ...(ok ? {} : { reasoning: r.reasoning }),
+        }
+      } catch (e) {
+        return { name: c.name, ok: false, error: e instanceof Error ? e.message : String(e) }
+      }
+    }),
+  )
 
-  for (const c of AI_MATCH_CASES) {
-    let r
-    try {
-      r = await matchInvoiceAI(c.bill, c.candidates)
-    } catch (e) {
-      results.push({ name: c.name, error: e instanceof Error ? e.message : String(e) })
-      continue
-    }
-    const acceptable = new Set([c.expect.verdict, ...(c.accept ?? [])])
-    const verdictOk = acceptable.has(r.verdict)
-    const idOk = !(c.expect.verdict === "matched" && r.verdict === "matched") || r.matchedCandidateId === c.expect.matchedId
-    const ok = verdictOk && idOk
-    if (ok) pass++
-    results.push({
-      name: c.name,
-      ok,
-      expected: c.expect.verdict + (c.expect.matchedId ? `(${c.expect.matchedId})` : "") + (c.accept ? ` |${c.accept.join("/")}` : ""),
-      got: r.verdict + (r.matchedCandidateId ? `(${r.matchedCandidateId})` : "") + ` [${r.confidence}]`,
-      ...(ok ? {} : { reasoning: r.reasoning }),
-    })
-  }
-
+  const pass = results.filter((r) => r.ok).length
   return NextResponse.json({ pass, total: AI_MATCH_CASES.length, results })
 }
