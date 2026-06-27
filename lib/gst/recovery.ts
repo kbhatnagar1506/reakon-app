@@ -4,8 +4,8 @@
 // every send path is compliant by construction.
 
 import { createServerClient } from "@/lib/supabase/server"
-import { normGstin } from "@/lib/gemini"
-import { sendVendorReminder } from "@/lib/whatsapp"
+import { normGstin, classifyVendorReply } from "@/lib/gemini"
+import { sendVendorReminder, sendMessage } from "@/lib/whatsapp"
 import { upsertVendorContact } from "@/lib/gst/vendors"
 
 // Don't re-nudge the same vendor inside this window (anti-spam + WhatsApp quality).
@@ -72,4 +72,63 @@ export async function nudgeVendor(opts: {
 
   console.log(`[nudgeVendor] user=${opts.userId} vendor=${gstin ?? opts.vendorName} sid=${sid}`)
   return { ok: true, sid }
+}
+
+/**
+ * Handle an inbound WhatsApp message that came from a VENDOR we nudged (not a
+ * registered user). Called from the inbound webhook before the signup gate.
+ * - Deterministic STOP/opt-out → suppress (compliance; never AI-decided).
+ * - Otherwise the AI reads the reply (filed / will-file / dispute) and the
+ *   account owner gets pinged with the vendor's words. The vendor is acked
+ *   (free-form is allowed within 24h of their inbound).
+ * Returns { handled:false } when the sender isn't a known vendor, so the
+ * webhook falls through to its normal flow.
+ */
+export async function handleVendorReply(opts: { fromWaPhone: string; body: string | null }): Promise<{ handled: boolean }> {
+  const digits = opts.fromWaPhone.replace(/\D/g, "").slice(-10)
+  if (digits.length < 10) return { handled: false }
+
+  const supabase = createServerClient()
+  const { data: contacts } = await supabase
+    .from("vendor_contacts")
+    .select("id, user_id, vendor_name, phone, opted_out")
+    .not("phone", "is", null)
+  const vc = (contacts ?? []).find((c) => String(c.phone).replace(/\D/g, "").slice(-10) === digits)
+  if (!vc) return { handled: false }
+
+  const body = (opts.body ?? "").trim()
+
+  // Deterministic opt-out — compliance, never left to the model.
+  if (/^\s*(stop|unsubscribe|opt[\s-]?out|do ?not|don'?t)\b/i.test(body)) {
+    await supabase.from("vendor_contacts").update({ opted_out: true, opted_out_at: new Date().toISOString() }).eq("id", vc.id)
+    try { await sendMessage({ phone: String(vc.phone), body: "Done — you won't receive any more reminders from Reakon. Thank you." }) } catch { /* best-effort */ }
+    console.log(`[handleVendorReply] opt-out vendor=${vc.id}`)
+    return { handled: true }
+  }
+  if (vc.opted_out) return { handled: true } // already suppressed — stay quiet
+
+  const cls = body ? await classifyVendorReply(body) : { intent: "other" as const, summary: "" }
+
+  // Ping the owner with the vendor's words (free-form; delivers within their 24h window).
+  const { data: owner } = await supabase.from("users").select("phone").eq("id", vc.user_id as string).maybeSingle()
+  if (owner?.phone) {
+    const read =
+      cls.intent === "filed" ? "They say it's already filed — we'll re-check your 2B on the next sync."
+      : cls.intent === "will_file" ? "They say they'll file it soon."
+      : cls.intent === "dispute" ? "They're disputing it (wrong invoice / not theirs) — worth a look."
+      : ""
+    try {
+      await sendMessage({
+        phone: String(owner.phone),
+        userId: vc.user_id as string,
+        body: `📩 ${vc.vendor_name ?? "A vendor"} replied to your GST reminder:\n\n"${body}"${read ? `\n\n${read}` : ""}`,
+      })
+    } catch { /* best-effort — owner may be outside the 24h window */ }
+  }
+
+  // Acknowledge the vendor.
+  try { await sendMessage({ phone: String(vc.phone), body: "Thanks, noted — we've passed this on. 🙏" }) } catch { /* best-effort */ }
+
+  console.log(`[handleVendorReply] vendor=${vc.id} intent=${cls.intent}`)
+  return { handled: true }
 }

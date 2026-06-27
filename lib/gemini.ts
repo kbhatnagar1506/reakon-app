@@ -410,3 +410,40 @@ export async function matchInvoiceAI(bill: AiMatchBill, candidates: AiMatchCandi
     model: usedModel,
   }
 }
+
+// ── Vendor reply classification (recovery loop) ─────────────────────────────
+export type VendorReplyIntent = "filed" | "will_file" | "dispute" | "other"
+export interface VendorReplyClass {
+  intent: VendorReplyIntent
+  summary: string
+}
+
+/** Classify a supplier's free-text reply to a GST filing reminder. STOP/opt-out
+ *  is handled deterministically by the caller — this only reads content. */
+export async function classifyVendorReply(text: string): Promise<VendorReplyClass> {
+  const prompt =
+    `A supplier received a WhatsApp message saying one of their invoices isn't showing in their buyer's GSTR-2B (usually because their GSTR-1 isn't filed). Classify the supplier's reply.\n\n` +
+    `REPLY: "${text}"\n\n` +
+    `intent: "filed" (already filed / done / submitted), "will_file" (will file soon / by a date / in progress), "dispute" (wrong invoice, not theirs, paid in cash, disagree), or "other" (unclear / unrelated).\n` +
+    `summary: one short, neutral sentence paraphrasing the reply for the buyer.`
+  const schema = {
+    type: Type.OBJECT,
+    properties: {
+      intent: { type: Type.STRING, enum: ["filed", "will_file", "dispute", "other"] },
+      summary: { type: Type.STRING },
+    },
+    required: ["intent", "summary"],
+  }
+  try {
+    const res = await client().models.generateContent({
+      model: MODEL,
+      contents: [{ text: prompt }],
+      config: { responseMimeType: "application/json", responseSchema: schema, temperature: 0 },
+    })
+    const p = JSON.parse(res.text ?? "{}") as Partial<VendorReplyClass>
+    return { intent: (p.intent as VendorReplyIntent) ?? "other", summary: p.summary ?? "" }
+  } catch (e) {
+    console.error("[classifyVendorReply]", e)
+    return { intent: "other", summary: "" }
+  }
+}

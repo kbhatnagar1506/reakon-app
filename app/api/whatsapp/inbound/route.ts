@@ -20,6 +20,7 @@ import { handlePendingReply } from "@/lib/followups/replies"
 import { bumpIngestWindow, armBatchFlush, BURST_THRESHOLD } from "@/lib/followups/batch"
 import { getProvider, type GstinStatus } from "@/lib/gst"
 import { fetchConversationHistory, answerQuestion } from "@/lib/assistant"
+import { handleVendorReply } from "@/lib/gst/recovery"
 
 const { validateRequest } = twilio
 
@@ -179,6 +180,11 @@ export async function POST(req: NextRequest) {
       .single()
 
     if (!user || user.status !== "active" || !user.phone_verified) {
+      // Not a registered user — but it may be a VENDOR replying to a filing
+      // reminder we sent. Route that to the recovery loop before the signup pitch.
+      const vendorReply = await handleVendorReply({ fromWaPhone: waPhone, body: msgBody }).catch(() => ({ handled: false }))
+      if (vendorReply.handled) return TWIML_OK
+
       await sendMessage({
         phone: localPhone,
         body: "Hi! 👋 Thanks for reaching out to Reakon.\n\nIt looks like you don't have an account with us yet. To start protecting your GST credit and chasing receivables, sign up here:\n👉 https://reakon-auth-82d7cb8eea61.herokuapp.com\n\nTakes less than a minute. We'll be right here when you're done! 🚀",
