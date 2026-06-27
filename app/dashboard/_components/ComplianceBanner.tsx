@@ -10,7 +10,7 @@ export default function ComplianceBanner({ filing, pastCutoffTax, latestPeriodLa
   const b = filing.backlog
   const paused = b.twobPaused.length
   return (
-    <div className="mb-6 flex items-start gap-3 px-5 py-4 rounded-2xl bg-red-50 border border-red-200">
+    <div className="reveal mb-6 flex items-start gap-3 px-5 py-4 rounded-2xl bg-red-50 border border-red-200">
       <AlertTriangle className="w-5 h-5 text-red-500 mt-0.5 flex-shrink-0" />
       <div className="text-sm text-red-900">
         <p className="font-semibold">GSTR-3B pending since {b.firstUnfiledLabel}</p>

@@ -26,7 +26,7 @@ export default function OverviewBreakdown({
   const { grossAvailable, itcUnavailable, blockedTax, blockedVendorNames } = breakdown
 
   return (
-    <div className="mt-8 space-y-4">
+    <div className="reveal mt-8 space-y-4" style={{ animationDelay: "200ms" }}>
       {/* ── Collapsed breakdown: "How we got to ₹{eligible}" ── */}
       <details className="group rounded-2xl border border-gray-100 bg-gray-50/60">
         <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-3.5 text-sm font-medium text-gray-700 [&::-webkit-details-marker]:hidden">

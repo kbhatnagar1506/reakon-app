@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import { Loader2, RefreshCcw, ShieldCheck, ArrowDown } from "lucide-react"
 import { inr } from "@/lib/format"
@@ -10,6 +10,29 @@ import type { OverviewVerdict } from "@/lib/gst/overview-verdict"
 const CARD_SHADOW = {
   boxShadow: "0 1px 2px rgba(16,24,40,0.04), 0 1px 3px rgba(16,24,40,0.06)",
 } as const
+
+/** Ease the hero figure up from 0 on mount — respects reduced-motion. */
+function useCountUp(target: number, ms = 1000): number {
+  const [val, setVal] = useState(0)
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      setVal(target)
+      return
+    }
+    let raf = 0
+    const start = performance.now()
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / ms)
+      const eased = 1 - Math.pow(1 - t, 3)
+      setVal(target * eased)
+      if (t < 1) raf = requestAnimationFrame(step)
+      else setVal(target)
+    }
+    raf = requestAnimationFrame(step)
+    return () => cancelAnimationFrame(raf)
+  }, [target, ms])
+  return val
+}
 
 /** Compact "how long ago" for the watching caption — purely presentational. */
 function relativeTime(iso: string): string {
@@ -42,6 +65,7 @@ export default function CoveredVerdict(props: HeroProps) {
   const [error, setError] = useState<string | null>(null)
 
   const { eligible, confirmedSlice, watching, needsYouCount, allClear } = props
+  const shownEligible = useCountUp(eligible)
 
   async function refresh() {
     setSyncing(true)
@@ -86,19 +110,21 @@ export default function CoveredVerdict(props: HeroProps) {
   // Nothing needs the user: a full, calm emerald panel.
   if (allClear) {
     return (
-      <section className="rounded-2xl border border-emerald-100 bg-emerald-50 px-6 py-8" style={CARD_SHADOW}>
+      <section className="reveal relative overflow-hidden rounded-2xl border border-emerald-100 bg-emerald-50 px-6 py-8" style={CARD_SHADOW}>
+        <span className="sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/50 to-transparent" aria-hidden="true" />
         {error && (
           <p className="mb-4 text-sm text-red-700">{error}</p>
         )}
-        <div className="flex items-start justify-between gap-4">
+        <div className="relative flex items-start justify-between gap-4">
           <div className="flex items-start gap-4">
-            <span className="mt-1 flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full bg-emerald-100">
-              <ShieldCheck className="h-6 w-6 text-emerald-600" />
+            <span className="relative mt-1 flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full bg-emerald-100">
+              <span className="pulse-ring absolute inset-0 rounded-full bg-emerald-400/40" aria-hidden="true" />
+              <ShieldCheck className="relative h-6 w-6 text-emerald-600" />
             </span>
             <div>
               <h2 className="text-2xl font-semibold text-emerald-900">You&apos;re covered</h2>
-              <p className="mt-1 text-base text-emerald-800">
-                <span className="font-semibold">{inr(eligible)}</span> of credit accounted for
+              <p className="mt-1 text-2xl font-semibold tracking-tight text-emerald-900 tabular-nums">
+                {inr(Math.round(shownEligible))} <span className="text-base font-normal text-emerald-800">of credit accounted for</span>
               </p>
               <p className="mt-3 text-sm text-emerald-700/80">
                 we&apos;ll ping you on WhatsApp the moment something needs you.
@@ -113,24 +139,32 @@ export default function CoveredVerdict(props: HeroProps) {
 
   // ── WATCHING STRIP (default) ─────────────────────────────────────────────
   return (
-    <section className="rounded-2xl border border-emerald-100 bg-emerald-50 px-6 py-5" style={CARD_SHADOW}>
+    <section className="reveal relative overflow-hidden rounded-2xl border border-emerald-100 bg-emerald-50 px-6 py-5" style={CARD_SHADOW}>
+      <span className="sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/50 to-transparent" aria-hidden="true" />
       {error && (
-        <p className="mb-4 text-sm text-red-700">{error}</p>
+        <p className="relative mb-4 text-sm text-red-700">{error}</p>
       )}
 
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+      <div className="relative flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         {/* Left: verb + number + honest subline */}
-        <div className="flex items-start gap-3">
-          <span className="mt-0.5 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-emerald-100">
-            <ShieldCheck className="h-5 w-5 text-emerald-600" />
+        <div className="flex items-start gap-3.5">
+          <span className="relative mt-1 flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-full bg-emerald-100">
+            <span className="pulse-ring absolute inset-0 rounded-full bg-emerald-400/40" aria-hidden="true" />
+            <ShieldCheck className="relative h-5 w-5 text-emerald-600" />
           </span>
           <div>
-            <h2 className="text-base font-semibold text-emerald-700">Reakon is watching your credit</h2>
-            <p className="mt-1.5 text-xl text-gray-900">
-              <span className="font-semibold">{inr(eligible)}</span>
-              <span className="text-gray-600"> of credit</span>
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-semibold uppercase tracking-wide text-emerald-700">Reakon is watching your credit</h2>
+              <span className="relative flex h-2 w-2" aria-hidden="true">
+                <span className="pulse-ring absolute inline-flex h-full w-full rounded-full bg-emerald-400" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+              </span>
+            </div>
+            <p className="mt-1 text-3xl font-semibold tracking-tight text-gray-900 tabular-nums sm:text-4xl">
+              {inr(Math.round(shownEligible))}
+              <span className="ml-1.5 text-base font-normal text-gray-500">of credit</span>
             </p>
-            <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-gray-600">{subline}</p>
+            <p className="mt-2 max-w-xl text-sm leading-relaxed text-gray-600">{subline}</p>
           </div>
         </div>
 
@@ -147,10 +181,10 @@ export default function CoveredVerdict(props: HeroProps) {
       {needsYouCount > 0 && (
         <a
           href="#needs-you"
-          className="mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-emerald-700 hover:text-emerald-800 transition-colors"
+          className="group relative mt-4 inline-flex items-center gap-1.5 text-sm font-medium text-emerald-700 hover:text-emerald-800 transition-colors"
         >
           {needsYouCount} {needsYouCount === 1 ? "thing needs" : "things need"} you
-          <ArrowDown className="h-3.5 w-3.5" />
+          <ArrowDown className="h-3.5 w-3.5 bob" />
         </a>
       )}
     </section>

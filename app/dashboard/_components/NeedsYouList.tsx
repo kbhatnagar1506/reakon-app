@@ -8,6 +8,7 @@ import {
   CopyCheck,
   Clock,
   CircleDot,
+  ArrowRight,
   type LucideIcon,
 } from "lucide-react"
 import { inr } from "@/lib/format"
@@ -34,9 +35,6 @@ const TONE: Record<
   gray: { tile: "bg-gray-50 border-gray-100", icon: "text-gray-500" },
 }
 
-const CARD_SHADOW = {
-  boxShadow: "0 1px 2px rgba(16,24,40,0.04), 0 1px 3px rgba(16,24,40,0.06)",
-}
 
 export default function NeedsYouList({
   cards,
@@ -80,18 +78,19 @@ export default function NeedsYouList({
 
       {/* Ranked exception cards */}
       <div className="flex flex-col gap-3">
-        {cards.map((card) => {
+        {cards.map((card, i) => {
           const tone = TONE[card.tone]
           const Icon = ICONS[card.icon] ?? CircleDot
           return (
-            <div
+            <Link
               key={card.id}
-              className="flex items-start gap-4 rounded-2xl bg-white border border-gray-100 px-5 py-4"
-              style={CARD_SHADOW}
+              href={card.ctaHref}
+              className="reveal group flex items-start gap-4 rounded-2xl bg-white border border-gray-100 px-5 py-4 shadow-sm transition-all duration-200 hover:-translate-y-0.5 hover:border-gray-200 hover:shadow-md"
+              style={{ animationDelay: `${120 + i * 70}ms` }}
             >
               {/* Left rounded tile tinted to the card tone */}
               <div
-                className={`flex-shrink-0 flex items-center justify-center w-11 h-11 rounded-xl border ${tone.tile}`}
+                className={`flex-shrink-0 flex items-center justify-center w-11 h-11 rounded-xl border transition-transform duration-200 group-hover:scale-105 ${tone.tile}`}
               >
                 <Icon className={`w-5 h-5 ${tone.icon}`} />
               </div>
@@ -106,14 +105,12 @@ export default function NeedsYouList({
                 </p>
               </div>
 
-              {/* One right-aligned CTA link */}
-              <Link
-                href={card.ctaHref}
-                className="flex-shrink-0 self-center text-sm font-medium text-gray-700 hover:text-black whitespace-nowrap transition-colors"
-              >
+              {/* One right-aligned CTA */}
+              <span className="flex-shrink-0 self-center inline-flex items-center gap-1 text-sm font-medium text-gray-700 group-hover:text-black whitespace-nowrap transition-colors">
                 {card.ctaLabel}
-              </Link>
-            </div>
+                <ArrowRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
+              </span>
+            </Link>
           )
         })}
       </div>

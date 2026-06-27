@@ -128,3 +128,28 @@
     @apply bg-background text-foreground font-sans;
   }
 }
+
+@keyframes reveal-up {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes pulse-ring {
+  0% { transform: scale(0.8); opacity: 0.55; }
+  70%, 100% { transform: scale(1.9); opacity: 0; }
+}
+@keyframes bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(3px); }
+}
+@keyframes sheen {
+  0% { transform: translateX(-130%) skewX(-12deg); }
+  60%, 100% { transform: translateX(260%) skewX(-12deg); }
+}
+.reveal { opacity: 0; animation: reveal-up 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards; }
+.pulse-ring { animation: pulse-ring 2.6s cubic-bezier(0.4, 0, 0.6, 1) infinite; }
+.bob { animation: bob 1.7s ease-in-out infinite; }
+.sheen { animation: sheen 2.6s ease-in-out 0.6s 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal, .pulse-ring, .bob, .sheen { animation: none !important; opacity: 1 !important; }
+}

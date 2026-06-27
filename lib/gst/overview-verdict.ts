@@ -140,7 +140,9 @@ export async function getOverviewVerdict(userId: string): Promise<OverviewVerdic
   // ── Watching caption ──
   const latestPeriod = itcOverview?.latestPeriod ?? eligible?.current.period ?? null
   const latestPeriodLabel = latestPeriod ? periodLabel(latestPeriod) : null
-  const suppliers = itcOverview?.totals.suppliers ?? 0
+  // Distinct vendors across the window (vendors.totals.vendors), NOT the per-period
+  // supplier_count summed across months (which double-counts a supplier each month).
+  const suppliers = vendors?.totals.vendors ?? itcOverview?.totals.suppliers ?? 0
   // Max fetched_at across the period snapshots, else IMS sync time, else null.
   const updatedAt =
     (itcOverview?.periods ?? []).reduce<string | null>(
