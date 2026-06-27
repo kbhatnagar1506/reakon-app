@@ -99,7 +99,7 @@ export const BLOCKED_CATEGORIES: BlockedCategory[] = [
     label: "Food, beverages & catering",
     section: "17(5)(b)(i)",
     hsnPrefixes: ["9963"], // restaurant/hotel-F&B/outdoor-catering SERVICES. Goods chapters 2106/2202 and trade 9962 REMOVED — food goods for resale are fully eligible.
-    keywords: ["restaurant", "outdoor catering", "catering", "meals", "lunch", "dinner", "snacks", "canteen", "banquet", "refreshments", "tiffin", "sweets", "dhaba", "cafe", "café"],
+    keywords: ["restaurant", "outdoor catering", "catering", "meals", "lunch", "dinner", "snacks", "canteen", "banquet", "refreshments", "tiffin", "sweets", "dhaba", "cafe", "café", "hotel", "bhavan", "bhojanalaya", "bhojnalay", "mess", "eatery", "food court", "idli", "dosa", "vada", "udupi", "darshini", "sagar", "biryani", "thali", "chaat", "bakery", "confectionery", "mithai", "namkeen", "ice cream", "juice", "tea stall", "coffee"],
     shortVerdict: "Restaurant bills are blocked under GST law.",
     verdict: "GST on restaurant meals, food and catering for your business is not claimable unless you are in the food business yourself or the law forces you to provide it to staff.",
     followUpQuestion: "Business meal or personal?",
@@ -288,7 +288,8 @@ async function llmItcCheck(r: ExtractionResult): Promise<LlmItcResult> {
     `- The vendor name is STRONG evidence. "HAR HAR MAHADEV RESTAURANT" is unambiguously a restaurant → food_beverage blocked.\n` +
     `- HSN/SAC codes confirm but are not required — many Indian bills omit them.\n` +
     `- Food GOODS bought for resale (packaged products, beverages sold in a shop) are NOT blocked — only food SERVICES (restaurants, caterers) are.\n` +
-    `- "Hotel" alone is ambiguous (could be accommodation, which is eligible) — only block if the line items or name clearly indicate food/F&B.\n` +
+    `- INDIAN NAMING CONVENTION: in India "Hotel", "Bhavan", "Bhojanalaya", "Palace", "Sagar", "Udupi", "Darshini", "Mess" on a food/meal bill almost always means a RESTAURANT/eatery, NOT lodging. Treat such a vendor as food_beverage blocked (confidence high) UNLESS the bill has explicit room / stay / accommodation / lodging / night charges — only then is it eligible hotel accommodation.\n` +
+    `- Regional Indian food names denote a food service → food_beverage blocked: idli, dosa, vada, sambar, uttapam, thali, biryani, tiffin, chaat, mithai/sweets, bakery, namkeen, juice/tea/coffee stall, food court, canteen. A vendor named e.g. "AHM IDLI" or "Sri Krishna Dosa" is a restaurant.\n` +
     `- Construction materials (cement, steel) are NOT blocked when bought by a trader or manufacturer — only when capitalised into own-account immovable property.\n` +
     `- If you are uncertain, prefer is_blocked: false with confidence: low.\n` +
     `- Set confidence: high only when the block is clear-cut (restaurant vendor, explicit SAC 9963, etc.).`
