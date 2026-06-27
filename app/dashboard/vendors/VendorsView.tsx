@@ -1,10 +1,10 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { Users, AlertTriangle, CheckCircle2, FileWarning, Calendar, TrendingDown, Send, Loader2, Check } from "lucide-react"
+import { Users, AlertTriangle, CheckCircle2, FileWarning, Calendar, TrendingDown, Send, Loader2, Check, Ban, Search } from "lucide-react"
 import { inr } from "@/lib/format"
 
-type VendorStatus = "at_risk" | "unbooked_only" | "ok"
+type VendorStatus = "at_risk" | "blocked" | "unbooked_only" | "ok"
 interface VendorContact {
   phone: string | null
   email: string | null
@@ -20,6 +20,8 @@ interface VendorRow {
   totalTax: number
   atRiskCount: number
   atRiskTax: number
+  blockedTax: number
+  blockedCount: number
   unbookedCount: number
   matchedCount: number
   lastActivity: string | null
@@ -31,7 +33,7 @@ interface VendorRow {
 }
 interface VendorsView {
   vendors: VendorRow[]
-  totals: { vendors: number; atRiskVendors: number; atRiskTax: number; atRiskInvoices: number }
+  totals: { vendors: number; atRiskVendors: number; atRiskTax: number; atRiskInvoices: number; blockedTax: number }
 }
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -46,9 +48,19 @@ function fmtDate(s: string | null): string {
 
 const STATUS: Record<VendorStatus, { label: string; cls: string; Icon: typeof CheckCircle2 }> = {
   at_risk: { label: "Hasn’t filed · at risk", cls: "bg-red-50 text-red-700 border-red-100", Icon: AlertTriangle },
+  blocked: { label: "Blocked · 17(5)", cls: "bg-amber-50 text-amber-700 border-amber-100", Icon: Ban },
   unbooked_only: { label: "Filed · no bill from you", cls: "bg-gray-50 text-gray-600 border-gray-200", Icon: FileWarning },
   ok: { label: "Filed & matched", cls: "bg-emerald-50 text-emerald-700 border-emerald-100", Icon: CheckCircle2 },
 }
+
+const SEGMENTS = [
+  { key: "at_risk", label: "At-risk" },
+  { key: "unbooked_only", label: "Unbooked" },
+  { key: "blocked", label: "Blocked" },
+  { key: "ok", label: "Filed" },
+  { key: "all", label: "All" },
+] as const
+type Segment = (typeof SEGMENTS)[number]["key"]
 
 const CARD_SHADOW = "0 1px 2px rgba(16,24,40,0.04), 0 1px 3px rgba(16,24,40,0.06)"
 
@@ -134,13 +146,24 @@ function NudgeButton({ v }: { v: VendorRow }) {
 
 export default function VendorsView({ view }: { view: VendorsView }) {
   const [sort, setSort] = useState<"date" | "risk">("date")
+  const [seg, setSeg] = useState<Segment>("at_risk")
+  const [q, setQ] = useState("")
+
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { at_risk: 0, blocked: 0, unbooked_only: 0, ok: 0, all: view.vendors.length }
+    for (const v of view.vendors) c[v.status] = (c[v.status] ?? 0) + 1
+    return c
+  }, [view.vendors])
 
   const vendors = useMemo(() => {
-    const v = [...view.vendors]
+    let v = [...view.vendors]
+    if (seg !== "all") v = v.filter((x) => x.status === seg)
+    const query = q.trim().toLowerCase()
+    if (query) v = v.filter((x) => x.name.toLowerCase().includes(query) || (x.gstin ?? "").toLowerCase().includes(query))
     if (sort === "date") v.sort((a, b) => b.lastActivityKey - a.lastActivityKey || b.atRiskTax - a.atRiskTax)
     else v.sort((a, b) => b.atRiskTax - a.atRiskTax || b.totalTax - a.totalTax)
     return v
-  }, [view.vendors, sort])
+  }, [view.vendors, seg, q, sort])
 
   return (
     <div>
@@ -174,29 +197,58 @@ export default function VendorsView({ view }: { view: VendorsView }) {
           <p className={`text-2xl font-semibold mt-1 ${view.totals.atRiskTax > 0 ? "text-red-600" : "text-gray-900"}`}>
             {inr(view.totals.atRiskTax)}
           </p>
+          <p className="text-[11px] text-gray-400 mt-1">
+            recoverable{view.totals.blockedTax > 0 ? ` · +${inr(view.totals.blockedTax)} blocked, can’t claim` : ""}
+          </p>
         </div>
       </div>
 
-      {/* Sort toggle */}
-      <div className="flex items-center justify-end gap-1 mb-2">
-        <span className="text-xs text-gray-400 mr-1">Sort</span>
-        {(["date", "risk"] as const).map((s) => (
-          <button
-            key={s}
-            onClick={() => setSort(s)}
-            className={`text-xs font-medium px-2.5 py-1 rounded-lg border transition-colors ${
-              sort === s ? "bg-gray-900 text-white border-gray-900" : "bg-white text-gray-500 border-gray-200 hover:bg-gray-50"
-            }`}
-          >
-            {s === "date" ? (<><Calendar className="inline w-3 h-3 -mt-0.5 mr-1" />Latest</>) : "At risk"}
-          </button>
-        ))}
+      {/* Controls: segment filter + search + sort */}
+      <div className="flex flex-wrap items-center gap-2 mb-3">
+        <div className="flex items-center gap-1">
+          {SEGMENTS.map((s) => (
+            <button
+              key={s.key}
+              onClick={() => setSeg(s.key)}
+              className={`text-xs font-medium px-2.5 py-1 rounded-lg border transition-colors ${
+                seg === s.key ? "bg-gray-900 text-white border-gray-900" : "bg-white text-gray-500 border-gray-200 hover:bg-gray-50"
+              }`}
+            >
+              {s.label}
+              {counts[s.key] ? <span className={`ml-1 ${seg === s.key ? "text-white/60" : "text-gray-400"}`}>{counts[s.key]}</span> : null}
+            </button>
+          ))}
+        </div>
+        <div className="relative ml-auto">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
+          <input
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            placeholder="Search vendor / GSTIN"
+            className="w-48 text-xs pl-8 pr-2 py-1.5 rounded-lg border border-gray-200 focus:outline-none focus:border-gray-400"
+          />
+        </div>
+        <div className="flex items-center gap-1">
+          {(["date", "risk"] as const).map((s) => (
+            <button
+              key={s}
+              onClick={() => setSort(s)}
+              className={`text-xs font-medium px-2.5 py-1 rounded-lg border transition-colors ${
+                sort === s ? "bg-gray-900 text-white border-gray-900" : "bg-white text-gray-500 border-gray-200 hover:bg-gray-50"
+              }`}
+            >
+              {s === "date" ? (<><Calendar className="inline w-3 h-3 -mt-0.5 mr-1" />Latest</>) : "At risk"}
+            </button>
+          ))}
+        </div>
       </div>
 
       {/* List */}
       <div className="rounded-2xl bg-white border border-gray-100 overflow-hidden" style={{ boxShadow: CARD_SHADOW }}>
         {vendors.length === 0 ? (
-          <div className="px-5 py-10 text-center text-sm text-gray-500">No vendor activity in the last 12 months yet.</div>
+          <div className="px-5 py-10 text-center text-sm text-gray-500">
+            {view.vendors.length === 0 ? "No vendor activity in the last 12 months yet." : "No vendors match this filter."}
+          </div>
         ) : (
           <div className="divide-y divide-gray-50">
             {vendors.map((v, i) => {

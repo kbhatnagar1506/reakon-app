@@ -30,7 +30,7 @@ function periodLabel(p?: string | null): string | null {
   return `${MONTHS[Number(p.slice(0, 2)) - 1] ?? "?"} ${p.slice(2)}`
 }
 
-export type VendorStatus = "at_risk" | "unbooked_only" | "ok"
+export type VendorStatus = "at_risk" | "blocked" | "unbooked_only" | "ok"
 
 export interface VendorContact {
   phone: string | null
@@ -47,7 +47,9 @@ export interface VendorRow {
   invoiceCount: number
   totalTax: number
   atRiskCount: number
-  atRiskTax: number        // missing_in_2b — vendor hasn't filed, your credit is at risk
+  atRiskTax: number        // missing_in_2b AND claimable — vendor hasn't filed; chasing helps
+  blockedTax: number       // missing_in_2b BUT 17(5)-blocked — can't claim it; don't chase
+  blockedCount: number
   unbookedCount: number    // in their 2B, but we have no bill from you
   matchedCount: number     // filed & reconciled — all good
   lastActivity: string | null   // human label of the most recent invoice/period
@@ -67,7 +69,7 @@ export function vendorKey(gstin: string | null, name: string): string {
 
 export interface VendorsView {
   vendors: VendorRow[]     // sorted: at-risk first, then most-recent
-  totals: { vendors: number; atRiskVendors: number; atRiskTax: number; atRiskInvoices: number }
+  totals: { vendors: number; atRiskVendors: number; atRiskTax: number; atRiskInvoices: number; blockedTax: number }
 }
 
 interface Acc {
@@ -78,13 +80,15 @@ interface Acc {
   totalTax: number
   atRiskCount: number
   atRiskTax: number
+  blockedTax: number
+  blockedCount: number
   unbookedCount: number
   matchedCount: number
   lastKey: number
   lastLabel: string | null
   reprInvoiceNo: string | null
   reprInvoiceDate: string | null
-  reprTax: number   // pick the largest at-risk invoice as representative
+  reprTax: number   // pick the largest CLAIMABLE at-risk invoice as representative
 }
 
 const ATTENTION_OK = new Set(["matched_exact", "matched_fuzzy", "matched_ai", "value_mismatch"])
@@ -97,7 +101,7 @@ export async function getVendors(userId: string): Promise<VendorsView> {
     .from("reconciliation_results")
     .select(
       "state, matched_period, matched_supplier_gstin, matched_supplier_name, matched_inum, matched_date, tax_amount, bill_id, " +
-        "bill:document_extractions(vendor_name, vendor_gstin, invoice_number, invoice_date, documents!inner(deleted_at))",
+        "bill:document_extractions(vendor_name, vendor_gstin, invoice_number, invoice_date, itc_blocked, documents!inner(deleted_at))",
     )
     .eq("user_id", userId)
 
@@ -112,7 +116,7 @@ export async function getVendors(userId: string): Promise<VendorsView> {
     // Keep only in-window (or bill-only) rows, mirroring the rest of the dashboard.
     if (r.matched_period && !win.has(r.matched_period as string)) continue
 
-    const bill = r.bill as { vendor_name?: string; vendor_gstin?: string; invoice_number?: string; invoice_date?: string } | null
+    const bill = r.bill as { vendor_name?: string; vendor_gstin?: string; invoice_number?: string; invoice_date?: string; itc_blocked?: boolean } | null
     const rawGstin = (bill?.vendor_gstin as string) ?? (r.matched_supplier_gstin as string) ?? null
     const name = (bill?.vendor_name as string) ?? (r.matched_supplier_name as string) ?? "Unknown vendor"
     const key = vendorKey(rawGstin, name)
@@ -125,14 +129,20 @@ export async function getVendors(userId: string): Promise<VendorsView> {
 
     let v = byVendor.get(key)
     if (!v) {
-      v = { key, gstin: rawGstin, name, invoiceCount: 0, totalTax: 0, atRiskCount: 0, atRiskTax: 0, unbookedCount: 0, matchedCount: 0, lastKey: 0, lastLabel: null, reprInvoiceNo: null, reprInvoiceDate: null, reprTax: -1 }
+      v = { key, gstin: rawGstin, name, invoiceCount: 0, totalTax: 0, atRiskCount: 0, atRiskTax: 0, blockedTax: 0, blockedCount: 0, unbookedCount: 0, matchedCount: 0, lastKey: 0, lastLabel: null, reprInvoiceNo: null, reprInvoiceDate: null, reprTax: -1 }
       byVendor.set(key, v)
     }
     v.invoiceCount += 1
     v.totalTax += tax
     if (state === "missing_in_2b") {
-      v.atRiskCount += 1; v.atRiskTax += tax
-      if (tax > v.reprTax) { v.reprTax = tax; v.reprInvoiceNo = invNo; v.reprInvoiceDate = date }   // largest at-risk invoice
+      if (bill?.itc_blocked) {
+        // 17(5)-blocked — the credit isn't claimable even if the vendor files, so it's
+        // NOT "at risk to recover" and gets no nudge.
+        v.blockedCount += 1; v.blockedTax += tax
+      } else {
+        v.atRiskCount += 1; v.atRiskTax += tax
+        if (tax > v.reprTax) { v.reprTax = tax; v.reprInvoiceNo = invNo; v.reprInvoiceDate = date }   // largest CLAIMABLE at-risk invoice
+      }
     }
     else if (state === "unbooked") v.unbookedCount += 1
     else if (ATTENTION_OK.has(state)) v.matchedCount += 1
@@ -150,6 +160,8 @@ export async function getVendors(userId: string): Promise<VendorsView> {
     totalTax: r2(v.totalTax),
     atRiskCount: v.atRiskCount,
     atRiskTax: r2(v.atRiskTax),
+    blockedTax: r2(v.blockedTax),
+    blockedCount: v.blockedCount,
     unbookedCount: v.unbookedCount,
     matchedCount: v.matchedCount,
     lastActivity: v.lastLabel,
@@ -157,7 +169,7 @@ export async function getVendors(userId: string): Promise<VendorsView> {
     reprInvoiceNo: v.reprInvoiceNo,
     reprInvoiceDate: v.reprInvoiceDate,
     contact: contacts.get(v.key) ?? null,
-    status: v.atRiskTax > 0 ? "at_risk" : v.unbookedCount > 0 && v.matchedCount === 0 ? "unbooked_only" : "ok",
+    status: v.atRiskTax > 0 ? "at_risk" : v.blockedTax > 0 ? "blocked" : v.unbookedCount > 0 && v.matchedCount === 0 ? "unbooked_only" : "ok",
   }))
 
   // At-risk vendors first (biggest exposure on top), then most-recent activity.
@@ -171,11 +183,13 @@ export async function getVendors(userId: string): Promise<VendorsView> {
     (acc, v) => {
       acc.vendors += 1
       if (v.atRiskTax > 0) { acc.atRiskVendors += 1; acc.atRiskTax += v.atRiskTax; acc.atRiskInvoices += v.atRiskCount }
+      acc.blockedTax += v.blockedTax
       return acc
     },
-    { vendors: 0, atRiskVendors: 0, atRiskTax: 0, atRiskInvoices: 0 },
+    { vendors: 0, atRiskVendors: 0, atRiskTax: 0, atRiskInvoices: 0, blockedTax: 0 },
   )
   totals.atRiskTax = r2(totals.atRiskTax)
+  totals.blockedTax = r2(totals.blockedTax)
 
   return { vendors, totals }
 }
