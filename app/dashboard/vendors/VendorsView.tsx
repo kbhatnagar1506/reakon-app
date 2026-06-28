@@ -1,8 +1,15 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { Users, AlertTriangle, CheckCircle2, FileWarning, Calendar, TrendingDown, Send, Loader2, Check, Ban, Search } from "lucide-react"
+import { Users, AlertTriangle, CheckCircle2, FileWarning, Calendar, TrendingDown, Send, Loader2, Check, Ban, Search, ShieldCheck } from "lucide-react"
 import { inr } from "@/lib/format"
+import {
+  CARD_SHADOW,
+  Reveal,
+  StatTile,
+  GradientPanel,
+  CountUp,
+} from "@/app/dashboard/_components/ui"
 
 type VendorStatus = "at_risk" | "blocked" | "unbooked_only" | "ok"
 interface VendorContact {
@@ -46,8 +53,9 @@ function fmtDate(s: string | null): string {
   return s // already a label like "Mar 2026"
 }
 
+// at_risk → amber (red is rationed to the page hero); blocked → amber; ok → emerald; unbooked → gray.
 const STATUS: Record<VendorStatus, { label: string; cls: string; Icon: typeof CheckCircle2 }> = {
-  at_risk: { label: "Hasn’t filed · at risk", cls: "bg-red-50 text-red-700 border-red-100", Icon: AlertTriangle },
+  at_risk: { label: "Hasn’t filed · at risk", cls: "bg-amber-50 text-amber-700 border-amber-100", Icon: AlertTriangle },
   blocked: { label: "Blocked · 17(5)", cls: "bg-amber-50 text-amber-700 border-amber-100", Icon: Ban },
   unbooked_only: { label: "Filed · no bill from you", cls: "bg-gray-50 text-gray-600 border-gray-200", Icon: FileWarning },
   ok: { label: "Filed & matched", cls: "bg-emerald-50 text-emerald-700 border-emerald-100", Icon: CheckCircle2 },
@@ -62,8 +70,6 @@ const SEGMENTS = [
 ] as const
 type Segment = (typeof SEGMENTS)[number]["key"]
 
-const CARD_SHADOW = "0 1px 2px rgba(16,24,40,0.04), 0 1px 3px rgba(16,24,40,0.06)"
-
 function NudgeButton({ v }: { v: VendorRow }) {
   const recentlyNudged = v.contact?.lastNudgedAt
     ? Date.now() - new Date(v.contact.lastNudgedAt).getTime() < 7 * 86_400_000
@@ -76,8 +82,8 @@ function NudgeButton({ v }: { v: VendorRow }) {
   if (v.contact?.optedOut) return <span className="text-[11px] text-gray-400">opted out</span>
   if (phase === "sent") {
     return (
-      <span className="inline-flex items-center gap-1 text-[11px] text-emerald-600">
-        <Check className="w-3 h-3" /> reminded
+      <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-100 bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-700">
+        <Check className="h-3.5 w-3.5" /> Reminded
       </span>
     )
   }
@@ -110,36 +116,37 @@ function NudgeButton({ v }: { v: VendorRow }) {
 
   if (phase === "input") {
     return (
-      <div className="flex items-center gap-1">
+      <div className="flex items-center gap-1.5">
         <input
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
           placeholder="WhatsApp no."
-          className="w-24 text-xs px-2 py-1 rounded-md border border-gray-200 focus:outline-none focus:border-gray-400"
+          className="w-24 rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs transition-colors focus:border-gray-400 focus:outline-none"
         />
         <button
           disabled={phone.trim().length < 8}
           onClick={() => send(phone.trim())}
-          className="text-xs font-medium px-2 py-1 rounded-md bg-gray-900 text-white disabled:opacity-40"
+          className="rounded-lg bg-gray-900 px-3 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-40"
         >
           Send
         </button>
-        {err && <span className="text-[11px] text-red-500 max-w-[110px]">{err}</span>}
+        {err && <span className="max-w-[110px] text-[11px] text-red-500">{err}</span>}
       </div>
     )
   }
 
+  // The single primary action per row — styled as the CTA pill (WhatsApp = emerald).
   return (
-    <div className="flex items-center gap-1">
+    <div className="flex items-center gap-1.5">
       <button
         onClick={() => (hasPhone ? send() : setPhase("input"))}
         disabled={phase === "sending"}
-        className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-md border border-gray-200 text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+        className="group/nudge inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-white px-3.5 py-2 text-sm font-medium text-emerald-700 transition-all duration-200 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-50"
       >
-        {phase === "sending" ? <Loader2 className="w-3 h-3 animate-spin" /> : <Send className="w-3 h-3" />}
+        {phase === "sending" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5 transition-transform duration-200 group-hover/nudge:translate-x-0.5" />}
         {hasPhone ? "Nudge" : "Add number"}
       </button>
-      {err && <span className="text-[11px] text-red-500 max-w-[110px]">{err}</span>}
+      {err && <span className="max-w-[110px] text-[11px] text-red-500">{err}</span>}
     </div>
   )
 }
@@ -165,133 +172,204 @@ export default function VendorsView({ view }: { view: VendorsView }) {
     return v
   }, [view.vendors, seg, q, sort])
 
+  const hasRisk = view.totals.atRiskTax > 0
+
   return (
     <div>
-      <div className="mb-5">
-        <h1 className="text-2xl font-semibold text-gray-900">Vendors</h1>
-        <p className="text-sm text-gray-500 mt-1">
-          Every supplier across your bills and GSTR-2B/2A — who&apos;s filed, who hasn&apos;t, and how much credit each
-          one is holding up.
-        </p>
-      </div>
+      {/* Page title */}
+      <Reveal>
+        <div className="mb-5">
+          <h1 className="text-2xl font-semibold text-gray-900">Vendors</h1>
+          <p className="mt-1 text-sm text-gray-500">
+            Every supplier across your bills and GSTR-2B/2A — who&apos;s filed, who hasn&apos;t, and how much credit each
+            one is holding up.
+          </p>
+        </div>
+      </Reveal>
 
-      {/* Summary */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-6">
-        <div className="rounded-2xl bg-white border border-gray-100 px-5 py-4" style={{ boxShadow: CARD_SHADOW }}>
-          <div className="flex items-center gap-2 text-xs font-medium text-gray-500 uppercase tracking-wide">
-            <Users className="w-3.5 h-3.5" /> Vendors
+      {/* HERO — the one headline figure: how much credit is at risk right now */}
+      <Reveal delay={60}>
+        <GradientPanel tone={hasRisk ? "red" : "emerald"} icon={hasRisk ? TrendingDown : ShieldCheck} className="mb-6">
+          <span
+            className="sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/50 to-transparent"
+            aria-hidden="true"
+          />
+          <div className="relative flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2">
+                <h2 className={`text-sm font-semibold uppercase tracking-wide ${hasRisk ? "text-red-700" : "text-emerald-700"}`}>
+                  {hasRisk ? "ITC at risk right now" : "No credit at risk"}
+                </h2>
+                <span className="relative flex h-2 w-2" aria-hidden="true">
+                  <span className={`pulse-ring absolute inline-flex h-full w-full rounded-full ${hasRisk ? "bg-red-400" : "bg-emerald-400"}`} />
+                  <span className={`relative inline-flex h-2 w-2 rounded-full ${hasRisk ? "bg-red-500" : "bg-emerald-500"}`} />
+                </span>
+              </div>
+              <p className={`mt-1 text-3xl font-semibold tracking-tight tabular-nums sm:text-4xl ${hasRisk ? "text-red-700" : "text-emerald-800"}`}>
+                <CountUp value={view.totals.atRiskTax} />
+              </p>
+              <p className="mt-2 max-w-xl text-sm leading-relaxed text-gray-600">
+                {hasRisk ? (
+                  <>
+                    Held up by {view.totals.atRiskVendors} vendor{view.totals.atRiskVendors === 1 ? "" : "s"} who haven&apos;t filed
+                    their GSTR-1 yet, across {view.totals.atRiskInvoices} invoice{view.totals.atRiskInvoices === 1 ? "" : "s"}.
+                    {view.totals.blockedTax > 0 ? ` A further ${inr(view.totals.blockedTax)} is blocked under 17(5) and can’t be claimed.` : ""}
+                  </>
+                ) : (
+                  <>Every supplier on your bills has filed — nothing is holding up your input credit right now.</>
+                )}
+              </p>
+            </div>
           </div>
-          <p className="text-2xl font-semibold text-gray-900 mt-1">{view.totals.vendors}</p>
-        </div>
-        <div className="rounded-2xl bg-white border border-gray-100 px-5 py-4" style={{ boxShadow: CARD_SHADOW }}>
-          <div className="flex items-center gap-2 text-xs font-medium text-gray-500 uppercase tracking-wide">
-            <AlertTriangle className="w-3.5 h-3.5" /> At-risk vendors
-          </div>
-          <p className="text-2xl font-semibold text-gray-900 mt-1">{view.totals.atRiskVendors}</p>
-          <p className="text-xs text-gray-400 mt-1">{view.totals.atRiskInvoices} invoice{view.totals.atRiskInvoices === 1 ? "" : "s"}</p>
-        </div>
-        <div className="rounded-2xl bg-white border border-gray-100 px-5 py-4" style={{ boxShadow: CARD_SHADOW }}>
-          <div className="flex items-center gap-2 text-xs font-medium text-gray-500 uppercase tracking-wide">
-            <TrendingDown className="w-3.5 h-3.5" /> ITC at risk
-          </div>
-          <p className={`text-2xl font-semibold mt-1 ${view.totals.atRiskTax > 0 ? "text-red-600" : "text-gray-900"}`}>
-            {inr(view.totals.atRiskTax)}
-          </p>
-          <p className="text-[11px] text-gray-400 mt-1">
-            recoverable{view.totals.blockedTax > 0 ? ` · +${inr(view.totals.blockedTax)} blocked, can’t claim` : ""}
-          </p>
-        </div>
+        </GradientPanel>
+      </Reveal>
+
+      {/* Stat tiles */}
+      <div className="mb-6 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Reveal delay={120}>
+          <StatTile label="Vendors" value={view.totals.vendors} icon={Users} />
+        </Reveal>
+        <Reveal delay={180}>
+          <StatTile
+            label="At-risk vendors"
+            value={view.totals.atRiskVendors}
+            sub={`${view.totals.atRiskInvoices} invoice${view.totals.atRiskInvoices === 1 ? "" : "s"}`}
+            icon={AlertTriangle}
+            tone={view.totals.atRiskVendors > 0 ? "amber" : "gray"}
+          />
+        </Reveal>
+        <Reveal delay={240}>
+          <StatTile
+            label="ITC at risk"
+            value={inr(view.totals.atRiskTax)}
+            sub={`recoverable${view.totals.blockedTax > 0 ? ` · +${inr(view.totals.blockedTax)} blocked, can’t claim` : ""}`}
+            icon={TrendingDown}
+            tone={hasRisk ? "red" : "gray"}
+          />
+        </Reveal>
       </div>
 
       {/* Controls: segment filter + search + sort */}
-      <div className="flex flex-wrap items-center gap-2 mb-3">
-        <div className="flex items-center gap-1">
-          {SEGMENTS.map((s) => (
-            <button
-              key={s.key}
-              onClick={() => setSeg(s.key)}
-              className={`text-xs font-medium px-2.5 py-1 rounded-lg border transition-colors ${
-                seg === s.key ? "bg-gray-900 text-white border-gray-900" : "bg-white text-gray-500 border-gray-200 hover:bg-gray-50"
-              }`}
-            >
-              {s.label}
-              {counts[s.key] ? <span className={`ml-1 ${seg === s.key ? "text-white/60" : "text-gray-400"}`}>{counts[s.key]}</span> : null}
-            </button>
-          ))}
+      <Reveal delay={300}>
+        <div className="mb-3 flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {SEGMENTS.map((s) => (
+              <button
+                key={s.key}
+                onClick={() => setSeg(s.key)}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-all duration-200 ${
+                  seg === s.key
+                    ? "border-gray-900 bg-gray-900 text-white"
+                    : "border-gray-200 bg-white text-gray-500 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-700"
+                }`}
+              >
+                {s.label}
+                {counts[s.key] ? (
+                  <span
+                    className={`tabular-nums ${seg === s.key ? "text-white/60" : "text-gray-400"}`}
+                  >
+                    {counts[s.key]}
+                  </span>
+                ) : null}
+              </button>
+            ))}
+          </div>
+          <div className="relative ml-auto">
+            <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
+            <input
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Search vendor / GSTIN"
+              className="w-48 rounded-lg border border-gray-200 py-1.5 pl-8 pr-2 text-xs transition-colors focus:border-gray-400 focus:outline-none"
+            />
+          </div>
+          <div className="flex items-center gap-1.5">
+            {(["date", "risk"] as const).map((s) => (
+              <button
+                key={s}
+                onClick={() => setSort(s)}
+                className={`inline-flex items-center gap-1 rounded-lg border px-3 py-1.5 text-xs font-medium transition-all duration-200 ${
+                  sort === s
+                    ? "border-gray-900 bg-gray-900 text-white"
+                    : "border-gray-200 bg-white text-gray-500 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-700"
+                }`}
+              >
+                {s === "date" ? (
+                  <>
+                    <Calendar className="h-3 w-3" />
+                    Latest
+                  </>
+                ) : (
+                  "At risk"
+                )}
+              </button>
+            ))}
+          </div>
         </div>
-        <div className="relative ml-auto">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-gray-400" />
-          <input
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            placeholder="Search vendor / GSTIN"
-            className="w-48 text-xs pl-8 pr-2 py-1.5 rounded-lg border border-gray-200 focus:outline-none focus:border-gray-400"
-          />
-        </div>
-        <div className="flex items-center gap-1">
-          {(["date", "risk"] as const).map((s) => (
-            <button
-              key={s}
-              onClick={() => setSort(s)}
-              className={`text-xs font-medium px-2.5 py-1 rounded-lg border transition-colors ${
-                sort === s ? "bg-gray-900 text-white border-gray-900" : "bg-white text-gray-500 border-gray-200 hover:bg-gray-50"
-              }`}
-            >
-              {s === "date" ? (<><Calendar className="inline w-3 h-3 -mt-0.5 mr-1" />Latest</>) : "At risk"}
-            </button>
-          ))}
-        </div>
-      </div>
+      </Reveal>
 
       {/* List */}
-      <div className="rounded-2xl bg-white border border-gray-100 overflow-hidden" style={{ boxShadow: CARD_SHADOW }}>
-        {vendors.length === 0 ? (
-          <div className="px-5 py-10 text-center text-sm text-gray-500">
-            {view.vendors.length === 0 ? "No vendor activity in the last 12 months yet." : "No vendors match this filter."}
-          </div>
-        ) : (
-          <div className="divide-y divide-gray-50">
-            {vendors.map((v, i) => {
-              const st = STATUS[v.status]
-              return (
-                <div key={(v.gstin ?? v.name) + i} className="flex items-center gap-4 px-5 py-3.5 hover:bg-gray-50/50 transition-colors">
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium text-gray-900 truncate">{v.name}</p>
-                    <p className="text-xs text-gray-400 font-mono truncate">
-                      {v.gstin ?? "no GSTIN"} · {v.invoiceCount} invoice{v.invoiceCount === 1 ? "" : "s"}
-                      {v.lastActivity ? ` · ${fmtDate(v.lastActivity)}` : ""}
-                    </p>
+      <Reveal delay={360}>
+        <div
+          className="overflow-hidden rounded-2xl border border-gray-100 bg-white"
+          style={{ boxShadow: CARD_SHADOW }}
+        >
+          {vendors.length === 0 ? (
+            <div className="px-5 py-12 text-center text-sm text-gray-500">
+              {view.vendors.length === 0 ? "No vendor activity in the last 12 months yet." : "No vendors match this filter."}
+            </div>
+          ) : (
+            <div className="divide-y divide-gray-50">
+              {vendors.map((v, i) => {
+                const st = STATUS[v.status]
+                return (
+                  <div
+                    key={(v.gstin ?? v.name) + i}
+                    className="reveal flex items-center gap-4 px-5 py-3.5 transition-colors hover:bg-gray-50/60"
+                    style={{ animationDelay: `${Math.min(i, 12) * 60}ms` }}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium text-gray-900">{v.name}</p>
+                      <p className="truncate font-mono text-xs text-gray-400">
+                        {v.gstin ?? "no GSTIN"} · {v.invoiceCount} invoice{v.invoiceCount === 1 ? "" : "s"}
+                        {v.lastActivity ? ` · ${fmtDate(v.lastActivity)}` : ""}
+                      </p>
+                    </div>
+                    <span
+                      className={`hidden flex-shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium sm:inline-flex ${st.cls}`}
+                    >
+                      <st.Icon className="h-3 w-3" /> {st.label}
+                    </span>
+                    <div className="w-24 flex-shrink-0 text-right">
+                      {v.atRiskTax > 0 ? (
+                        <>
+                          <p className="text-sm font-semibold tabular-nums text-amber-700">{inr(v.atRiskTax)}</p>
+                          <p className="text-[11px] text-gray-400">at risk</p>
+                        </>
+                      ) : (
+                        <>
+                          <p className="text-sm font-medium tabular-nums text-gray-700">{inr(v.totalTax)}</p>
+                          <p className="text-[11px] text-gray-400">credit</p>
+                        </>
+                      )}
+                    </div>
+                    <div className="flex w-44 flex-shrink-0 justify-end">
+                      {v.status === "at_risk" && <NudgeButton v={v} />}
+                    </div>
                   </div>
-                  <span className={`hidden sm:inline-flex items-center gap-1 text-[11px] font-medium px-2 py-1 rounded-md border flex-shrink-0 ${st.cls}`}>
-                    <st.Icon className="w-3 h-3" /> {st.label}
-                  </span>
-                  <div className="text-right flex-shrink-0 w-24">
-                    {v.atRiskTax > 0 ? (
-                      <>
-                        <p className="text-sm font-semibold text-red-600 tabular-nums">{inr(v.atRiskTax)}</p>
-                        <p className="text-[11px] text-gray-400">at risk</p>
-                      </>
-                    ) : (
-                      <>
-                        <p className="text-sm font-medium text-gray-700 tabular-nums">{inr(v.totalTax)}</p>
-                        <p className="text-[11px] text-gray-400">credit</p>
-                      </>
-                    )}
-                  </div>
-                  <div className="flex-shrink-0 w-44 flex justify-end">
-                    {v.status === "at_risk" && <NudgeButton v={v} />}
-                  </div>
-                </div>
-              )
-            })}
-          </div>
-        )}
-      </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      </Reveal>
 
-      <p className="text-xs text-gray-400 mt-3">
-        At-risk = the vendor hasn&apos;t filed their GSTR-1, so the credit isn&apos;t in your 2B yet. The recovery loop
-        will let you nudge these vendors directly over WhatsApp.
-      </p>
+      <Reveal delay={420}>
+        <p className="mt-3 text-xs leading-relaxed text-gray-400">
+          At-risk = the vendor hasn&apos;t filed their GSTR-1, so the credit isn&apos;t in your 2B yet. The recovery loop
+          lets you nudge these vendors directly over WhatsApp.
+        </p>
+      </Reveal>
     </div>
   )
 }

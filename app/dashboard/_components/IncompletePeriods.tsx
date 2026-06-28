@@ -1,5 +1,6 @@
-import { Check, X } from "lucide-react"
+import { Check, X, CalendarClock } from "lucide-react"
 import type { FilingStatus } from "@/lib/gst/periods"
+import { Card, Reveal, SectionHead } from "./ui"
 
 function Flag({ ok, label }: { ok: boolean; label: string }) {
   return (
@@ -15,25 +16,35 @@ function Flag({ ok, label }: { ok: boolean; label: string }) {
 export default function IncompletePeriods({ filing }: { filing: FilingStatus }) {
   if (!filing.incomplete.length) return null
   return (
-    <div className="mt-6 rounded-2xl bg-white border border-gray-100 shadow-sm overflow-hidden">
-      <div className="px-5 py-3 border-b border-gray-50">
-        <h3 className="text-sm font-semibold text-gray-900">Incomplete periods</h3>
-        <p className="text-xs text-gray-400 mt-0.5">Months still missing a return or a generated 2B</p>
-      </div>
-      {filing.incomplete.map((p, i) => (
-        <div key={p.period} className={`flex items-center gap-3 px-5 py-3 ${i === filing.incomplete.length - 1 ? "" : "border-b border-gray-50"}`}>
-          <div className="w-24 flex-shrink-0">
-            <p className="text-sm font-semibold text-gray-900">{p.label}</p>
-            <p className="text-[11px] text-gray-400">FY {p.fy}</p>
+    <Reveal delay={120} className="mt-6">
+      <SectionHead
+        title="Incomplete periods"
+        count={filing.incomplete.length}
+        subtitle="Months still missing a return or a generated 2B."
+      />
+      <Card className="overflow-hidden">
+        {filing.incomplete.map((p, i) => (
+          <div
+            key={p.period}
+            className={`reveal flex items-center gap-3 px-5 py-3.5 ${i === filing.incomplete.length - 1 ? "" : "border-b border-gray-50"}`}
+            style={{ animationDelay: `${120 + Math.min(i, 8) * 60}ms` }}
+          >
+            <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl border border-amber-100 bg-amber-50">
+              <CalendarClock className="h-4 w-4 text-amber-600" />
+            </div>
+            <div className="w-24 flex-shrink-0">
+              <p className="text-sm font-semibold text-gray-900">{p.label}</p>
+              <p className="text-[11px] text-gray-400">FY {p.fy}</p>
+            </div>
+            <div className="flex flex-1 flex-wrap items-center gap-1.5">
+              <Flag ok={p.gstr1Filed} label="GSTR-1" />
+              <Flag ok={p.threebFiled} label="3B" />
+              <Flag ok={p.twobReady} label="2B" />
+            </div>
+            {p.reason && <span className="hidden flex-shrink-0 text-right text-xs text-gray-500 sm:block">{p.reason}</span>}
           </div>
-          <div className="flex items-center gap-1.5 flex-wrap flex-1">
-            <Flag ok={p.gstr1Filed} label="GSTR-1" />
-            <Flag ok={p.threebFiled} label="3B" />
-            <Flag ok={p.twobReady} label="2B" />
-          </div>
-          {p.reason && <span className="text-xs text-gray-500 text-right flex-shrink-0 hidden sm:block">{p.reason}</span>}
-        </div>
-      ))}
-    </div>
+        ))}
+      </Card>
+    </Reveal>
   )
 }

@@ -3,11 +3,11 @@
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import {
-  RefreshCw, Loader2, CheckCircle2, AlertTriangle, HelpCircle, FileWarning, ChevronDown, Sparkles, CopyCheck, Clock,
+  RefreshCw, Loader2, ShieldCheck, AlertTriangle, HelpCircle, FileWarning, ChevronDown, Sparkles, CopyCheck, Clock,
 } from "lucide-react"
 import type { ReconView, ReconFinding, ReconSide } from "@/lib/gst/reconcile"
+import { CARD_SHADOW, CountUp, SectionHead, StatTile } from "@/app/dashboard/_components/ui"
 
-const CARD_SHADOW = "0 1px 3px rgba(0,0,0,0.06), 0 4px 16px -4px rgba(0,0,0,0.10)"
 function money(n: number | null): string {
   if (n === null) return "—"
   return "₹" + Math.round(n).toLocaleString("en-IN")
@@ -51,114 +51,169 @@ export default function ReconcileView({ view, demo = false }: { view: ReconView;
     : null
   const lastRunAgo = view.lastRun ? relativeTime(view.lastRun) : null
 
+  // Re-run control — same logic/handlers, restyled to the system's pill affordance.
+  const RerunButton = (
+    <button
+      onClick={rerun}
+      disabled={running || demo}
+      className="inline-flex flex-shrink-0 items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 h-10 text-sm font-medium text-gray-700 transition-all duration-200 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900 disabled:opacity-50"
+      style={{ boxShadow: CARD_SHADOW }}
+    >
+      {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+      {running ? "Reconciling…" : "Re-run"}
+    </button>
+  )
+
   return (
     <div>
-      {/* Header */}
-      <div className="flex items-start justify-between gap-4 mb-5">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 tracking-tight">Reconciliation</h1>
-          <p className="text-sm text-gray-500 mt-1">
+      {/* Page header */}
+      <div className="reveal mb-6 flex items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-semibold text-gray-900">Reconciliation</h1>
+          <p className="mt-1 text-sm text-gray-500">
             Your forwarded bills, matched against what your vendors actually filed — every rupee accounted for.
           </p>
         </div>
-        <button
-          onClick={rerun}
-          disabled={running || demo}
-          className="flex-shrink-0 inline-flex items-center gap-2 text-sm font-medium px-4 h-10 rounded-xl border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 transition-colors"
-          style={{ boxShadow: CARD_SHADOW }}
-        >
-          {running ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-          {running ? "Reconciling…" : "Re-run"}
-        </button>
+        {RerunButton}
       </div>
 
-      {err && <p className="mb-4 text-sm text-red-600">{err}</p>}
+      {err && <p className="reveal mb-4 text-sm text-red-700">{err}</p>}
 
       {/* HERO — correctness felt at a glance */}
       {allClear ? (
-        <div className="mb-6 rounded-2xl px-6 py-7 flex items-center gap-5 bg-gradient-to-br from-emerald-50 to-white border border-emerald-100" style={{ boxShadow: CARD_SHADOW }}>
-          <div className="w-14 h-14 rounded-2xl bg-emerald-500 flex items-center justify-center flex-shrink-0">
-            <CheckCircle2 className="w-8 h-8 text-white" />
-          </div>
-          <div>
-            <p className="text-lg font-bold text-gray-900">
-              {s.totalBills > 0 ? `All ${s.totalBills} bill${s.totalBills === 1 ? "" : "s"} reconciled` : "Nothing to reconcile yet"}
-            </p>
-            <p className="text-sm text-gray-500 mt-0.5">
-              {s.totalBills > 0
-                ? "Every bill you forwarded matches what your vendor filed. Your input credit is fully accounted for."
-                : "Forward your purchase bills on WhatsApp and we'll match each one against your 2B/2A automatically."}
-              {lastRun ? <span className="text-gray-400"> · checked {lastRun}</span> : null}
-            </p>
-            {lastRun ? <StalenessHint ago={lastRunAgo} /> : null}
-          </div>
-        </div>
-      ) : (
-        <div className="mb-6 rounded-2xl px-6 py-5 bg-white border border-gray-100" style={{ boxShadow: CARD_SHADOW }}>
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center flex-shrink-0">
-              <CheckCircle2 className="w-7 h-7 text-emerald-500" />
+        <section
+          className="reveal relative mb-6 overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-emerald-50/50 to-white px-7 py-7"
+          style={{ boxShadow: CARD_SHADOW, animationDelay: "90ms" }}
+        >
+          <span className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-emerald-300/20 blur-3xl" aria-hidden="true" />
+          <span className="sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/50 to-transparent" aria-hidden="true" />
+          <div className="relative flex items-start gap-4">
+            <span className="relative mt-0.5 flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-emerald-100 ring-1 ring-emerald-200/60">
+              <span className="pulse-ring absolute inset-0 rounded-2xl bg-emerald-400/30" aria-hidden="true" />
+              <ShieldCheck className="relative h-6 w-6 text-emerald-600" />
+            </span>
+            <div className="min-w-0 flex-1">
+              {s.totalBills > 0 ? (
+                <>
+                  <h2 className="text-sm font-semibold uppercase tracking-wide text-emerald-700">All accounted for</h2>
+                  <p className="mt-1 text-3xl font-semibold tracking-tight text-gray-900 tabular-nums">
+                    <CountUp value={s.totalBills} format={(n) => String(Math.round(n))} />
+                    <span className="ml-1.5 text-base font-normal text-gray-500">
+                      bill{s.totalBills === 1 ? "" : "s"} reconciled
+                    </span>
+                  </p>
+                  <p className="mt-2 max-w-xl text-sm leading-relaxed text-gray-600">
+                    Every bill you forwarded matches what your vendor filed. Your input credit is fully accounted for.
+                  </p>
+                </>
+              ) : (
+                <>
+                  <h2 className="text-lg font-semibold text-gray-900">Nothing to reconcile yet</h2>
+                  <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-gray-600">
+                    Forward your purchase bills on WhatsApp and we&apos;ll match each one against your 2B/2A automatically.
+                  </p>
+                </>
+              )}
+              {lastRun ? <StalenessHint ago={lastRunAgo} /> : null}
             </div>
-            <div className="flex-1">
-              <p className="text-base font-bold text-gray-900">
-                <span className="tabular-nums">{s.matched}</span> of <span className="tabular-nums">{s.totalBills}</span> bills matched what your vendors filed
+          </div>
+        </section>
+      ) : (
+        <section
+          className="reveal relative mb-6 overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-emerald-50/50 to-white px-7 py-6"
+          style={{ boxShadow: CARD_SHADOW, animationDelay: "90ms" }}
+        >
+          <span className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-emerald-300/20 blur-3xl" aria-hidden="true" />
+          <div className="relative flex items-start gap-4">
+            <span className="mt-0.5 flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-emerald-100 ring-1 ring-emerald-200/60">
+              <ShieldCheck className="h-6 w-6 text-emerald-600" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                <h2 className="text-sm font-semibold uppercase tracking-wide text-emerald-700">Matched against your portal</h2>
+                <span className="relative flex h-2 w-2" aria-hidden="true">
+                  <span className="pulse-ring absolute inline-flex h-full w-full rounded-full bg-emerald-400" />
+                  <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                </span>
+              </div>
+              <p className="mt-1 text-3xl font-semibold tracking-tight text-gray-900 tabular-nums">
+                {s.matched}
+                <span className="text-base font-normal text-gray-500"> of {s.totalBills} bills matched</span>
               </p>
-              <p className="text-sm text-gray-500 mt-0.5">
+              <p className="mt-2 max-w-xl text-sm leading-relaxed text-gray-600">
                 The rest are pulled out below — your eye should go straight to them.
-                {lastRun ? <span className="text-gray-400"> · checked {lastRun}</span> : null}
               </p>
               {lastRun ? <StalenessHint ago={lastRunAgo} /> : null}
             </div>
           </div>
-          {/* exception tally — visibility, not scores */}
-          <div className="flex flex-wrap gap-2 mt-4">
-            {s.atRisk > 0 && <Tally tone="red" n={s.atRisk} label={`at risk · ${money(s.atRiskTax)}`} />}
-            {s.review > 0 && <Tally tone="amber" n={s.review} label="need your eyes" />}
-            {s.needsAttention > 0 && <Tally tone="amber" n={s.needsAttention} label="to check" />}
-            {s.duplicates > 0 && <Tally tone="gray" n={s.duplicates} label="sent twice" />}
-            {s.unbooked > 0 && <Tally tone="gray" n={s.unbooked} label="bills not sent to us" />}
-          </div>
+        </section>
+      )}
+
+      {/* Exception tally — stat tiles for visibility, not scores. Rationed color. */}
+      {!allClear && (
+        <div className="reveal mb-7 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5" style={{ animationDelay: "150ms" }}>
+          {s.atRisk > 0 && (
+            <StatTile label="At risk" value={s.atRisk} tone="red" icon={AlertTriangle} sub={`${money(s.atRiskTax)} of credit`} />
+          )}
+          {s.review > 0 && (
+            <StatTile label="Need your eyes" value={s.review} tone="amber" icon={HelpCircle} sub="couldn't match" />
+          )}
+          {s.needsAttention > 0 && (
+            <StatTile label="To check" value={s.needsAttention} tone="amber" icon={FileWarning} sub="detail off" />
+          )}
+          {s.duplicates > 0 && (
+            <StatTile label="Sent twice" value={s.duplicates} tone="gray" icon={CopyCheck} sub="counted once" />
+          )}
+          {s.unbooked > 0 && (
+            <StatTile label="Not sent to us" value={s.unbooked} tone="gray" icon={FileWarning} sub="filed by vendor" />
+          )}
         </div>
       )}
 
       {/* AT RISK — vendor hasn't filed (the money) */}
       {view.atRisk.length > 0 && (
         <Section
-          icon={<AlertTriangle className="w-4 h-4 text-red-500" />}
+          delay={210}
+          icon={<AlertTriangle className="h-4 w-4 text-red-500" />}
+          count={view.atRisk.length}
           title="Vendors haven't filed these"
           subtitle={`${money(s.atRiskTax)} of input credit is at risk — chase the vendor or it won't reach your 2B.`}
         >
-          {view.atRisk.map((f) => <ExceptionCard key={f.id} f={f} tone="red" rightEmpty="No matching invoice in your 2B/2A — this vendor hasn't filed it." />)}
+          {view.atRisk.map((f, i) => <ExceptionCard key={f.id} f={f} tone="red" i={i} rightEmpty="No matching invoice in your 2B/2A — this vendor hasn't filed it." />)}
         </Section>
       )}
 
       {/* NEEDS YOUR EYES — the only review path */}
       {view.review.length > 0 && (
         <Section
-          icon={<HelpCircle className="w-4 h-4 text-amber-500" />}
+          delay={270}
+          icon={<HelpCircle className="h-4 w-4 text-amber-500" />}
+          count={view.review.length}
           title="Need your eyes"
           subtitle="We couldn't match these with confidence. A quick look settles it."
         >
-          {view.review.map((f) => <ExceptionCard key={f.id} f={f} tone="amber" rightEmpty="No confident match — is this invoice filed under a different number?" showReasoning />)}
+          {view.review.map((f, i) => <ExceptionCard key={f.id} f={f} tone="amber" i={i} rightEmpty="No confident match — is this invoice filed under a different number?" showReasoning />)}
         </Section>
       )}
 
       {/* TO CHECK — matched but something's off */}
       {view.attention.length > 0 && (
         <Section
-          icon={<FileWarning className="w-4 h-4 text-amber-500" />}
+          delay={330}
+          icon={<FileWarning className="h-4 w-4 text-amber-500" />}
+          count={view.attention.length}
           title="Matched — but check these"
           subtitle="We found the invoice, but a detail doesn't line up."
         >
-          {view.attention.map((f) => <ExceptionCard key={f.id} f={f} tone="amber" highlightDiff />)}
+          {view.attention.map((f, i) => <ExceptionCard key={f.id} f={f} tone="amber" i={i} highlightDiff />)}
         </Section>
       )}
 
       {/* SENT TWICE — same bill forwarded twice; we counted it once. Reassuring, not an alarm. */}
-      {view.duplicates.length > 0 && <Duplicates items={view.duplicates} />}
+      {view.duplicates.length > 0 && <Duplicates items={view.duplicates} delay={390} />}
 
       {/* UNBOOKED — 2B has it, we don't have the bill */}
-      {view.unbooked.length > 0 && <Unbooked items={view.unbooked} />}
+      {view.unbooked.length > 0 && <Unbooked items={view.unbooked} delay={450} />}
     </div>
   )
 }
@@ -176,43 +231,38 @@ function StalenessHint({ ago }: { ago: string | null }) {
   )
 }
 
-function Tally({ tone, n, label }: { tone: "red" | "amber" | "gray"; n: number; label: string }) {
-  const cls = tone === "red" ? "bg-red-50 text-red-700 border-red-200"
-    : tone === "amber" ? "bg-amber-50 text-amber-700 border-amber-200"
-    : "bg-gray-50 text-gray-600 border-gray-200"
+function Section({ icon, title, subtitle, count, delay, children }: {
+  icon: React.ReactNode; title: string; subtitle: string; count?: number; delay?: number; children: React.ReactNode
+}) {
   return (
-    <span className={`inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full border ${cls}`}>
-      <span className="tabular-nums font-bold">{n}</span> {label}
-    </span>
-  )
-}
-
-function Section({ icon, title, subtitle, children }: { icon: React.ReactNode; title: string; subtitle: string; children: React.ReactNode }) {
-  return (
-    <div className="mb-6">
-      <div className="flex items-center gap-2 mb-1">
-        {icon}
-        <h2 className="text-sm font-bold text-gray-900">{title}</h2>
-      </div>
-      <p className="text-xs text-gray-500 mb-3">{subtitle}</p>
-      <div className="space-y-2.5">{children}</div>
-    </div>
+    <section className="reveal mb-7" style={{ animationDelay: `${delay ?? 0}ms` }}>
+      <SectionHead
+        title={title}
+        count={count}
+        subtitle={subtitle}
+        action={<span className="flex h-9 w-9 items-center justify-center rounded-xl bg-gray-50 ring-1 ring-gray-100">{icon}</span>}
+      />
+      <div className="space-y-3">{children}</div>
+    </section>
   )
 }
 
 /** One exception, shown as bill ↔ portal side-by-side so the match (or gap) is self-evident. */
-function ExceptionCard({ f, tone, rightEmpty, highlightDiff, showReasoning }: {
-  f: ReconFinding; tone: "red" | "amber"; rightEmpty?: string; highlightDiff?: boolean; showReasoning?: boolean
+function ExceptionCard({ f, tone, i, rightEmpty, highlightDiff, showReasoning }: {
+  f: ReconFinding; tone: "red" | "amber"; i: number; rightEmpty?: string; highlightDiff?: boolean; showReasoning?: boolean
 }) {
   const ring = tone === "red" ? "border-red-100" : "border-amber-100"
   const diffs = highlightDiff && f.bill && f.matched ? fieldDiffs(f.bill, f.matched) : new Set<string>()
   return (
-    <div className={`rounded-2xl bg-white border ${ring} overflow-hidden`} style={{ boxShadow: CARD_SHADOW }}>
-      <div className="flex items-center justify-between px-5 py-2.5 border-b border-gray-50">
-        <span className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
+    <div
+      className={`reveal overflow-hidden rounded-2xl bg-white border ${ring} transition-all duration-200 hover:-translate-y-0.5 shadow-[0_1px_3px_rgba(16,24,40,0.04),0_8px_24px_-12px_rgba(16,24,40,0.10)] hover:shadow-[0_4px_14px_rgba(16,24,40,0.07),0_20px_40px_-14px_rgba(16,24,40,0.18)]`}
+      style={{ animationDelay: `${i * 60}ms` }}
+    >
+      <div className="flex items-center justify-between gap-3 border-b border-gray-50 px-5 py-3">
+        <span className="truncate text-xs font-semibold uppercase tracking-wide text-gray-500">
           {f.bill?.name ?? f.matched?.name ?? f.bill?.gstin ?? "—"}
         </span>
-        <span className={`text-sm font-bold tabular-nums ${tone === "red" ? "text-red-600" : "text-gray-900"}`}>{money(f.taxAmount)}</span>
+        <span className={`flex-shrink-0 text-sm font-semibold tabular-nums ${tone === "red" ? "text-red-700" : "text-gray-900"}`}>{money(f.taxAmount)}</span>
       </div>
       <div className="grid grid-cols-2 divide-x divide-gray-50">
         {f.bill
@@ -223,9 +273,9 @@ function ExceptionCard({ f, tone, rightEmpty, highlightDiff, showReasoning }: {
           : <EmptyColumn label="GST portal" message={rightEmpty ?? "No match found."} />}
       </div>
       {showReasoning && f.aiReasoning && (
-        <div className="px-5 py-2.5 bg-amber-50/40 border-t border-amber-100 flex items-start gap-2">
-          <Sparkles className="w-3.5 h-3.5 text-amber-500 mt-0.5 flex-shrink-0" />
-          <p className="text-xs text-amber-800/90 leading-relaxed">{f.aiReasoning}</p>
+        <div className="flex items-start gap-2 border-t border-amber-100 bg-amber-50/40 px-5 py-3">
+          <Sparkles className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-amber-500" />
+          <p className="text-xs leading-relaxed text-amber-800/90">{f.aiReasoning}</p>
         </div>
       )}
     </div>
@@ -280,28 +330,33 @@ function fieldDiffs(bill: ReconSide, matched: ReconSide): Set<string> {
 }
 
 /** Same bill forwarded twice. No portal side — it's bill-vs-bill. Calm + reassuring: we de-duped it. */
-function Duplicates({ items }: { items: ReconFinding[] }) {
+function Duplicates({ items, delay }: { items: ReconFinding[]; delay?: number }) {
   const [open, setOpen] = useState(false)
   return (
-    <div className="mb-6 rounded-2xl bg-white border border-gray-100 overflow-hidden" style={{ boxShadow: CARD_SHADOW }}>
-      <button onClick={() => setOpen((o) => !o)} className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-gray-50/60 transition-colors">
-        <CopyCheck className="w-4 h-4 text-emerald-500 flex-shrink-0" />
+    <div
+      className="reveal mb-7 overflow-hidden rounded-2xl bg-white border border-gray-100"
+      style={{ boxShadow: CARD_SHADOW, animationDelay: `${delay ?? 0}ms` }}
+    >
+      <button onClick={() => setOpen((o) => !o)} className="flex w-full items-center gap-3 px-5 py-4 transition-colors hover:bg-gray-50/60">
+        <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-emerald-50 ring-1 ring-emerald-100">
+          <CopyCheck className="h-4 w-4 text-emerald-500" />
+        </span>
         <div className="flex-1 text-left">
           <p className="text-sm font-semibold text-gray-900">{items.length} bill{items.length === 1 ? "" : "s"} you forwarded twice — counted once</p>
-          <p className="text-xs text-gray-500 mt-0.5">We kept one copy and ignored the duplicate, so your credit isn&apos;t double-counted. Nothing to do.</p>
+          <p className="mt-0.5 text-xs text-gray-500">We kept one copy and ignored the duplicate, so your credit isn&apos;t double-counted. Nothing to do.</p>
         </div>
-        <ChevronDown className={`w-4 h-4 text-gray-400 transition-transform ${open ? "rotate-180" : ""}`} />
+        <ChevronDown className={`h-4 w-4 flex-shrink-0 text-gray-400 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
         <div className="divide-y divide-gray-50 border-t border-gray-50">
           {items.map((f) => (
-            <div key={f.id} className="flex items-center gap-3 px-5 py-2.5">
-              <div className="flex-1 min-w-0">
-                <p className="text-sm text-gray-700 truncate">{f.bill?.name ?? f.bill?.gstin ?? "—"}</p>
-                <p className="text-xs text-gray-400 font-mono truncate">{f.bill?.invoiceNo}{f.bill?.date ? ` · ${f.bill.date}` : ""}{f.bill?.gstin ? ` · ${f.bill.gstin}` : ""}</p>
+            <div key={f.id} className="flex items-center gap-3 px-5 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm text-gray-700">{f.bill?.name ?? f.bill?.gstin ?? "—"}</p>
+                <p className="truncate font-mono text-xs text-gray-400">{f.bill?.invoiceNo}{f.bill?.date ? ` · ${f.bill.date}` : ""}{f.bill?.gstin ? ` · ${f.bill.gstin}` : ""}</p>
               </div>
-              <span className="text-xs text-gray-400 mr-1">duplicate</span>
-              <span className="text-sm font-medium text-gray-400 tabular-nums line-through">{money(f.taxAmount)}</span>
+              <span className="mr-1 text-xs text-gray-400">duplicate</span>
+              <span className="text-sm font-medium tabular-nums text-gray-400 line-through">{money(f.taxAmount)}</span>
             </div>
           ))}
         </div>
@@ -310,28 +365,33 @@ function Duplicates({ items }: { items: ReconFinding[] }) {
   )
 }
 
-function Unbooked({ items }: { items: ReconFinding[] }) {
+function Unbooked({ items, delay }: { items: ReconFinding[]; delay?: number }) {
   const [open, setOpen] = useState(false)
   const total = items.reduce((s, f) => s + f.taxAmount, 0)
   return (
-    <div className="mb-6 rounded-2xl bg-white border border-gray-100 overflow-hidden" style={{ boxShadow: CARD_SHADOW }}>
-      <button onClick={() => setOpen((o) => !o)} className="w-full flex items-center gap-3 px-5 py-3.5 hover:bg-gray-50/60 transition-colors">
-        <FileWarning className="w-4 h-4 text-gray-400 flex-shrink-0" />
+    <div
+      className="reveal mb-7 overflow-hidden rounded-2xl bg-white border border-gray-100"
+      style={{ boxShadow: CARD_SHADOW, animationDelay: `${delay ?? 0}ms` }}
+    >
+      <button onClick={() => setOpen((o) => !o)} className="flex w-full items-center gap-3 px-5 py-4 transition-colors hover:bg-gray-50/60">
+        <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-gray-50 ring-1 ring-gray-100">
+          <FileWarning className="h-4 w-4 text-gray-400" />
+        </span>
         <div className="flex-1 text-left">
           <p className="text-sm font-semibold text-gray-900">{items.length} invoice{items.length === 1 ? "" : "s"} your vendors filed — but you haven&apos;t sent us the bill</p>
-          <p className="text-xs text-gray-500 mt-0.5">Forward them on WhatsApp so your register is complete. <span className="tabular-nums">{money(total)}</span> of credit.</p>
+          <p className="mt-0.5 text-xs text-gray-500">Forward them on WhatsApp so your register is complete. <span className="tabular-nums">{money(total)}</span> of credit.</p>
         </div>
-        <ChevronDown className={`w-4 h-4 text-gray-400 transition-transform ${open ? "rotate-180" : ""}`} />
+        <ChevronDown className={`h-4 w-4 flex-shrink-0 text-gray-400 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
         <div className="divide-y divide-gray-50 border-t border-gray-50">
           {items.slice(0, 100).map((f) => (
-            <div key={f.id} className="flex items-center gap-3 px-5 py-2.5">
-              <div className="flex-1 min-w-0">
-                <p className="text-sm text-gray-700 truncate">{f.matched?.name ?? f.matched?.gstin ?? "—"}</p>
-                <p className="text-xs text-gray-400 font-mono truncate">{f.matched?.invoiceNo}{f.matched?.date ? ` · ${f.matched.date}` : ""}{f.matched?.gstin ? ` · ${f.matched.gstin}` : ""}</p>
+            <div key={f.id} className="flex items-center gap-3 px-5 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm text-gray-700">{f.matched?.name ?? f.matched?.gstin ?? "—"}</p>
+                <p className="truncate font-mono text-xs text-gray-400">{f.matched?.invoiceNo}{f.matched?.date ? ` · ${f.matched.date}` : ""}{f.matched?.gstin ? ` · ${f.matched.gstin}` : ""}</p>
               </div>
-              <span className="text-sm font-semibold text-gray-700 tabular-nums">{money(f.taxAmount)}</span>
+              <span className="text-sm font-semibold tabular-nums text-gray-700">{money(f.taxAmount)}</span>
             </div>
           ))}
         </div>

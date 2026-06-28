@@ -1,7 +1,6 @@
 export const runtime = "nodejs"
 
 import { cookies } from "next/headers"
-import Link from "next/link"
 import { Plug } from "lucide-react"
 import { getSession } from "@/lib/session"
 import { getConnectionView } from "@/lib/gst/auth"
@@ -12,6 +11,7 @@ import { getUnclaimedItc } from "@/lib/gst/unclaimed"
 import CreditDashboard from "./CreditDashboard"
 import ComplianceBanner from "../_components/ComplianceBanner"
 import UnclaimedItcSection from "../_components/UnclaimedItcSection"
+import { GradientPanel, Pill, Reveal } from "../_components/ui"
 
 export default async function CreditPage() {
   const cookieStore = await cookies()
@@ -32,22 +32,23 @@ export default async function CreditPage() {
   if (!gstActive || !data || !history) {
     return (
       <div className="p-8 max-w-2xl">
-        <h1 className="text-2xl font-semibold text-gray-900 mb-6">Input Tax Credit</h1>
-        <div className="rounded-xl border border-black bg-black flex items-start gap-4 px-5 py-4">
-          <div className="mt-0.5 w-9 h-9 rounded-lg bg-white/10 flex items-center justify-center flex-shrink-0">
-            <Plug className="w-5 h-5 text-white" />
+        <Reveal>
+          <div className="mb-6">
+            <h1 className="text-2xl font-semibold text-gray-900">Input tax credit</h1>
+            <p className="mt-1 text-sm text-gray-500">Track every rupee of ITC across your last 12 months.</p>
           </div>
-          <div className="flex-1">
-            <p className="text-sm font-semibold text-white">Connect your GST account</p>
-            <p className="text-sm mt-1 text-white/60 leading-relaxed">
-              Reakon reads your GSTR-2B to track Input Tax Credit across the last 12 months.
+        </Reveal>
+        <Reveal delay={80}>
+          <GradientPanel tone="blue" icon={Plug}>
+            <p className="text-base font-semibold text-blue-900">Connect your GST account</p>
+            <p className="mt-1 max-w-md text-sm leading-relaxed text-blue-800/90">
+              Reakon reads your GSTR-2B to track input tax credit across the last 12 months.
             </p>
-            <Link href="/dashboard/connectors"
-              className="inline-block mt-3 text-sm font-medium px-4 py-2 rounded-lg bg-white text-black hover:bg-gray-100 transition-colors">
-              Connect GST account →
-            </Link>
-          </div>
-        </div>
+            <div className="group mt-4 inline-flex">
+              <Pill href="/dashboard/connectors" tone="blue">Connect GST account</Pill>
+            </div>
+          </GradientPanel>
+        </Reveal>
       </div>
     )
   }
@@ -55,7 +56,11 @@ export default async function CreditPage() {
   return (
     <div className="p-8 max-w-6xl">
       {filing && <ComplianceBanner filing={filing} />}
-      {unclaimed && <UnclaimedItcSection unclaimed={unclaimed} />}
+      {unclaimed && (
+        <Reveal delay={60}>
+          <UnclaimedItcSection unclaimed={unclaimed} />
+        </Reveal>
+      )}
       <CreditDashboard data={data} history={history} gstin={conn?.gstin ?? null} />
     </div>
   )

@@ -5,13 +5,17 @@ import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from "recharts"
 import {
-  TrendingUp, Receipt, Wallet, ShoppingCart, CheckCircle2, AlertTriangle,
+  Receipt, Wallet, ShoppingCart, CheckCircle2, AlertTriangle,
   ChevronDown, Landmark, ArrowRight, Info, Clock,
   X, Loader2, ArrowUpRight, ArrowDownLeft, Upload, ListChecks,
 } from "lucide-react"
 import type { GstReturns, GstMonth, MonthInvoices, SalesInvoice, UploadInvoice } from "@/lib/gst/returns"
 import type { CreditInvoice } from "@/lib/gst/invoices"
 import { inr, inrCompact } from "@/lib/format"
+import {
+  Reveal, Card, StatTile, SectionHead, GradientPanel, CountUp,
+  CARD_SHADOW as KIT_CARD_SHADOW,
+} from "../_components/ui"
 
 // ── formatters ──────────────────────────────────────────────────────────────
 function fmtSynced(iso: string | null): string {
@@ -19,7 +23,8 @@ function fmtSynced(iso: string | null): string {
   return new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })
 }
 
-// ── the three pillars, in plain English ──────────────────────────────────────
+// ── the four pillars, in plain English ────────────────────────────────────────
+type PillarTone = "emerald" | "blue" | "amber" | "gray"
 type Pillar = {
   key: string
   title: string
@@ -28,9 +33,7 @@ type Pillar = {
   value: (m: GstMonth) => number | null
   total: (r: GstReturns) => number
   Icon: typeof Receipt
-  tint: string
-  wash: string   // faint diagonal category wash
-  num: string    // number text color (category)
+  tone: PillarTone
   credit?: boolean  // part of the can-claim / claimed "money" pair
 }
 
@@ -43,9 +46,7 @@ const PILLARS: Pillar[] = [
     value: (m) => m.sales?.taxable ?? null,
     total: (r) => r.totals.salesTaxable,
     Icon: Receipt,
-    tint: "text-emerald-600 bg-emerald-50 border-emerald-200",
-    wash: "linear-gradient(135deg, rgba(16,185,129,0.06), transparent 55%)",
-    num: "text-emerald-700",
+    tone: "emerald",
   },
   {
     key: "output",
@@ -55,9 +56,7 @@ const PILLARS: Pillar[] = [
     value: (m) => m.sales?.tax ?? null,
     total: (r) => r.totals.outputTax,
     Icon: Landmark,
-    tint: "text-indigo-600 bg-indigo-50 border-indigo-200",
-    wash: "linear-gradient(135deg, rgba(99,102,241,0.06), transparent 55%)",
-    num: "text-indigo-700",
+    tone: "blue",
   },
   {
     key: "itcAvail",
@@ -67,9 +66,7 @@ const PILLARS: Pillar[] = [
     value: (m) => m.purchases?.itcAvailable ?? null,
     total: (r) => r.totals.itcAvailable,
     Icon: Wallet,
-    tint: "text-amber-600 bg-amber-50 border-amber-200",
-    wash: "linear-gradient(135deg, rgba(245,158,11,0.08), transparent 55%)",
-    num: "text-amber-700",
+    tone: "amber",
     credit: true,
   },
   {
@@ -80,15 +77,10 @@ const PILLARS: Pillar[] = [
     value: (m) => m.return3b?.claimedItc ?? null,
     total: (r) => r.totals.itcClaimed,
     Icon: ShoppingCart,
-    tint: "text-sky-600 bg-sky-50 border-sky-200",
-    wash: "linear-gradient(135deg, rgba(14,165,233,0.07), transparent 55%)",
-    num: "text-sky-700",
+    tone: "blue",
     credit: true,
   },
 ]
-
-const CARD_SHADOW = "0 1px 2px rgba(0,0,0,0.04), 0 8px 24px -12px rgba(0,0,0,0.15)"
-const CARD_SHADOW_POP = "0 1px 2px rgba(0,0,0,0.05), 0 14px 34px -10px rgba(245,158,11,0.32)"
 
 export default function GstView({ returns, gstin, legalName, demo = false, demoInvoices }: {
   returns: GstReturns; gstin: string | null; legalName: string | null
@@ -119,149 +111,170 @@ export default function GstView({ returns, gstin, legalName, demo = false, demoI
   return (
     <div>
       {/* Header */}
-      <div className="flex items-start justify-between mb-6 gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">My GST</h1>
-          <p className="text-sm text-gray-400 mt-1">
-            {legalName ? `${legalName} · ` : ""}{gstin ?? ""}
-          </p>
-          {allGood && filingsTracked > 0 && (
-            <span className="inline-flex items-center gap-1 mt-2 text-[11px] font-medium text-emerald-700 bg-emerald-50 border border-emerald-100 px-2 py-0.5 rounded-full">
-              <CheckCircle2 className="w-3 h-3" /> GSTR-1 &amp; GSTR-3B consistent
-            </span>
+      <Reveal>
+        <div className="mb-6 flex items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h1 className="text-2xl font-semibold text-gray-900">My GST</h1>
+            <p className="mt-1 text-sm text-gray-500">
+              {legalName ? `${legalName} · ` : ""}{gstin ?? "Returns and filing, in plain English"}
+            </p>
+            {allGood && filingsTracked > 0 && (
+              <span className="mt-2 inline-flex items-center gap-1 rounded-full border border-emerald-100 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">
+                <CheckCircle2 className="h-3 w-3" /> GSTR-1 &amp; GSTR-3B consistent
+              </span>
+            )}
+          </div>
+          <div className="flex-shrink-0 text-right">
+            <p className="flex items-center justify-end gap-1.5 text-xs text-gray-400">
+              <span className="relative flex h-2 w-2" aria-hidden="true">
+                <span className="pulse-ring absolute inline-flex h-full w-full rounded-full bg-emerald-400" />
+                <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+              </span>
+              Last read from the GST portal
+            </p>
+            <p className="mt-0.5 text-sm font-medium text-gray-700">{fmtSynced(lastSynced)}</p>
+          </div>
+        </div>
+      </Reveal>
+
+      {/* The recoverable hero — the page's headline figure. Emerald when there's
+          credit to recover (money that's yours); calm emerald when fully claimed.
+          The recoverable rupee is the single CountUp figure on the page. */}
+      <Reveal delay={60}>
+        <div className="mb-8">
+          {showGap ? (
+            <GradientPanel tone="emerald" icon={Wallet}>
+              <span className="sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/50 to-transparent" aria-hidden="true" />
+              <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Input credit still on the table</p>
+              <p className="mt-1 text-4xl font-semibold leading-tight tracking-tight text-emerald-900 tabular-nums">
+                <CountUp value={recoverable} />
+              </p>
+              <p className="mt-2 max-w-xl text-sm leading-relaxed text-emerald-800/90">
+                You had <span className="font-semibold">{inrCompact(returns.totals.itcAvailable)}</span> available in GSTR-2B but claimed{" "}
+                <span className="font-semibold">{inrCompact(returns.totals.itcClaimed)}</span> in GSTR-3B. The gap is recoverable credit.
+              </p>
+            </GradientPanel>
+          ) : (
+            <GradientPanel tone="emerald" icon={CheckCircle2}>
+              <span className="sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/50 to-transparent" aria-hidden="true" />
+              <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Nothing left on the table</p>
+              <p className="mt-1 text-4xl font-semibold leading-tight tracking-tight text-emerald-900 tabular-nums">
+                <CountUp value={returns.totals.itcClaimed} format={inrCompact} />
+              </p>
+              <p className="mt-2 max-w-xl text-sm leading-relaxed text-emerald-800/90">
+                You&apos;ve claimed all of your available input credit — every rupee accounted for.
+              </p>
+            </GradientPanel>
           )}
         </div>
-        <div className="text-right">
-          <p className="text-xs text-gray-400">Last read from the GST portal</p>
-          <p className="text-sm font-medium text-gray-700">{fmtSynced(lastSynced)}</p>
-        </div>
-      </div>
+      </Reveal>
 
       {/* Only surface a banner when something's actually wrong — a GSTR-1 vs 3B
           sales mismatch is a real notice risk. The "all good" case is just a chip. */}
       {!allGood && (
-        <div
-          className="rounded-2xl border border-amber-100 px-5 py-4 mb-6 flex items-start gap-4"
-          style={{ background: "linear-gradient(90deg, #fffbeb, #ffffff 80%)" }}
-        >
-          <div className="mt-0.5 w-9 h-9 rounded-lg bg-amber-100 flex items-center justify-center flex-shrink-0">
-            <AlertTriangle className="w-5 h-5 text-amber-600" />
-          </div>
-          <div className="flex-1 min-w-0">
-            <p className="text-sm font-semibold text-amber-900">
-              {mismatches.length} month{mismatches.length > 1 ? "s" : ""} need a closer look
-            </p>
-            <p className="text-sm mt-1 leading-relaxed text-amber-800">
-              In {mismatches.map((m) => m.label).join(", ")}, the sales you reported in GSTR-1 don&apos;t match GSTR-3B.
-              A gap here is a common reason GST notices get sent — worth checking with your accountant.
-            </p>
-          </div>
-        </div>
-      )}
-
-      {/* The four numbers that matter — across the windowed months we have data for */}
-      <p className="text-xs font-medium uppercase tracking-wide text-gray-400 mb-3">The last {months.length} months at a glance</p>
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
-        {PILLARS.map((p) => {
-          const pop = !!p.credit && showGap
-          return (
-            <div
-              key={p.key}
-              className={`relative rounded-2xl px-5 py-4 overflow-hidden transition-shadow ${pop ? "ring-2 ring-amber-300" : ""}`}
-              style={{ background: `${p.wash}, #ffffff`, boxShadow: pop ? CARD_SHADOW_POP : CARD_SHADOW }}
-            >
-              <div className="flex items-center justify-between">
-                <span className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full border ${p.tint}`}>
-                  {p.ret}
-                </span>
-                <p.Icon className="w-4 h-4 text-gray-300" />
-              </div>
-              <p className={`text-2xl font-semibold mt-3 tabular-nums ${p.num}`}>{p.key === "itcAvail" ? inr(p.total(returns)) : inrCompact(p.total(returns))}</p>
-              <p className="text-sm font-medium text-gray-700 mt-1">{p.title}</p>
-              <p className="text-xs text-gray-400 mt-0.5 leading-snug">{p.plain}</p>
-            </div>
-          )
-        })}
-      </div>
-
-      {/* The money line — claimable vs claimed. The gap is the recoverable rupee. */}
-      <div className="mb-8">
-        {showGap ? (
+        <Reveal delay={120}>
           <div
-            className="rounded-2xl px-5 py-4 flex items-center gap-4 ring-1 ring-amber-200"
-            style={{ background: "linear-gradient(90deg, #fffbeb, #ffffff 75%)", boxShadow: CARD_SHADOW_POP }}
+            className="mb-6 flex items-start gap-4 rounded-2xl border border-amber-100 bg-gradient-to-br from-amber-50 via-amber-50/40 to-white px-6 py-5"
+            style={{ boxShadow: KIT_CARD_SHADOW }}
           >
-            <div className="w-11 h-11 rounded-xl bg-amber-100 flex items-center justify-center flex-shrink-0">
-              <Wallet className="w-5 h-5 text-amber-600" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-xs uppercase tracking-wide text-amber-700/80">Input credit still on the table</p>
-              <p className="text-3xl font-semibold text-amber-700 tabular-nums leading-tight">{inr(recoverable)}</p>
-              <p className="text-xs text-gray-500 mt-0.5">
-                You had <span className="font-medium text-gray-700">{inrCompact(returns.totals.itcAvailable)}</span> available in GSTR-2B but claimed{" "}
-                <span className="font-medium text-gray-700">{inrCompact(returns.totals.itcClaimed)}</span> in GSTR-3B. The gap is recoverable credit.
+            <span className="mt-0.5 flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-amber-100 ring-1 ring-amber-200/60">
+              <AlertTriangle className="h-6 w-6 text-amber-600" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-base font-semibold text-amber-900">
+                {mismatches.length} month{mismatches.length > 1 ? "s" : ""} need a closer look
+              </p>
+              <p className="mt-1.5 text-sm leading-relaxed text-amber-800/90">
+                In {mismatches.map((m) => m.label).join(", ")}, the sales you reported in GSTR-1 don&apos;t match GSTR-3B.
+                A gap here is a common reason GST notices get sent — worth checking with your accountant.
               </p>
             </div>
           </div>
-        ) : (
-          <div
-            className="rounded-2xl px-5 py-3 flex items-center gap-3 ring-1 ring-emerald-100"
-            style={{ background: "linear-gradient(90deg, #f0fdf4, #ffffff 75%)" }}
-          >
-            <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" />
-            <p className="text-sm text-emerald-800">
-              You&apos;ve claimed all <span className="font-semibold">{inrCompact(returns.totals.itcClaimed)}</span> of your available input credit — nothing left on the table.
-            </p>
-          </div>
-        )}
-      </div>
+        </Reveal>
+      )}
+
+      {/* The four numbers that matter — across the windowed months we have data for */}
+      <Reveal delay={180}>
+        <SectionHead
+          title="At a glance"
+          subtitle={`The last ${months.length} months across your filings`}
+        />
+        <div className="mb-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
+          {PILLARS.map((p, i) => {
+            const pop = !!p.credit && showGap
+            return (
+              <Reveal key={p.key} delay={Math.min(i * 60, 240)}>
+                <div className={pop ? "rounded-2xl ring-2 ring-amber-200" : ""}>
+                  <StatTile
+                    label={p.ret}
+                    icon={p.Icon}
+                    tone={p.tone}
+                    value={p.key === "itcAvail" ? inr(p.total(returns)) : inrCompact(p.total(returns))}
+                    sub={
+                      <span className="block">
+                        <span className="block font-medium text-gray-700">{p.title}</span>
+                        <span className="mt-0.5 block leading-snug">{p.plain}</span>
+                      </span>
+                    }
+                  />
+                </div>
+              </Reveal>
+            )
+          })}
+        </div>
+      </Reveal>
 
       {/* Latest month spotlight */}
-      {latest && <LatestMonth m={latest} onOpenInvoices={setInvoicesPeriod} />}
+      {latest && (
+        <Reveal delay={240}>
+          <LatestMonth m={latest} onOpenInvoices={setInvoicesPeriod} />
+        </Reveal>
+      )}
 
       {/* Trend */}
       {chart.length > 1 && (
-        <div className="rounded-2xl border border-gray-100 shadow-sm bg-white p-5 mb-8">
-          <div className="flex items-center gap-2 mb-1">
-            <TrendingUp className="w-4 h-4 text-gray-400" />
-            <h2 className="text-sm font-semibold text-gray-900">Sales vs. credit, month by month</h2>
-          </div>
-          <p className="text-xs text-gray-400 mb-4">
-            Green is what you sold; amber is the tax credit waiting for you on your purchases.
-          </p>
-          <ResponsiveContainer width="100%" height={240}>
-            <BarChart data={chart} margin={{ top: 4, right: 8, left: 8, bottom: 4 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#f1f1f1" vertical={false} />
-              <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#9ca3af" }} axisLine={false} tickLine={false} interval={0} />
-              <YAxis tick={{ fontSize: 11, fill: "#9ca3af" }} axisLine={false} tickLine={false} tickFormatter={(v) => inrCompact(Number(v))} width={56} />
-              <Tooltip
-                cursor={{ fill: "#fafafa" }}
-                formatter={(v: number) => inr(Number(v))}
-                contentStyle={{ borderRadius: 12, border: "1px solid #eee", fontSize: 12 }}
-              />
-              <Legend wrapperStyle={{ fontSize: 12 }} iconType="circle" />
-              <Bar dataKey="Sales" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={28} />
-              <Bar dataKey="Credit available" fill="#f59e0b" radius={[4, 4, 0, 0]} maxBarSize={28} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
+        <Reveal delay={300}>
+          <Card className="mb-8 p-5">
+            <SectionHead
+              title="Sales vs. credit"
+              subtitle="Green is what you sold; amber is the tax credit waiting for you on your purchases."
+            />
+            <ResponsiveContainer width="100%" height={240}>
+              <BarChart data={chart} margin={{ top: 4, right: 8, left: 8, bottom: 4 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#f1f1f1" vertical={false} />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#9ca3af" }} axisLine={false} tickLine={false} interval={0} />
+                <YAxis tick={{ fontSize: 11, fill: "#9ca3af" }} axisLine={false} tickLine={false} tickFormatter={(v) => inrCompact(Number(v))} width={56} />
+                <Tooltip
+                  cursor={{ fill: "#fafafa" }}
+                  formatter={(v: number) => inr(Number(v))}
+                  contentStyle={{ borderRadius: 12, border: "1px solid #eee", fontSize: 12 }}
+                />
+                <Legend wrapperStyle={{ fontSize: 12 }} iconType="circle" />
+                <Bar dataKey="Sales" fill="#10b981" radius={[4, 4, 0, 0]} maxBarSize={28} />
+                <Bar dataKey="Credit available" fill="#f59e0b" radius={[4, 4, 0, 0]} maxBarSize={28} />
+              </BarChart>
+            </ResponsiveContainer>
+          </Card>
+        </Reveal>
       )}
 
       {/* Month-by-month filings */}
-      <div className="flex items-center justify-between mb-3">
-        <h2 className="text-sm font-semibold text-gray-900">Your returns, month by month</h2>
-        <p className="text-xs text-gray-400">{filingsComplete} of {filingsTracked} months fully filed</p>
-      </div>
-      <div className="rounded-2xl border border-gray-100 shadow-sm bg-white overflow-hidden">
-        {months.map((m, i) => (
-          <MonthRow key={m.period} m={m} last={i === months.length - 1} onOpenInvoices={setInvoicesPeriod} />
-        ))}
-      </div>
+      <Reveal delay={360}>
+        <SectionHead
+          title="Your returns, month by month"
+          action={<span className="text-xs text-gray-400">{filingsComplete} of {filingsTracked} months fully filed</span>}
+        />
+        <Card className="overflow-hidden">
+          {months.map((m, i) => (
+            <MonthRow key={m.period} m={m} last={i === months.length - 1} onOpenInvoices={setInvoicesPeriod} />
+          ))}
+        </Card>
 
-      <p className="mt-4 text-xs text-gray-400 flex items-center gap-1.5">
-        <Info className="w-3.5 h-3.5" />
-        Read straight from the government GST portal. Reakon never files or changes anything without you.
-      </p>
+        <p className="mt-4 flex items-center gap-1.5 text-xs text-gray-400">
+          <Info className="h-3.5 w-3.5" />
+          Read straight from the government GST portal. Reakon never files or changes anything without you.
+        </p>
+      </Reveal>
 
       {invoicesPeriod && (
         <InvoicesModal
@@ -284,12 +297,12 @@ function periodToLabel(p: string): string {
 function LatestMonth({ m, onOpenInvoices }: { m: GstMonth; onOpenInvoices: (p: string) => void }) {
   const recon = m.recon
   return (
-    <div className="rounded-2xl border border-gray-100 shadow-sm bg-gradient-to-br from-gray-50 to-white p-5 mb-8">
-      <div className="flex items-center justify-between mb-4">
-        <h2 className="text-sm font-semibold text-gray-900">Latest month — {m.label}</h2>
-        <FiledChips m={m} />
-      </div>
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-px bg-gray-100 rounded-lg overflow-hidden">
+    <Card className="mb-8 bg-gradient-to-br from-gray-50 to-white p-5">
+      <SectionHead
+        title={`Latest month — ${m.label}`}
+        action={<FiledChips m={m} />}
+      />
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Sales reported" value={m.sales ? inr(m.sales.taxable) : "—"} sub="GSTR-1" />
         <Stat label="Tax collected" value={m.sales ? inr(m.sales.tax) : "—"} sub="on your sales" />
         <Stat label="Credit available" value={m.purchases ? inr(m.purchases.itcAvailable) : "—"} sub={m.purchases ? `${m.purchases.docs} bills · ${m.purchases.suppliers} suppliers` : "GSTR-2B"} />
@@ -298,28 +311,27 @@ function LatestMonth({ m, onOpenInvoices }: { m: GstMonth; onOpenInvoices: (p: s
       {recon?.comparable && (
         <div className={`mt-3 flex items-center gap-2 text-xs font-medium ${recon.match ? "text-emerald-700" : "text-amber-700"}`}>
           {recon.match
-            ? <><CheckCircle2 className="w-3.5 h-3.5" /> GSTR-1 and GSTR-3B sales agree.</>
-            : <><AlertTriangle className="w-3.5 h-3.5" /> GSTR-1 and GSTR-3B sales differ by {inr(Math.abs(recon.taxableDiff))} — worth a check.</>}
+            ? <><CheckCircle2 className="h-3.5 w-3.5" /> GSTR-1 and GSTR-3B sales agree.</>
+            : <><AlertTriangle className="h-3.5 w-3.5" /> GSTR-1 and GSTR-3B sales differ by {inr(Math.abs(recon.taxableDiff))} — worth a check.</>}
         </div>
       )}
       <button
         onClick={() => onOpenInvoices(m.period)}
-        style={{ background: "linear-gradient(180deg, #1a1a1a, #000000)", boxShadow: "inset 0 1px 0 rgba(255,255,255,0.08), 0 1px 2px rgba(0,0,0,0.3)" }}
-        className="mt-4 w-full inline-flex items-center justify-center gap-2 text-sm font-medium px-4 py-2.5 rounded-xl text-white transition hover:brightness-125"
+        className="group mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-3.5 py-2.5 text-sm font-medium text-gray-700 transition-all duration-200 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900"
       >
-        <ListChecks className="w-4 h-4" /> View every invoice for {m.label}
-        <ArrowRight className="w-4 h-4" />
+        <ListChecks className="h-4 w-4" /> View every invoice for {m.label}
+        <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5" />
       </button>
-    </div>
+    </Card>
   )
 }
 
 function Stat({ label, value, sub }: { label: string; value: string; sub: string }) {
   return (
-    <div className="bg-white px-4 py-3">
-      <p className="text-xs text-gray-400">{label}</p>
-      <p className="text-lg font-semibold text-gray-900 mt-0.5">{value}</p>
-      <p className="text-[11px] text-gray-400 mt-0.5">{sub}</p>
+    <div className="rounded-xl border border-gray-100 bg-white px-4 py-3">
+      <p className="text-[11px] font-medium uppercase tracking-wide text-gray-500">{label}</p>
+      <p className="mt-1 text-lg font-semibold tabular-nums text-gray-900">{value}</p>
+      <p className="mt-0.5 text-[11px] text-gray-400">{sub}</p>
     </div>
   )
 }
@@ -352,24 +364,24 @@ function MonthRow({ m, last, onOpenInvoices }: { m: GstMonth; last: boolean; onO
   const [open, setOpen] = useState(false)
   const mismatch = m.recon?.comparable && !m.recon.match
   return (
-    <div className={last ? "" : "border-b border-gray-50"}>
+    <div className={last ? "" : "border-b border-gray-100"}>
       <button onClick={() => setOpen((v) => !v)}
-        className="w-full flex items-center gap-4 px-4 py-3 hover:bg-gray-50/60 transition-colors text-left">
-        <ChevronDown className={`w-4 h-4 text-gray-300 flex-shrink-0 transition-transform ${open ? "rotate-180" : ""}`} />
+        className="flex w-full items-center gap-4 px-4 py-3 text-left transition-colors hover:bg-gray-50/60">
+        <ChevronDown className={`h-4 w-4 flex-shrink-0 text-gray-400 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
         <div className="w-24 flex-shrink-0">
           <p className="text-sm font-medium text-gray-900">{m.label}</p>
           <p className="text-[11px] text-gray-400">FY {m.fy}</p>
         </div>
-        <div className="hidden sm:block flex-1 min-w-0">
+        <div className="hidden min-w-0 flex-1 sm:block">
           <p className="text-xs text-gray-400">Sales</p>
-          <p className="text-sm text-gray-700">{m.sales ? inrCompact(m.sales.taxable) : "—"}</p>
+          <p className="text-sm tabular-nums text-gray-700">{m.sales ? inrCompact(m.sales.taxable) : "—"}</p>
         </div>
-        <div className="hidden md:block flex-1 min-w-0">
+        <div className="hidden min-w-0 flex-1 md:block">
           <p className="text-xs text-gray-400">Credit available</p>
-          <p className="text-sm text-gray-700">{m.purchases ? inrCompact(m.purchases.itcAvailable) : "—"}</p>
+          <p className="text-sm tabular-nums text-gray-700">{m.purchases ? inrCompact(m.purchases.itcAvailable) : "—"}</p>
         </div>
-        <div className="flex items-center gap-1.5 flex-shrink-0">
-          {mismatch && <AlertTriangle className="w-4 h-4 text-amber-500" />}
+        <div className="flex flex-shrink-0 items-center gap-1.5">
+          {mismatch && <AlertTriangle className="h-4 w-4 text-amber-500" />}
           <FiledChips m={m} />
         </div>
       </button>
@@ -404,9 +416,10 @@ function MonthRow({ m, last, onOpenInvoices }: { m: GstMonth; last: boolean; onO
           )}
           <button
             onClick={() => onOpenInvoices(m.period)}
-            className="mt-3 inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg border border-gray-200 bg-white text-gray-700 hover:border-gray-300 hover:bg-gray-50 transition-colors"
+            className="group mt-3 inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3.5 py-2 text-sm font-medium text-gray-700 transition-all duration-200 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900"
           >
-            <ListChecks className="w-3.5 h-3.5" /> View every invoice for {m.label}
+            <ListChecks className="h-3.5 w-3.5" /> View every invoice for {m.label}
+            <ArrowRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
           </button>
         </div>
       )}
@@ -514,13 +527,14 @@ function InvoicesModal({ period, label, onClose, preloaded = null }: { period: s
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`bg-white rounded-2xl w-full max-w-4xl max-h-[88vh] overflow-hidden flex flex-col shadow-2xl ring-1 ring-black/5 transition-all duration-200 ease-out ${shown ? "opacity-100 scale-100 translate-y-0" : "opacity-0 scale-95 translate-y-3"}`}
+        style={{ boxShadow: "0 1px 3px rgba(16,24,40,0.05), 0 24px 60px -16px rgba(16,24,40,0.30)" }}
+        className={`bg-white rounded-3xl w-full max-w-4xl max-h-[88vh] overflow-hidden flex flex-col border border-gray-100 transition-all duration-200 ease-out ${shown ? "opacity-100 scale-100 translate-y-0" : "opacity-0 scale-95 translate-y-3"}`}
       >
         {/* header with tab-tinted gradient */}
         <div className={`relative px-6 pt-5 pb-4 bg-gradient-to-br ${meta.grad} to-transparent`}>
           <button onClick={close} className="absolute top-4 right-4 p-1.5 text-gray-400 hover:text-gray-900 rounded-lg hover:bg-white/70 transition-colors"><X className="w-5 h-5" /></button>
           <div className="flex items-center gap-2 text-[11px] font-medium text-gray-500 mb-1">
-            <span className="inline-flex items-center gap-1.5"><span className="relative flex h-2 w-2"><span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60 animate-ping" /><span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" /></span>Live from the GST portal</span>
+            <span className="inline-flex items-center gap-1.5"><span className="relative flex h-2 w-2" aria-hidden="true"><span className="pulse-ring absolute inline-flex h-full w-full rounded-full bg-emerald-400" /><span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" /></span>Live from the GST portal</span>
           </div>
           <h2 className="text-xl font-semibold text-gray-900">Invoices · {label}</h2>
           <p className="text-sm text-gray-500 mt-0.5">Every sale, purchase and uploaded bill for this month — in one place.</p>
@@ -584,7 +598,7 @@ function EmptyTab({ icon: Icon, text }: { icon: typeof Receipt; text: string }) 
 // Shared table chrome: sticky header, hover rows, tabular numerics.
 function TableShell({ head, children, foot }: { head: React.ReactNode; children: React.ReactNode; foot?: React.ReactNode }) {
   return (
-    <div className="rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
+    <div className="overflow-hidden rounded-2xl border border-gray-100" style={{ boxShadow: KIT_CARD_SHADOW }}>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="sticky top-0 z-10">
@@ -642,7 +656,7 @@ function PurchasesTable({ rows, t }: { rows: CreditInvoice[]; t?: { taxable: num
           <Td right>{inr(r.totalTax)}</Td>
           <td className="px-4 py-2.5">
             <span className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full border ${
-              r.itcAvailable ? "bg-green-50 text-green-700 border-green-200" : "bg-red-50 text-red-700 border-red-200"}`}>
+              r.itcAvailable ? "bg-emerald-50 text-emerald-700 border-emerald-200" : "bg-red-50 text-red-700 border-red-200"}`}>
               {r.itcAvailable ? <CheckCircle2 className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
               {r.itcAvailable ? "Available" : "Blocked"}
             </span>
@@ -655,7 +669,7 @@ function PurchasesTable({ rows, t }: { rows: CreditInvoice[]; t?: { taxable: num
 
 const UPLOAD_ITC: Record<string, { label: string; cls: string }> = {
   blocked: { label: "Blocked", cls: "bg-red-50 text-red-700 border-red-200" },
-  claimable_pending_connector: { label: "Claimable", cls: "bg-green-50 text-green-700 border-green-200" },
+  claimable_pending_connector: { label: "Claimable", cls: "bg-emerald-50 text-emerald-700 border-emerald-200" },
   reverse_charge: { label: "RCM", cls: "bg-indigo-50 text-indigo-700 border-indigo-200" },
   invalid_gstin: { label: "At risk", cls: "bg-amber-50 text-amber-700 border-amber-200" },
   cancelled_gstin: { label: "At risk", cls: "bg-amber-50 text-amber-700 border-amber-200" },

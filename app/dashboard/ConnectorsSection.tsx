@@ -244,7 +244,7 @@ export default function ConnectorsSection() {
                 <div className="w-12 h-12 rounded-xl bg-white border border-gray-100 flex items-center justify-center overflow-hidden">
                   <Image src="/gst-logo.png" alt="GST" width={40} height={40} className="object-contain" />
                 </div>
-                <div className="absolute -bottom-1 -right-1 w-5 h-5 bg-green-500 rounded-full flex items-center justify-center">
+                <div className="absolute -bottom-1 -right-1 w-5 h-5 bg-emerald-500 rounded-full flex items-center justify-center">
                   <CheckCircle2 className="w-3 h-3 text-white" />
                 </div>
               </div>
@@ -252,7 +252,7 @@ export default function ConnectorsSection() {
                 <p className="font-semibold text-gray-900">GST Portal</p>
                 <p className="text-sm text-gray-500">Connected via WhiteBooks (GSP)</p>
               </div>
-              <span className="ml-auto text-xs font-medium px-2.5 py-1 rounded-full bg-green-50 text-green-700 border border-green-200">
+              <span className="ml-auto text-xs font-medium px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
                 Active
               </span>
             </div>
@@ -396,12 +396,12 @@ export default function ConnectorsSection() {
                     gstin.length > 0 && !gstinValid
                       ? "border-red-300 focus:border-red-400 bg-red-50"
                       : gstinValid
-                      ? "border-green-300 focus:border-green-400"
+                      ? "border-emerald-300 focus:border-emerald-400"
                       : "border-gray-200 focus:border-black"
                   }`}
                 />
                 {gstinValid && (
-                  <CheckCircle2 className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-green-500" />
+                  <CheckCircle2 className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-emerald-500" />
                 )}
               </div>
               {gstin.length > 0 && !gstinValid && (

@@ -2,7 +2,7 @@ export const runtime = "nodejs"
 
 import { cookies } from "next/headers"
 import Link from "next/link"
-import { Plug } from "lucide-react"
+import { Plug, ArrowRight } from "lucide-react"
 import { getSession } from "@/lib/session"
 import { getConnectionView } from "@/lib/gst/auth"
 import { getGstReturns } from "@/lib/gst/returns"
@@ -10,6 +10,7 @@ import { getFilingStatus } from "@/lib/gst/periods"
 import GstView from "./GstView"
 import ComplianceBanner from "../_components/ComplianceBanner"
 import IncompletePeriods from "../_components/IncompletePeriods"
+import { Reveal, CARD_SHADOW } from "../_components/ui"
 
 export default async function GstPage() {
   const cookieStore = await cookies()
@@ -28,24 +29,34 @@ export default async function GstPage() {
   if (!gstActive || !returns || returns.filingsTracked === 0) {
     return (
       <div className="p-8 max-w-2xl">
-        <h1 className="text-2xl font-semibold text-gray-900 mb-2">My GST</h1>
-        <p className="text-sm text-gray-400 mb-6">Your GST portal, in plain English.</p>
-        <div className="rounded-xl border border-black bg-black flex items-start gap-4 px-5 py-4">
-          <div className="mt-0.5 w-9 h-9 rounded-lg bg-white/10 flex items-center justify-center flex-shrink-0">
-            <Plug className="w-5 h-5 text-white" />
+        <Reveal>
+          <h1 className="text-2xl font-semibold text-gray-900">My GST</h1>
+          <p className="mt-1 text-sm text-gray-500">Your GST portal, in plain English.</p>
+        </Reveal>
+        <Reveal delay={80} className="mt-6">
+          <div
+            className="flex items-start gap-4 rounded-2xl border border-gray-900 bg-gray-900 px-6 py-5"
+            style={{ boxShadow: CARD_SHADOW }}
+          >
+            <span className="mt-0.5 flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-white/10 ring-1 ring-white/15">
+              <Plug className="h-6 w-6 text-white" />
+            </span>
+            <div className="flex-1">
+              <p className="text-base font-semibold text-white">Connect your GST account</p>
+              <p className="mt-1.5 text-sm leading-relaxed text-white/60">
+                Once connected, Reakon reads your last 12 months of filings — sales, tax paid, and
+                the credit you can claim — and explains them here in simple language.
+              </p>
+              <Link
+                href="/dashboard/connectors"
+                className="group mt-4 inline-flex items-center gap-1.5 rounded-lg bg-white px-4 py-2 text-sm font-medium text-gray-900 transition-all hover:bg-gray-100"
+              >
+                Connect GST account
+                <ArrowRight className="h-3.5 w-3.5 transition-transform duration-200 group-hover:translate-x-0.5" />
+              </Link>
+            </div>
           </div>
-          <div className="flex-1">
-            <p className="text-sm font-semibold text-white">Connect your GST account</p>
-            <p className="text-sm mt-1 text-white/60 leading-relaxed">
-              Once connected, Reakon reads your last 12 months of filings — sales, tax paid, and
-              the credit you can claim — and explains them here in simple language.
-            </p>
-            <Link href="/dashboard/connectors"
-              className="inline-block mt-3 text-sm font-medium px-4 py-2 rounded-lg bg-white text-black hover:bg-gray-100 transition-colors">
-              Connect GST account →
-            </Link>
-          </div>
-        </div>
+        </Reveal>
       </div>
     )
   }

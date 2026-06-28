@@ -4,9 +4,10 @@ import { useEffect, useMemo, useState, useCallback } from "react"
 import {
   Loader2, FileText, Download, Search, LayoutGrid, List as ListIcon,
   X, Pencil, Trash2, AlertTriangle, CheckCircle2, Copy, ShieldAlert, ShieldCheck,
-  Clock, Ban, ArrowLeftRight,
+  Clock, Ban, ArrowLeftRight, Files, ShieldX,
 } from "lucide-react"
 import type { DocRow, DocExtraction, LineItem } from "@/lib/documents"
+import { CARD_SHADOW as KIT_CARD_SHADOW, Reveal, StatTile, CountUp } from "@/app/dashboard/_components/ui"
 
 // ── label maps ───────────────────────────────────────────────────────────────
 const DOC_TYPE_LABELS: Record<string, string> = {
@@ -139,9 +140,9 @@ function useSignedUrl(id: string | null) {
   return { url, loading }
 }
 
-// Card shadows
-const CARD_SHADOW = "0 1px 3px rgba(0,0,0,0.06), 0 4px 16px -4px rgba(0,0,0,0.10)"
-const CARD_SHADOW_HOVER = "0 2px 8px rgba(0,0,0,0.08), 0 14px 32px -8px rgba(0,0,0,0.16)"
+// Card shadows — canonical Reakon kit tokens (resting → hover-lift).
+const CARD_SHADOW = "0 1px 3px rgba(16,24,40,0.04), 0 8px 24px -12px rgba(16,24,40,0.10)"
+const CARD_SHADOW_HOVER = "0 4px 14px rgba(16,24,40,0.07), 0 20px 40px -14px rgba(16,24,40,0.18)"
 
 // ── main ──────────────────────────────────────────────────────────────────────
 type View = "grid" | "list"
@@ -204,96 +205,172 @@ export default function DocumentsView({ initialDocs, demo = false }: { initialDo
     setSelected((s) => s && s.id === id ? { ...s, extraction: ext } : s)
   }, [])
 
-  const inputCls = "text-sm border border-gray-200 rounded-lg px-3 py-2 bg-white text-gray-700 placeholder:text-gray-300 focus:outline-none focus:ring-2 focus:ring-black/10"
+  const inputCls = "h-9 text-sm border border-gray-200 rounded-lg px-3 bg-white text-gray-700 placeholder:text-gray-300 transition-colors hover:border-gray-300 focus:outline-none focus:ring-2 focus:ring-black/10 focus:border-gray-300"
+  const filtersActive = search.trim() !== "" || typeFilter !== "all" || itcFilter !== "all" || reviewOnly || fromDisplay !== "" || toDisplay !== ""
 
   return (
     <div>
-      {/* Header + stat strip */}
-      <div className="flex items-start justify-between mb-6">
-        <div>
+      {/* Page title + subtitle */}
+      <Reveal>
+        <div className="mb-6">
           <h1 className="text-2xl font-semibold text-gray-900">Documents</h1>
-          {docs.length === 0 ? (
-            <p className="text-sm text-gray-400 mt-1">No documents yet</p>
-          ) : (
-            <p className="text-sm text-gray-400 mt-1">
-              <span className="tabular-nums">{docs.length}</span> doc{docs.length !== 1 ? "s" : ""}
-              {stats.duplicates > 0 && <span className="tabular-nums text-gray-400"> · {stats.duplicates} duplicate{stats.duplicates !== 1 ? "s" : ""}</span>}
-              {stats.invoiced > 0 && <span className="tabular-nums"> · {money(stats.invoiced)} invoiced</span>}
-              {stats.claimable > 0 && <span className="tabular-nums text-emerald-600 font-medium"> · {money(stats.claimable)} claimable</span>}
-              {stats.blocked > 0 && <span className="text-red-500"> · {stats.blocked} blocked</span>}
-            </p>
-          )}
+          <p className="mt-1 text-sm text-gray-500">
+            {docs.length === 0
+              ? "Every bill you forward on WhatsApp lands here, extracted and classified."
+              : <>Every bill you forward on WhatsApp, extracted and classified · <span className="tabular-nums">{docs.length}</span> on file{stats.duplicates > 0 && <span className="tabular-nums"> · {stats.duplicates} duplicate{stats.duplicates !== 1 ? "s" : ""}</span>}</>}
+          </p>
         </div>
-        <div className="inline-flex rounded-lg border border-gray-200 overflow-hidden">
-          <button onClick={() => setView("grid")} className={`p-2 transition-colors ${view === "grid" ? "bg-black text-white" : "bg-white text-gray-400 hover:text-gray-700"}`}><LayoutGrid className="w-4 h-4" /></button>
-          <button onClick={() => setView("list")} className={`p-2 transition-colors ${view === "list" ? "bg-black text-white" : "bg-white text-gray-400 hover:text-gray-700"}`}><ListIcon className="w-4 h-4" /></button>
-        </div>
-      </div>
+      </Reveal>
 
-      {/* Filters — all same height / radius / border */}
-      <div className="flex flex-wrap items-center gap-2 mb-4">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-300" />
-          <input
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Vendor, GSTIN, invoice no…"
-            className={`w-full pl-9 pr-3 ${inputCls}`}
-          />
-        </div>
-        <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className={inputCls}>
-          <option value="all">All types</option>
-          {Object.entries(DOC_TYPE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-        </select>
-        <select value={itcFilter} onChange={(e) => setItcFilter(e.target.value)} className={inputCls}>
-          <option value="all">All ITC</option>
-          <option value="claimable">Claimable</option>
-          <option value="at_risk">At risk</option>
-          <option value="blocked">Blocked</option>
-          <option value="duplicate">Duplicate</option>
-          <option value="pending">Pending</option>
-        </select>
-        <input
-          type="text"
-          value={fromDisplay}
-          onChange={(e) => setFromDisplay(e.target.value)}
-          placeholder="dd/mm/yyyy"
-          maxLength={10}
-          className={`w-[118px] ${inputCls}`}
-        />
-        <span className="text-gray-300 text-sm">–</span>
-        <input
-          type="text"
-          value={toDisplay}
-          onChange={(e) => setToDisplay(e.target.value)}
-          placeholder="dd/mm/yyyy"
-          maxLength={10}
-          className={`w-[118px] ${inputCls}`}
-        />
-        <button
-          onClick={() => setReviewOnly((v) => !v)}
-          className={`inline-flex items-center gap-1.5 text-sm font-medium px-3 py-2 rounded-lg border transition-colors ${
-            reviewOnly ? "bg-amber-50 border-amber-200 text-amber-700" : "bg-white border-gray-200 text-gray-500 hover:text-gray-900"
-          }`}
+      {/* Hero — claimable credit captured across these documents */}
+      <Reveal delay={60}>
+        <section
+          className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-emerald-50/50 to-white px-7 py-6"
+          style={{ boxShadow: KIT_CARD_SHADOW }}
         >
-          <AlertTriangle className="w-3.5 h-3.5" />
-          Needs review
-        </button>
-      </div>
+          <span className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-emerald-300/20 blur-3xl" aria-hidden="true" />
+          <span className="sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/50 to-transparent" aria-hidden="true" />
+          <div className="relative flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            <div className="flex items-start gap-4">
+              <span className="relative mt-0.5 flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-emerald-100 ring-1 ring-emerald-200/60">
+                <span className="pulse-ring absolute inset-0 rounded-2xl bg-emerald-400/30" aria-hidden="true" />
+                <ShieldCheck className="relative h-6 w-6 text-emerald-600" />
+              </span>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-sm font-semibold uppercase tracking-wide text-emerald-700">Credit captured here</h2>
+                  <span className="relative flex h-2 w-2" aria-hidden="true">
+                    <span className="pulse-ring absolute inline-flex h-full w-full rounded-full bg-emerald-400" />
+                    <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                  </span>
+                </div>
+                <p className="mt-1 text-3xl font-semibold tracking-tight text-gray-900 tabular-nums sm:text-4xl">
+                  <CountUp value={stats.claimable} />
+                  <span className="ml-1.5 text-base font-normal text-gray-500">claimable</span>
+                </p>
+                <p className="mt-2 max-w-xl text-sm leading-relaxed text-gray-600">
+                  across {money(stats.invoiced)} invoiced on these documents{stats.blocked > 0 ? <> · <span className="font-medium text-amber-700">{stats.blocked} blocked under §17(5)</span></> : ""}.
+                </p>
+              </div>
+            </div>
+            {/* View toggle, top-right */}
+            <div className="inline-flex flex-shrink-0 self-start rounded-lg border border-gray-200 bg-white/80 p-0.5 backdrop-blur-sm">
+              <button
+                onClick={() => setView("grid")}
+                title="Grid view"
+                className={`flex items-center justify-center rounded-md p-1.5 transition-all ${view === "grid" ? "bg-gray-900 text-white shadow-sm" : "text-gray-400 hover:text-gray-700"}`}
+              ><LayoutGrid className="h-4 w-4" /></button>
+              <button
+                onClick={() => setView("list")}
+                title="List view"
+                className={`flex items-center justify-center rounded-md p-1.5 transition-all ${view === "list" ? "bg-gray-900 text-white shadow-sm" : "text-gray-400 hover:text-gray-700"}`}
+              ><ListIcon className="h-4 w-4" /></button>
+            </div>
+          </div>
+        </section>
+      </Reveal>
 
-      <p className="text-xs text-gray-400 mb-3 tabular-nums">{filtered.length} of {docs.length} shown</p>
+      {/* Stat strip — metric tiles */}
+      <Reveal delay={120}>
+        <div className="mt-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
+          <StatTile label="Documents" value={<CountUp value={docs.length} format={(n) => String(Math.round(n))} />} icon={Files} sub={stats.duplicates > 0 ? `${stats.duplicates} duplicate${stats.duplicates !== 1 ? "s" : ""} excluded` : "all on file"} />
+          <StatTile label="Invoiced" value={<CountUp value={stats.invoiced} />} icon={FileText} sub="total billed to you" />
+          <StatTile label="Claimable" value={<CountUp value={stats.claimable} />} tone="emerald" icon={ShieldCheck} sub="input tax credit" />
+          <StatTile label="Blocked" value={<CountUp value={stats.blocked} format={(n) => String(Math.round(n))} />} tone={stats.blocked > 0 ? "amber" : "gray"} icon={ShieldX} sub="under §17(5)" />
+        </div>
+      </Reveal>
+
+      {/* Filter bar — floating card, uniform control heights */}
+      <Reveal delay={180}>
+        <div
+          className="mt-6 rounded-2xl border border-gray-100 bg-white px-4 py-3"
+          style={{ boxShadow: CARD_SHADOW }}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-300" />
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Vendor, GSTIN, invoice no…"
+                className={`w-full pl-9 pr-3 ${inputCls}`}
+              />
+            </div>
+            <select value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)} className={inputCls}>
+              <option value="all">All types</option>
+              {Object.entries(DOC_TYPE_LABELS).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+            <select value={itcFilter} onChange={(e) => setItcFilter(e.target.value)} className={inputCls}>
+              <option value="all">All ITC</option>
+              <option value="claimable">Claimable</option>
+              <option value="at_risk">At risk</option>
+              <option value="blocked">Blocked</option>
+              <option value="duplicate">Duplicate</option>
+              <option value="pending">Pending</option>
+            </select>
+            <input
+              type="text"
+              value={fromDisplay}
+              onChange={(e) => setFromDisplay(e.target.value)}
+              placeholder="dd/mm/yyyy"
+              maxLength={10}
+              className={`w-[118px] ${inputCls}`}
+            />
+            <span className="text-gray-300 text-sm">–</span>
+            <input
+              type="text"
+              value={toDisplay}
+              onChange={(e) => setToDisplay(e.target.value)}
+              placeholder="dd/mm/yyyy"
+              maxLength={10}
+              className={`w-[118px] ${inputCls}`}
+            />
+            <button
+              onClick={() => setReviewOnly((v) => !v)}
+              className={`inline-flex h-9 items-center gap-1.5 text-sm font-medium px-3 rounded-lg border transition-all ${
+                reviewOnly ? "bg-amber-50 border-amber-200 text-amber-700" : "bg-white border-gray-200 text-gray-500 hover:border-gray-300 hover:text-gray-900"
+              }`}
+            >
+              <AlertTriangle className="w-3.5 h-3.5" />
+              Needs review
+            </button>
+          </div>
+        </div>
+      </Reveal>
+
+      <Reveal delay={220}>
+        <p className="mt-3 mb-3 px-1 text-xs text-gray-400 tabular-nums">
+          {filtersActive
+            ? <>Showing <span className="font-medium text-gray-600">{filtered.length}</span> of {docs.length}</>
+            : <>{filtered.length} document{filtered.length !== 1 ? "s" : ""}</>}
+        </p>
+      </Reveal>
 
       {filtered.length === 0 ? (
-        <div className="flex flex-col items-center justify-center border border-dashed border-gray-200 rounded-xl py-20 text-center">
-          <FileText className="w-10 h-10 text-gray-200 mb-4" />
-          <p className="text-sm text-gray-400">{docs.length === 0 ? "Send a bill or invoice on WhatsApp to get started." : "No documents match these filters."}</p>
-        </div>
+        <Reveal delay={260}>
+          <div
+            className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-gray-200 bg-white py-20 text-center"
+            style={{ boxShadow: CARD_SHADOW }}
+          >
+            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-gray-50">
+              <FileText className="w-6 h-6 text-gray-300" />
+            </div>
+            <p className="text-sm font-medium text-gray-500">{docs.length === 0 ? "No documents yet" : "Nothing matches these filters"}</p>
+            <p className="mt-1 text-sm text-gray-400">{docs.length === 0 ? "Send a bill or invoice on WhatsApp to get started." : "Try clearing a filter or widening the date range."}</p>
+          </div>
+        </Reveal>
       ) : view === "grid" ? (
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {filtered.map((d) => <DocCard key={d.id} doc={d} demo={demo} onClick={() => setSelected(d)} onDelete={onDeleted} />)}
+          {filtered.map((d, i) => (
+            <Reveal key={d.id} delay={Math.min(i * 60, 480)}>
+              <DocCard doc={d} demo={demo} onClick={() => setSelected(d)} onDelete={onDeleted} />
+            </Reveal>
+          ))}
         </div>
       ) : (
-        <DocList docs={filtered} onSelect={setSelected} />
+        <Reveal delay={260}>
+          <DocList docs={filtered} onSelect={setSelected} />
+        </Reveal>
       )}
 
       {selected && (
@@ -327,7 +404,7 @@ function DocCard({ doc, onClick, onDelete, demo = false }: { doc: DocRow; onClic
 
   return (
     <div
-      className="group relative rounded-xl overflow-hidden bg-white transition-transform duration-200"
+      className="group relative rounded-2xl overflow-hidden bg-white border border-gray-100 transition-all duration-200"
       style={{
         boxShadow: hovered ? CARD_SHADOW_HOVER : CARD_SHADOW,
         transform: hovered ? "translateY(-2px)" : "translateY(0)",
@@ -346,7 +423,7 @@ function DocCard({ doc, onClick, onDelete, demo = false }: { doc: DocRow; onClic
             ) : isImage ? (
               <>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={url} alt="" className="w-full h-full object-cover" />
+                <img src={url} alt="" className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]" />
                 <div
                   className="absolute inset-0"
                   style={{ background: "linear-gradient(to bottom, transparent 45%, rgba(0,0,0,0.22) 100%)" }}
@@ -354,7 +431,7 @@ function DocCard({ doc, onClick, onDelete, demo = false }: { doc: DocRow; onClic
               </>
             ) : (
               <div className="flex flex-col items-center justify-center w-full h-full gap-2.5">
-                <div className="w-12 h-12 rounded-xl bg-white shadow-sm border border-gray-100 flex items-center justify-center">
+                <div className="w-12 h-12 rounded-xl bg-white shadow-sm border border-gray-100 flex items-center justify-center transition-transform duration-200 group-hover:scale-105">
                   <FileText className="w-6 h-6 text-gray-300" />
                 </div>
                 <span className="text-xs text-gray-300 font-medium">
@@ -412,7 +489,7 @@ function DocCard({ doc, onClick, onDelete, demo = false }: { doc: DocRow; onClic
       {/* Delete confirmation overlay */}
       {confirm && (
         <div
-          className="absolute inset-0 bg-white/95 backdrop-blur-sm flex flex-col items-center justify-center gap-3 p-4 rounded-xl z-20"
+          className="absolute inset-0 bg-white/95 backdrop-blur-sm flex flex-col items-center justify-center gap-3 p-4 rounded-2xl z-20"
           onClick={(ev) => ev.stopPropagation()}
         >
           <div className="w-9 h-9 rounded-full bg-red-50 flex items-center justify-center">
@@ -438,17 +515,17 @@ function DocCard({ doc, onClick, onDelete, demo = false }: { doc: DocRow; onClic
 // ── list view ─────────────────────────────────────────────────────────────────
 function DocList({ docs, onSelect }: { docs: DocRow[]; onSelect: (d: DocRow) => void }) {
   return (
-    <div className="rounded-2xl overflow-hidden bg-white" style={{ boxShadow: "0 1px 3px rgba(0,0,0,0.06), 0 4px 16px -4px rgba(0,0,0,0.10)" }}>
+    <div className="rounded-2xl overflow-hidden bg-white border border-gray-100" style={{ boxShadow: CARD_SHADOW }}>
       <div className="overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
-            <tr className="text-left text-xs font-medium text-gray-400 uppercase tracking-wide border-b border-gray-100">
-              <th className="px-4 py-3">Vendor</th>
-              <th className="px-4 py-3">Type</th>
-              <th className="px-4 py-3">Invoice</th>
-              <th className="px-4 py-3 text-right tabular-nums">Total</th>
-              <th className="px-4 py-3 text-right tabular-nums">GST</th>
-              <th className="px-4 py-3 text-center">ITC</th>
+            <tr className="text-left text-xs font-medium text-gray-500 uppercase tracking-wide border-b border-gray-100 bg-gray-50/50">
+              <th className="px-4 py-3 font-medium">Vendor</th>
+              <th className="px-4 py-3 font-medium">Type</th>
+              <th className="px-4 py-3 font-medium">Invoice</th>
+              <th className="px-4 py-3 text-right tabular-nums font-medium">Total</th>
+              <th className="px-4 py-3 text-right tabular-nums font-medium">GST</th>
+              <th className="px-4 py-3 text-center font-medium">ITC</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-50">
@@ -458,7 +535,7 @@ function DocList({ docs, onSelect }: { docs: DocRow[]; onSelect: (d: DocRow) => 
               const verdict = itcVerdict(e)
               const gst = (e?.cgst_amount ?? 0) + (e?.sgst_amount ?? 0) + (e?.igst_amount ?? 0) + (e?.cess_amount ?? 0)
               return (
-                <tr key={d.id} onClick={() => onSelect(d)} className="hover:bg-gray-50/50 cursor-pointer">
+                <tr key={d.id} onClick={() => onSelect(d)} className="hover:bg-gray-50/60 cursor-pointer transition-colors">
                   <td className="px-4 py-3">
                     <p className="font-medium text-gray-900 truncate max-w-[200px]">{e?.vendor_name ?? d.original_filename ?? "Document"}</p>
                     {e?.vendor_gstin && <p className="text-xs text-gray-400 font-mono tabular-nums">{e.vendor_gstin}</p>}
@@ -591,15 +668,15 @@ function DetailModal({ doc, onClose, onDeleted, onUpdated, demo = false }: {
   const itcAmt = e?.itc_amount ?? ((e?.cgst_amount ?? 0) + (e?.sgst_amount ?? 0) + (e?.igst_amount ?? 0) + (e?.cess_amount ?? 0))
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-      <div className="bg-white rounded-2xl w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col" onClick={(ev) => ev.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/40 backdrop-blur-sm p-4" onClick={onClose}>
+      <div className="reveal bg-white rounded-3xl w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col border border-gray-100" style={{ boxShadow: "0 1px 3px rgba(16,24,40,0.05), 0 24px 60px -16px rgba(16,24,40,0.30)" }} onClick={(ev) => ev.stopPropagation()}>
         {/* header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
           <div className="flex items-center gap-3 min-w-0">
             <span className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full border ${ui.cls}`}><ui.Icon className="w-3 h-3" />{ui.label}</span>
-            <p className="font-medium text-gray-900 truncate">{e?.vendor_name ?? doc.original_filename ?? "Document"}</p>
+            <p className="font-semibold text-gray-900 truncate">{e?.vendor_name ?? doc.original_filename ?? "Document"}</p>
           </div>
-          <button onClick={onClose} className="p-1.5 text-gray-400 hover:text-gray-700 rounded-lg hover:bg-gray-100"><X className="w-5 h-5" /></button>
+          <button onClick={onClose} className="p-1.5 text-gray-400 hover:text-gray-700 rounded-lg hover:bg-gray-100 transition-colors"><X className="w-5 h-5" /></button>
         </div>
 
         <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-2">
@@ -624,7 +701,7 @@ function DetailModal({ doc, onClose, onDeleted, onUpdated, demo = false }: {
               ) : (
                 <div className="text-center">
                   <FileText className="w-10 h-10 text-gray-300 mx-auto mb-3" />
-                  <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-sm px-3 py-2 bg-black text-white rounded-lg">
+                  <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-sm px-3.5 py-2 bg-gray-900 text-white rounded-lg hover:bg-gray-800 transition-all">
                     <Download className="w-4 h-4" />Open file
                   </a>
                 </div>
@@ -692,7 +769,7 @@ function DetailModal({ doc, onClose, onDeleted, onUpdated, demo = false }: {
                 </div>
 
                 <div className="border-t border-gray-100 pt-4">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-3">ITC Classification</p>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-gray-400 mb-3">ITC classification</p>
                   <div className="grid grid-cols-1 gap-3">
                     <label className="text-xs">
                       <span className="text-gray-400">Verdict</span>
@@ -728,19 +805,19 @@ function DetailModal({ doc, onClose, onDeleted, onUpdated, demo = false }: {
           <p className="text-xs text-gray-400 tabular-nums">{bytes(doc.size_bytes)} · {doc.mime_type.split("/")[1]?.toUpperCase()} · received {fmtDate(doc.created_at)}</p>
           <div className="flex items-center gap-2">
             {demo ? (
-              <button onClick={onClose} className="text-sm px-3 py-1.5 rounded-lg text-gray-600 hover:bg-gray-100">Close</button>
+              <button onClick={onClose} className="text-sm px-3 py-1.5 rounded-lg text-gray-600 hover:bg-gray-100 transition-colors">Close</button>
             ) : editing ? (
               <>
-                <button onClick={() => setEditing(false)} className="text-sm px-3 py-1.5 rounded-lg text-gray-600 hover:bg-gray-100">Cancel</button>
-                <button onClick={save} disabled={saving} className="inline-flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-lg bg-black text-white hover:bg-gray-800 disabled:opacity-60">
+                <button onClick={() => setEditing(false)} className="text-sm px-3 py-1.5 rounded-lg text-gray-600 hover:bg-gray-100 transition-colors">Cancel</button>
+                <button onClick={save} disabled={saving} className="inline-flex items-center gap-1.5 text-sm px-3.5 py-1.5 rounded-lg bg-gray-900 text-white hover:bg-gray-800 disabled:opacity-60 transition-all">
                   {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}Save
                 </button>
               </>
             ) : (
               <>
-                {url && <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-lg text-gray-600 hover:bg-gray-100"><Download className="w-3.5 h-3.5" />Download</a>}
-                <button onClick={() => setConfirmDelete(true)} className="inline-flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-lg text-red-600 hover:bg-red-50"><Trash2 className="w-3.5 h-3.5" />Delete</button>
-                <button onClick={startEdit} className="inline-flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-lg bg-black text-white hover:bg-gray-800"><Pencil className="w-3.5 h-3.5" />Edit</button>
+                {url && <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-lg text-gray-600 hover:bg-gray-100 transition-colors"><Download className="w-3.5 h-3.5" />Download</a>}
+                <button onClick={() => setConfirmDelete(true)} className="inline-flex items-center gap-1.5 text-sm px-3 py-1.5 rounded-lg text-red-600 hover:bg-red-50 transition-colors"><Trash2 className="w-3.5 h-3.5" />Delete</button>
+                <button onClick={startEdit} className="inline-flex items-center gap-1.5 text-sm px-3.5 py-1.5 rounded-lg bg-gray-900 text-white hover:bg-gray-800 transition-all"><Pencil className="w-3.5 h-3.5" />Edit</button>
               </>
             )}
           </div>
@@ -748,10 +825,10 @@ function DetailModal({ doc, onClose, onDeleted, onUpdated, demo = false }: {
       </div>
 
       {confirmDelete && (
-        <div className="fixed inset-0 z-60 flex items-center justify-center bg-black/40 p-4" onClick={(ev) => { ev.stopPropagation(); setConfirmDelete(false) }}>
-          <div className="bg-white rounded-2xl max-w-md w-full p-6" onClick={(ev) => ev.stopPropagation()}>
+        <div className="fixed inset-0 z-60 flex items-center justify-center bg-gray-900/40 backdrop-blur-sm p-4" onClick={(ev) => { ev.stopPropagation(); setConfirmDelete(false) }}>
+          <div className="reveal bg-white rounded-2xl max-w-md w-full p-6 border border-gray-100" style={{ boxShadow: "0 1px 3px rgba(16,24,40,0.05), 0 24px 60px -16px rgba(16,24,40,0.30)" }} onClick={(ev) => ev.stopPropagation()}>
             <div className="flex items-center gap-3 mb-3">
-              <div className="w-9 h-9 rounded-lg bg-red-50 flex items-center justify-center"><Trash2 className="w-5 h-5 text-red-600" /></div>
+              <div className="w-9 h-9 rounded-xl bg-red-50 flex items-center justify-center"><Trash2 className="w-5 h-5 text-red-600" /></div>
               <p className="font-semibold text-gray-900">Delete this document?</p>
             </div>
             <p className="text-sm text-gray-500 leading-relaxed mb-5">
@@ -760,8 +837,8 @@ function DetailModal({ doc, onClose, onDeleted, onUpdated, demo = false }: {
                 : <>This removes the document from your dashboard. The extracted record is kept for audit.</>}
             </p>
             <div className="flex justify-end gap-2">
-              <button onClick={() => setConfirmDelete(false)} className="text-sm px-4 py-2 rounded-lg text-gray-600 hover:bg-gray-100">Cancel</button>
-              <button onClick={doDelete} disabled={deleting} className="inline-flex items-center gap-1.5 text-sm px-4 py-2 rounded-lg bg-red-600 text-white hover:bg-red-700 disabled:opacity-60">
+              <button onClick={() => setConfirmDelete(false)} className="text-sm px-4 py-2 rounded-lg text-gray-600 hover:bg-gray-100 transition-colors">Cancel</button>
+              <button onClick={doDelete} disabled={deleting} className="inline-flex items-center gap-1.5 text-sm px-4 py-2 rounded-lg bg-red-600 text-white hover:bg-red-700 disabled:opacity-60 transition-all">
                 {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}Delete
               </button>
             </div>

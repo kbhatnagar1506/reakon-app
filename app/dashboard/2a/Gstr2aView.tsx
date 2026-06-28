@@ -2,14 +2,10 @@
 
 import { useState } from "react"
 import { useRouter } from "next/navigation"
-import { RefreshCw, Loader2, Radar } from "lucide-react"
+import { RefreshCw, Loader2, Radar, Users, FileText, IndianRupee, ShieldCheck } from "lucide-react"
+import { inr } from "@/lib/format"
+import { Reveal, Card, StatTile, SectionHead, CARD_SHADOW, CountUp } from "@/app/dashboard/_components/ui"
 import type { Live2a } from "@/lib/gst/sync2a"
-
-const CARD_SHADOW = "0 1px 3px rgba(0,0,0,0.06), 0 4px 16px -4px rgba(0,0,0,0.10)"
-
-function money(n: number): string {
-  return "₹" + Math.round(n).toLocaleString("en-IN")
-}
 
 export default function Gstr2aView({ data, demo = false }: { data: Live2a; demo?: boolean }) {
   const router = useRouter()
@@ -40,133 +36,185 @@ export default function Gstr2aView({ data, demo = false }: { data: Live2a; demo?
 
   return (
     <div>
-      {/* Header */}
-      <div className="flex items-start justify-between gap-4 mb-5">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900 tracking-tight">GSTR-2A — Live</h1>
-          <p className="text-sm text-gray-500 mt-1">
-            Vendor invoices as they land this month — updates daily as your suppliers file their GSTR-1, ahead of your 2B.
-          </p>
-        </div>
-        <button
-          onClick={handleRefresh}
-          disabled={refreshing || demo}
-          className="flex-shrink-0 inline-flex items-center gap-2 text-sm font-medium px-4 h-10 rounded-xl border border-gray-200 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50 transition-colors"
+      {/* Hero — the page's single headline element. Emerald = live/protected credit. */}
+      <Reveal delay={0}>
+        <section
+          className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-emerald-50/50 to-white px-7 py-6"
           style={{ boxShadow: CARD_SHADOW }}
         >
-          {refreshing ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-          {refreshing ? "Refreshing…" : "Refresh"}
-        </button>
-      </div>
+          <span className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-emerald-300/20 blur-3xl" aria-hidden="true" />
+          <span className="sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/50 to-transparent" aria-hidden="true" />
 
-      {err && <p className="mb-4 text-sm text-red-600">{err}</p>}
-
-      {/* Live banner */}
-      <div className="mb-5 flex items-center gap-3 px-4 py-3 rounded-xl bg-emerald-50 border border-emerald-200">
-        <Radar className="w-5 h-5 text-emerald-600 flex-shrink-0" />
-        <div className="text-sm text-emerald-900 flex-1">
-          <span className="font-semibold">{data.label ?? "Current period"}</span> · live inward view
-          {refreshed ? <span className="text-emerald-700"> · refreshed {refreshed}</span> : null}
-        </div>
-        <span className="relative flex h-2.5 w-2.5 flex-shrink-0">
-          <span className="absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-60 animate-ping" />
-          <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-emerald-500" />
-        </span>
-      </div>
-
-      {/* Period strip — shows which return periods are in the live window so the current
-          month is reachable/visible even before any supplier has filed (0 docs). Only the
-          period sync2a actively writes is selected server-side, so this is read-only
-          context, not a data swap; renders only when there's more than one eligible period. */}
-      {data.eligible.length > 1 && (
-        <div className="mb-5 flex flex-wrap items-center gap-2">
-          <span className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide mr-1">Periods</span>
-          {data.eligible.map((p) => {
-            const active = p.period === data.period
-            return (
-              <span
-                key={p.period}
-                aria-current={active ? "true" : undefined}
-                className={`inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1 rounded-full border transition-colors ${
-                  active
-                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                    : "bg-white text-gray-500 border-gray-200"
-                }`}
-              >
-                {p.label}
-                <span className={`tabular-nums ${active ? "text-emerald-500" : "text-gray-400"}`}>
-                  {p.docs > 0 ? `${p.docs} inv` : "no docs yet"}
-                </span>
+          <div className="relative flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+            {/* Left: live verb + the one hero figure (ITC visible in 2A) */}
+            <div className="flex items-start gap-4">
+              <span className="relative mt-0.5 flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-emerald-100 ring-1 ring-emerald-200/60">
+                <span className="pulse-ring absolute inset-0 rounded-2xl bg-emerald-400/30" aria-hidden="true" />
+                <Radar className="relative h-6 w-6 text-emerald-600" />
               </span>
-            )
-          })}
-        </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <h1 className="text-sm font-semibold uppercase tracking-wide text-emerald-700">GSTR-2A · live this month</h1>
+                  <span className="relative flex h-2 w-2" aria-hidden="true">
+                    <span className="pulse-ring absolute inline-flex h-full w-full rounded-full bg-emerald-400" />
+                    <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
+                  </span>
+                </div>
+                <p className="mt-1 text-3xl font-semibold tracking-tight text-gray-900 tabular-nums sm:text-4xl">
+                  <CountUp value={t.tax} />
+                  <span className="ml-1.5 text-base font-normal text-gray-500">of credit in 2A</span>
+                </p>
+                <p className="mt-2 max-w-xl text-sm leading-relaxed text-gray-600">
+                  Vendor invoices for <span className="font-semibold text-gray-700">{data.label ?? "this period"}</span> as they
+                  land — updated daily as your suppliers file their GSTR-1, ahead of your 2B.
+                </p>
+              </div>
+            </div>
+
+            {/* Right: refresh CTA + the live caption, stacked */}
+            <div className="flex flex-col items-start gap-3 sm:items-end">
+              <button
+                onClick={handleRefresh}
+                disabled={refreshing || demo}
+                className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-white/80 px-4 py-2 text-sm font-medium text-emerald-700 shadow-sm transition-all hover:border-emerald-300 hover:bg-white disabled:opacity-60"
+              >
+                {refreshing ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
+                {refreshing ? "Refreshing…" : "Refresh"}
+              </button>
+              {refreshed ? (
+                <p className="text-xs leading-relaxed text-gray-500 sm:text-right">refreshed {refreshed}</p>
+              ) : null}
+            </div>
+          </div>
+        </section>
+      </Reveal>
+
+      {err && (
+        <Reveal delay={60}>
+          <p className="mt-4 text-sm text-red-700">{err}</p>
+        </Reveal>
+      )}
+
+      {/* Period strip — read-only context: which return periods are in the live window,
+          so the current month is reachable/visible even before any supplier files (0 docs).
+          Only the period sync2a actively writes is selected server-side. */}
+      {data.eligible.length > 1 && (
+        <Reveal delay={90}>
+          <div className="mt-5 flex flex-wrap items-center gap-2">
+            <span className="mr-1 text-[11px] font-semibold uppercase tracking-wide text-gray-400">Periods</span>
+            {data.eligible.map((p) => {
+              const active = p.period === data.period
+              return (
+                <span
+                  key={p.period}
+                  aria-current={active ? "true" : undefined}
+                  className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                    active
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                      : "border-gray-200 bg-white text-gray-500"
+                  }`}
+                >
+                  {active && (
+                    <span className="relative flex h-1.5 w-1.5" aria-hidden="true">
+                      <span className="pulse-ring absolute inline-flex h-full w-full rounded-full bg-emerald-400" />
+                      <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    </span>
+                  )}
+                  {p.label}
+                  <span className={`tabular-nums ${active ? "text-emerald-500" : "text-gray-400"}`}>
+                    {p.docs > 0 ? `${p.docs} inv` : "no docs yet"}
+                  </span>
+                </span>
+              )
+            })}
+          </div>
+        </Reveal>
       )}
 
       {data.empty ? (
-        <div className="rounded-2xl bg-white py-16 px-6 text-center" style={{ boxShadow: CARD_SHADOW }}>
-          <div className="w-12 h-12 rounded-2xl bg-gray-100 flex items-center justify-center mx-auto mb-4">
-            <Radar className="w-6 h-6 text-gray-400" />
-          </div>
-          <p className="text-sm font-semibold text-gray-900">No vendor invoices in 2A yet</p>
-          <p className="text-sm text-gray-500 mt-1 max-w-sm mx-auto">
-            As your suppliers file their GSTR-1 for {data.label ?? "this period"}, their invoices will appear here —
-            checked daily.
-          </p>
-        </div>
+        <Reveal delay={120}>
+          <Card className="mt-5 px-6 py-16 text-center">
+            <div className="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-gray-100">
+              <Radar className="h-6 w-6 text-gray-400" />
+            </div>
+            <p className="text-sm font-semibold text-gray-900">No vendor invoices in 2A yet</p>
+            <p className="mx-auto mt-1 max-w-sm text-sm leading-relaxed text-gray-500">
+              As your suppliers file their GSTR-1 for {data.label ?? "this period"}, their invoices will appear here —
+              checked daily.
+            </p>
+          </Card>
+        </Reveal>
       ) : (
         <>
-          {/* KPI row */}
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-5">
-            <Kpi label="Suppliers" value={String(t.suppliers)} />
-            <Kpi label="Invoices" value={String(t.docs)} />
-            <Kpi label="Taxable value" value={money(t.taxable)} />
-            <Kpi label="Tax (ITC in 2A)" value={money(t.tax)} accent />
+          {/* KPI tiles */}
+          <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-4">
+            <Reveal delay={120}>
+              <StatTile label="Suppliers" value={t.suppliers} icon={Users} />
+            </Reveal>
+            <Reveal delay={180}>
+              <StatTile label="Invoices" value={t.docs} icon={FileText} />
+            </Reveal>
+            <Reveal delay={240}>
+              <StatTile label="Taxable value" value={inr(t.taxable)} icon={IndianRupee} />
+            </Reveal>
+            <Reveal delay={300}>
+              <StatTile label="Tax (ITC in 2A)" value={inr(t.tax)} icon={ShieldCheck} tone="emerald" />
+            </Reveal>
           </div>
 
           {/* Supplier table */}
-          <div className="rounded-2xl bg-white overflow-hidden" style={{ boxShadow: CARD_SHADOW }}>
-            <div className="flex items-center px-5 py-2.5 border-b border-gray-100 text-[11px] font-semibold text-gray-400 uppercase tracking-wide">
-              <span className="flex-1">Supplier</span>
-              <span className="w-20 text-right hidden sm:block">Invoices</span>
-              <span className="w-28 text-right hidden md:block">Taxable</span>
-              <span className="w-28 text-right">Tax</span>
-              <span className="w-24 text-right hidden lg:block">Filed</span>
-            </div>
-            {data.suppliers.map((s, i) => (
-              <div key={s.gstin + i} className={`flex items-center px-5 py-3 ${i === data.suppliers.length - 1 ? "" : "border-b border-gray-50"} hover:bg-gray-50/60 transition-colors`}>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-semibold text-gray-900 truncate">{s.name}</p>
-                  <p className="text-xs text-gray-400 font-mono truncate">{s.gstin}</p>
+          <div className="mt-6">
+            <Reveal delay={360}>
+              <SectionHead
+                title="Suppliers"
+                count={t.suppliers}
+                subtitle="Who has filed against you this period, biggest credit first."
+              />
+            </Reveal>
+
+            <Reveal delay={420}>
+              <Card className="overflow-hidden">
+                {/* Column header */}
+                <div className="flex items-center border-b border-gray-100 px-5 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-gray-400">
+                  <span className="flex-1">Supplier</span>
+                  <span className="hidden w-20 text-right sm:block">Invoices</span>
+                  <span className="hidden w-28 text-right md:block">Taxable</span>
+                  <span className="w-28 text-right">Tax</span>
+                  <span className="hidden w-24 text-right lg:block">Filed</span>
                 </div>
-                <span className="w-20 text-right text-sm text-gray-600 tabular-nums hidden sm:block">{s.invoiceCount}</span>
-                <span className="w-28 text-right text-sm text-gray-600 tabular-nums hidden md:block">{money(s.taxable)}</span>
-                <span className="w-28 text-right text-sm font-semibold text-gray-900 tabular-nums">{money(s.tax)}</span>
-                <span className="w-24 text-right text-xs text-gray-400 tabular-nums hidden lg:block">{s.lastFiled ?? "—"}</span>
-              </div>
-            ))}
-            {/* Footer total — renders the stored sum-then-round column totals so the
-                displayed total agrees with the "Tax (ITC in 2A)" KPI by construction
-                (per-row money() values are each rounded, so they can differ by ₹1). */}
-            <div className="flex items-center px-5 py-3 border-t border-gray-100 bg-gray-50/60">
-              <span className="flex-1 text-sm font-semibold text-gray-900">Total</span>
-              <span className="w-20 text-right text-sm font-semibold text-gray-900 tabular-nums hidden sm:block">{t.docs}</span>
-              <span className="w-28 text-right text-sm font-semibold text-gray-900 tabular-nums hidden md:block">{money(t.taxable)}</span>
-              <span className="w-28 text-right text-sm font-semibold text-gray-900 tabular-nums">{money(t.tax)}</span>
-              <span className="w-24 text-right hidden lg:block" />
-            </div>
+
+                {data.suppliers.map((s, i) => (
+                  <div
+                    key={s.gstin + i}
+                    className="reveal flex items-center px-5 py-3 transition-colors hover:bg-gray-50/60"
+                    style={{ animationDelay: `${480 + Math.min(i, 12) * 60}ms` }}
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold text-gray-900">{s.name}</p>
+                      <p className="truncate font-mono text-xs text-gray-400">{s.gstin}</p>
+                    </div>
+                    <span className="hidden w-20 text-right text-sm tabular-nums text-gray-600 sm:block">{s.invoiceCount}</span>
+                    <span className="hidden w-28 text-right text-sm tabular-nums text-gray-600 md:block">{inr(s.taxable)}</span>
+                    <span className="w-28 text-right text-sm font-semibold tabular-nums text-gray-900">{inr(s.tax)}</span>
+                    <span className="hidden w-24 text-right text-xs tabular-nums text-gray-400 lg:block">{s.lastFiled ?? "—"}</span>
+                  </div>
+                ))}
+
+                {/* Footer total — renders the stored sum-then-round column totals so the
+                    displayed total agrees with the "Tax (ITC in 2A)" KPI by construction
+                    (per-row inr() values are each rounded, so they can differ by ₹1). */}
+                <div className="flex items-center border-t border-gray-100 bg-gray-50/60 px-5 py-3">
+                  <span className="flex-1 text-sm font-semibold text-gray-900">Total</span>
+                  <span className="hidden w-20 text-right text-sm font-semibold tabular-nums text-gray-900 sm:block">{t.docs}</span>
+                  <span className="hidden w-28 text-right text-sm font-semibold tabular-nums text-gray-900 md:block">{inr(t.taxable)}</span>
+                  <span className="w-28 text-right text-sm font-semibold tabular-nums text-emerald-700">{inr(t.tax)}</span>
+                  <span className="hidden w-24 text-right lg:block" />
+                </div>
+              </Card>
+            </Reveal>
           </div>
         </>
       )}
-    </div>
-  )
-}
-
-function Kpi({ label, value, accent = false }: { label: string; value: string; accent?: boolean }) {
-  return (
-    <div className="rounded-xl bg-white px-4 py-3" style={{ boxShadow: CARD_SHADOW }}>
-      <p className="text-[10px] text-gray-400 uppercase tracking-wide">{label}</p>
-      <p className={`text-lg font-bold tabular-nums mt-0.5 ${accent ? "text-emerald-600" : "text-gray-900"}`}>{value}</p>
     </div>
   )
 }

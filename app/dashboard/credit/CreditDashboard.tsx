@@ -7,12 +7,15 @@ import {
 } from "recharts"
 import {
   Loader2, RefreshCcw, Search, ShieldCheck, ShieldAlert,
-  TrendingUp, FileText, Building2, ArrowUpDown, CheckCircle2, Clock, XCircle, MinusCircle,
+  FileText, Building2, ArrowUpDown, CheckCircle2, Clock, XCircle, MinusCircle,
   Wallet, AlertTriangle, ChevronRight, CalendarClock, History,
 } from "lucide-react"
 import type { CreditData, CreditInvoice, ImsStatus } from "@/lib/gst/invoices"
 import type { CreditHistory, CreditMonth } from "@/lib/gst/credit-history"
 import { inr, inrCompact } from "@/lib/format"
+import {
+  CARD_SHADOW, Card, StatTile, Reveal, CountUp,
+} from "../_components/ui"
 
 // ── formatters ──────────────────────────────────────────────────────────────
 function fmtSynced(iso: string | null): string {
@@ -26,10 +29,10 @@ function fmtDate(iso: string): string {
 
 // ── IMS status presentation ─────────────────────────────────────────────────
 const IMS_META: Record<ImsStatus, { label: string; cls: string; Icon: typeof CheckCircle2 }> = {
-  accepted:  { label: "Accepted", cls: "bg-green-50 text-green-700 border-green-200",   Icon: CheckCircle2 },
-  pending:   { label: "Pending",  cls: "bg-amber-50 text-amber-700 border-amber-200",   Icon: Clock },
-  rejected:  { label: "Rejected", cls: "bg-red-50 text-red-700 border-red-200",         Icon: XCircle },
-  no_action: { label: "No action",cls: "bg-gray-50 text-gray-500 border-gray-200",      Icon: MinusCircle },
+  accepted:  { label: "Accepted", cls: "bg-emerald-50 text-emerald-700 border-emerald-200", Icon: CheckCircle2 },
+  pending:   { label: "Pending",  cls: "bg-amber-50 text-amber-700 border-amber-200",       Icon: Clock },
+  rejected:  { label: "Rejected", cls: "bg-red-50 text-red-700 border-red-200",             Icon: XCircle },
+  no_action: { label: "No action",cls: "bg-gray-50 text-gray-500 border-gray-200",          Icon: MinusCircle },
 }
 
 function ImsBadge({ status }: { status: ImsStatus }) {
@@ -41,26 +44,10 @@ function ImsBadge({ status }: { status: ImsStatus }) {
   )
 }
 
-// ── KPI card ────────────────────────────────────────────────────────────────
-function Kpi({ label, value, sub, Icon, accent }: {
-  label: string; value: string; sub?: string; Icon: typeof TrendingUp; accent?: boolean
-}) {
-  return (
-    <div className={`rounded-xl border px-5 py-4 ${accent ? "bg-black border-black" : "bg-white border-gray-200"}`}>
-      <div className="flex items-center justify-between">
-        <p className={`text-xs font-medium uppercase tracking-wide ${accent ? "text-white/60" : "text-gray-500"}`}>{label}</p>
-        <Icon className={`w-4 h-4 ${accent ? "text-white/40" : "text-gray-300"}`} />
-      </div>
-      <p className={`text-2xl font-semibold mt-2 ${accent ? "text-white" : "text-gray-900"}`}>{value}</p>
-      {sub && <p className={`text-xs mt-1 ${accent ? "text-white/50" : "text-gray-400"}`}>{sub}</p>}
-    </div>
-  )
-}
-
 // ── trend chart ─────────────────────────────────────────────────────────────
 function TrendChart({ data }: { data: CreditData["trend"] }) {
   return (
-    <div className="rounded-2xl border border-gray-100 shadow-sm bg-white px-5 py-4">
+    <div className="h-full rounded-2xl border border-gray-100 bg-white px-5 py-4" style={{ boxShadow: CARD_SHADOW }}>
       <div className="flex items-center justify-between mb-4">
         <div>
           <h3 className="text-sm font-semibold text-gray-900">ITC by month</h3>
@@ -160,108 +147,154 @@ export default function CreditDashboard({ data, history, gstin, demo = false }: 
   return (
     <div>
       {/* Header */}
-      <div className="flex items-start justify-between mb-6">
-        <div>
-          <h1 className="text-2xl font-semibold text-gray-900">Input Tax Credit</h1>
-          <p className="text-sm text-gray-500 mt-1">
-            {gstin && <span className="font-medium text-gray-700">{gstin}</span>}
-            {gstin && " · "}{kpis.months} months of GSTR-2B · synced {fmtSynced(data.lastSynced)}
-          </p>
+      <Reveal>
+        <div className="flex items-start justify-between gap-4 mb-6">
+          <div className="min-w-0">
+            <h1 className="text-2xl font-semibold text-gray-900">Input tax credit</h1>
+            <p className="text-sm text-gray-500 mt-1">
+              {gstin && <span className="font-medium text-gray-700">{gstin}</span>}
+              {gstin && " · "}{kpis.months} months of GSTR-2B · synced {fmtSynced(data.lastSynced)}
+            </p>
+          </div>
+          {!demo && (
+            <button
+              onClick={refresh}
+              disabled={syncing}
+              className="inline-flex flex-shrink-0 items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition-all hover:-translate-y-0.5 hover:border-gray-300 hover:text-gray-900 disabled:opacity-60 disabled:hover:translate-y-0"
+              style={{ boxShadow: CARD_SHADOW }}
+            >
+              {syncing ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCcw className="w-4 h-4" />}
+              {syncing ? "Syncing…" : "Sync"}
+            </button>
+          )}
         </div>
-        {!demo && (
-          <button
-            onClick={refresh}
-            disabled={syncing}
-            className="inline-flex items-center gap-2 text-sm font-medium px-4 py-2 rounded-lg bg-black text-white hover:bg-gray-800 disabled:opacity-60 transition-colors"
-          >
-            {syncing ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCcw className="w-4 h-4" />}
-            {syncing ? "Syncing…" : "Sync"}
-          </button>
-        )}
-      </div>
+      </Reveal>
 
       {error && (
-        <div className="mb-5 flex items-start gap-2 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          <ShieldAlert className="w-4 h-4 mt-0.5 flex-shrink-0" /><span>{error}</span>
-        </div>
+        <Reveal>
+          <div className="mb-5 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
+            <ShieldAlert className="w-4 h-4 mt-0.5 flex-shrink-0" /><span>{error}</span>
+          </div>
+        </Reveal>
       )}
 
       {!hasData ? (
-        <div className="rounded-2xl border border-gray-100 shadow-sm bg-gray-50 px-5 py-16 text-center">
-          <ShieldCheck className="w-10 h-10 text-gray-300 mx-auto mb-4" />
-          <p className="text-sm text-gray-600 mb-1">No GSTR-2B data yet.</p>
-          <p className="text-xs text-gray-400 mb-5">Pull the last 12 months of your inward supplies to start tracking ITC.</p>
-          <button onClick={refresh} disabled={syncing}
-            className="inline-flex items-center gap-2 text-sm font-medium px-4 py-2 rounded-lg bg-black text-white hover:bg-gray-800 disabled:opacity-60">
-            {syncing ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCcw className="w-4 h-4" />}
-            Sync now
-          </button>
-        </div>
+        <Reveal delay={80}>
+          <Card className="px-5 py-16 text-center">
+            <ShieldCheck className="w-10 h-10 text-gray-300 mx-auto mb-4" />
+            <p className="text-sm font-medium text-gray-700 mb-1">No GSTR-2B data yet</p>
+            <p className="text-xs text-gray-400 mb-5">Pull the last 12 months of your inward supplies to start tracking ITC.</p>
+            <button onClick={refresh} disabled={syncing}
+              className="inline-flex items-center gap-2 rounded-xl bg-gray-900 px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-gray-800 disabled:opacity-60">
+              {syncing ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCcw className="w-4 h-4" />}
+              Sync now
+            </button>
+          </Card>
+        </Reveal>
       ) : (
         <>
+          {/* HERO — the page headline: total claimable credit, eased up via CountUp */}
+          <Reveal delay={60}>
+            <div
+              className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-emerald-50/50 to-white px-7 py-6 mb-4"
+              style={{ boxShadow: CARD_SHADOW }}
+            >
+              <span className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-emerald-300/20 blur-3xl" aria-hidden="true" />
+              <span className="sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/50 to-transparent" aria-hidden="true" />
+              <div className="relative flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+                <div className="flex items-start gap-4">
+                  <span className="relative mt-0.5 flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-emerald-100 ring-1 ring-emerald-200/60">
+                    <span className="pulse-ring absolute inset-0 rounded-2xl bg-emerald-400/30" aria-hidden="true" />
+                    <Wallet className="relative h-6 w-6 text-emerald-600" />
+                  </span>
+                  <div>
+                    <h2 className="text-sm font-semibold uppercase tracking-wide text-emerald-700">Claimable input credit</h2>
+                    <p className="mt-1 text-3xl font-semibold tracking-tight text-gray-900 tabular-nums sm:text-4xl">
+                      <CountUp value={history.totals.claimable} />
+                    </p>
+                    <p className="mt-2 max-w-xl text-sm leading-relaxed text-gray-600">
+                      Available across {kpis.invoiceCount} invoices over {kpis.months} months of GSTR-2B.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </Reveal>
+
           {/* Section 16(4) deadline banner — the engagement driver */}
           {(() => {
             const d = history.deadlines.find((x) => !x.passed && x.unclaimed > 0)
             if (!d) return null
             const urgent = d.daysLeft <= 60
             return (
-              <div className={`mb-4 flex items-start gap-3 rounded-xl border px-5 py-4 ${urgent ? "bg-amber-50 border-amber-200" : "bg-gray-50 border-gray-200"}`}>
-                <CalendarClock className={`w-5 h-5 mt-0.5 flex-shrink-0 ${urgent ? "text-amber-600" : "text-gray-400"}`} />
-                <div className="flex-1">
-                  <p className={`text-sm font-semibold ${urgent ? "text-amber-900" : "text-gray-900"}`}>
-                    {inr(d.unclaimed)} of ITC still unclaimed for FY {d.fy}
-                  </p>
-                  <p className={`text-sm mt-0.5 ${urgent ? "text-amber-700" : "text-gray-500"}`}>
-                    Claim it before the Section 16(4) deadline on {fmtDate(d.date)} — {d.daysLeft} days left. After that it's permanently lost.
-                  </p>
+              <Reveal delay={120}>
+                <div className={`mb-4 flex items-start gap-3 rounded-2xl border px-5 py-4 ${urgent ? "bg-amber-50 border-amber-200" : "bg-gray-50 border-gray-200"}`}>
+                  <CalendarClock className={`w-5 h-5 mt-0.5 flex-shrink-0 ${urgent ? "text-amber-600" : "text-gray-400"}`} />
+                  <div className="flex-1">
+                    <p className={`text-sm font-semibold ${urgent ? "text-amber-900" : "text-gray-900"}`}>
+                      {inr(d.unclaimed)} of ITC still unclaimed for FY {d.fy}
+                    </p>
+                    <p className={`text-sm mt-0.5 ${urgent ? "text-amber-700" : "text-gray-500"}`}>
+                      Claim it before the Section 16(4) deadline on {fmtDate(d.date)} — {d.daysLeft} days left. After that it&apos;s permanently lost.
+                    </p>
+                  </div>
                 </div>
-              </div>
+              </Reveal>
             )
           })()}
 
-          {/* KPIs — Claimable vs Claimed, At Risk, Lost */}
-          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4">
-            <Kpi label="Claimable" value={inr(history.totals.claimable)} sub={`${kpis.invoiceCount} invoices · ${kpis.months} mo`} Icon={Wallet} accent />
-            <Kpi label="Claimed" value={inrCompact(history.totals.claimed)} sub="filed in GSTR-3B" Icon={CheckCircle2} />
-            <Kpi label="At risk" value={inrCompact(history.totals.atRisk)} sub="unclaimed, still in time" Icon={AlertTriangle} />
-            <Kpi label="Lost" value={inrCompact(history.totals.lost)} sub="deadline passed" Icon={ShieldAlert} />
+          {/* Pillars — Claimed vs At risk vs Lost (Claimable is the hero above) */}
+          <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 mb-4">
+            {([
+              { label: "Claimed", value: inrCompact(history.totals.claimed), sub: "filed in GSTR-3B", icon: CheckCircle2, tone: "emerald" as const, d: 180 },
+              { label: "At risk", value: inrCompact(history.totals.atRisk), sub: "unclaimed, still in time", icon: AlertTriangle, tone: "amber" as const, d: 240 },
+              { label: "Lost", value: inrCompact(history.totals.lost), sub: "deadline passed", icon: ShieldAlert, tone: "gray" as const, d: 300 },
+            ]).map((s) => (
+              <Reveal key={s.label} delay={s.d}>
+                <StatTile label={s.label} value={s.value} sub={s.sub} icon={s.icon} tone={s.tone} />
+              </Reveal>
+            ))}
           </div>
 
           {/* Trend + IMS */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-3 mb-6">
-            <div className="lg:col-span-2"><TrendChart data={trend} /></div>
-            <div className="rounded-2xl border border-gray-100 shadow-sm bg-white px-5 py-4">
-              <h3 className="text-sm font-semibold text-gray-900">IMS status in your 2B</h3>
-              <p className="text-xs text-gray-400 mt-0.5 mb-4">As recorded in your filed 2B — see the IMS tab for the live inbox</p>
-              <div className="space-y-2.5">
-                {([
-                  ["accepted", kpis.ims.accepted],
-                  ["pending", kpis.ims.pending],
-                  ["rejected", kpis.ims.rejected],
-                  ["no_action", kpis.ims.noAction],
-                ] as [ImsStatus, number][]).map(([s, n]) => (
-                  <button key={s} onClick={() => { setTab("invoices"); setImsFilter(s) }}
-                    className="w-full flex items-center justify-between group">
-                    <ImsBadge status={s} />
-                    <span className="text-sm font-semibold text-gray-900 group-hover:text-black">{n}</span>
-                  </button>
-                ))}
+            <Reveal delay={360} className="lg:col-span-2"><TrendChart data={trend} /></Reveal>
+            <Reveal delay={420}>
+              <div className="h-full rounded-2xl border border-gray-100 bg-white px-5 py-4" style={{ boxShadow: CARD_SHADOW }}>
+                <h3 className="text-sm font-semibold text-gray-900">IMS status in your 2B</h3>
+                <p className="text-xs text-gray-400 mt-0.5 mb-4">As recorded in your filed 2B — see the IMS tab for the live inbox</p>
+                <div className="space-y-1.5">
+                  {([
+                    ["accepted", kpis.ims.accepted],
+                    ["pending", kpis.ims.pending],
+                    ["rejected", kpis.ims.rejected],
+                    ["no_action", kpis.ims.noAction],
+                  ] as [ImsStatus, number][]).map(([s, n]) => (
+                    <button key={s} onClick={() => { setTab("invoices"); setImsFilter(s) }}
+                      className="group flex w-full items-center justify-between rounded-lg px-2 py-1.5 -mx-2 transition-colors hover:bg-gray-50">
+                      <ImsBadge status={s} />
+                      <span className="text-sm font-semibold text-gray-900 tabular-nums">{n}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
+            </Reveal>
           </div>
 
           {/* Tabs */}
-          <div className="flex items-center gap-1 mb-4 border-b border-gray-200">
-            {([["history", "Credit history", History, history.months.length], ["invoices", "Invoices", FileText, invoices.length], ["suppliers", "Suppliers", Building2, suppliers.length]] as [Tab, string, typeof FileText, number][]).map(([t, label, Icon, count]) => (
-              <button key={t} onClick={() => setTab(t)}
-                className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${
-                  tab === t ? "border-black text-gray-900" : "border-transparent text-gray-400 hover:text-gray-700"
-                }`}>
-                <Icon className="w-4 h-4" /> {label}
-                <span className="text-xs text-gray-400">{count}</span>
-              </button>
-            ))}
-          </div>
+          <Reveal delay={480}>
+            <div className="flex items-center gap-1 mb-4 border-b border-gray-200">
+              {([["history", "Credit history", History, history.months.length], ["invoices", "Invoices", FileText, invoices.length], ["suppliers", "Suppliers", Building2, suppliers.length]] as [Tab, string, typeof FileText, number][]).map(([t, label, Icon, count]) => (
+                <button key={t} onClick={() => setTab(t)}
+                  className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${
+                    tab === t ? "border-gray-900 text-gray-900" : "border-transparent text-gray-400 hover:text-gray-700"
+                  }`}>
+                  <Icon className="w-4 h-4" /> {label}
+                  <span className="text-xs text-gray-400 tabular-nums">{count}</span>
+                </button>
+              ))}
+            </div>
+          </Reveal>
 
           {tab === "history" ? (
             <CreditHistoryTable history={history} invoices={invoices} />
@@ -274,22 +307,22 @@ export default function CreditDashboard({ data, history, gstin, demo = false }: 
                   <input
                     value={search} onChange={(e) => setSearch(e.target.value)}
                     placeholder="Search supplier, GSTIN or invoice no…"
-                    className="w-full pl-9 pr-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-black/10 focus:border-gray-300"
+                    className="w-full pl-9 pr-3 py-2 text-sm border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-gray-900/10 focus:border-gray-300"
                   />
                 </div>
                 <select value={period} onChange={(e) => setPeriod(e.target.value)}
-                  className="text-sm border border-gray-200 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-black/10">
+                  className="text-sm border border-gray-200 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-gray-900/10">
                   <option value="all">All periods</option>
                   {periods.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
                 </select>
                 <select value={itcFilter} onChange={(e) => setItcFilter(e.target.value as ItcFilter)}
-                  className="text-sm border border-gray-200 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-black/10">
+                  className="text-sm border border-gray-200 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-gray-900/10">
                   <option value="all">All ITC</option>
                   <option value="available">ITC available</option>
                   <option value="unavailable">Not available</option>
                 </select>
                 <select value={imsFilter} onChange={(e) => setImsFilter(e.target.value as ImsStatus | "all")}
-                  className="text-sm border border-gray-200 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-black/10">
+                  className="text-sm border border-gray-200 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-gray-900/10">
                   <option value="all">All IMS</option>
                   <option value="accepted">Accepted</option>
                   <option value="pending">Pending</option>
@@ -298,12 +331,12 @@ export default function CreditDashboard({ data, history, gstin, demo = false }: 
                 </select>
               </div>
 
-              <p className="text-xs text-gray-400 mb-2">
+              <p className="text-xs text-gray-400 mb-2 tabular-nums">
                 {filtered.length} invoice{filtered.length === 1 ? "" : "s"} · {inr(filteredTax)} tax
               </p>
 
               {/* Invoice table */}
-              <div className="rounded-2xl border border-gray-100 shadow-sm bg-white overflow-hidden">
+              <div className="rounded-2xl border border-gray-100 bg-white overflow-hidden" style={{ boxShadow: CARD_SHADOW }}>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead>
@@ -334,7 +367,7 @@ export default function CreditDashboard({ data, history, gstin, demo = false }: 
             </>
           ) : (
             /* Suppliers table */
-            <div className="rounded-2xl border border-gray-100 shadow-sm bg-white overflow-hidden">
+            <div className="rounded-2xl border border-gray-100 bg-white overflow-hidden" style={{ boxShadow: CARD_SHADOW }}>
               <table className="w-full text-sm">
                 <thead>
                   <tr className="text-left text-xs font-medium text-gray-500 uppercase tracking-wide border-b border-gray-100">
@@ -352,10 +385,10 @@ export default function CreditDashboard({ data, history, gstin, demo = false }: 
                         <p className="font-medium text-gray-900">{s.name}</p>
                         <p className="text-xs text-gray-400 font-mono">{s.gstin}</p>
                       </td>
-                      <td className="px-4 py-3 text-right text-gray-600">{s.invoiceCount}</td>
-                      <td className="px-4 py-3 text-right text-gray-600">{s.periods}</td>
-                      <td className="px-4 py-3 text-right font-medium text-gray-900">{inr(s.itcAvailable)}</td>
-                      <td className="px-4 py-3 text-right text-gray-600">{inr(s.totalTax)}</td>
+                      <td className="px-4 py-3 text-right text-gray-600 tabular-nums">{s.invoiceCount}</td>
+                      <td className="px-4 py-3 text-right text-gray-600 tabular-nums">{s.periods}</td>
+                      <td className="px-4 py-3 text-right font-medium text-gray-900 tabular-nums">{inr(s.itcAvailable)}</td>
+                      <td className="px-4 py-3 text-right text-gray-600 tabular-nums">{inr(s.totalTax)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -403,21 +436,21 @@ function CreditHistoryTable({ history, invoices }: { history: CreditHistory; inv
 
   return (
     <>
-      <div className="flex items-center justify-between mb-3">
+      <div className="flex items-center justify-between gap-3 mb-3">
         <p className="text-xs text-gray-400">
           Claimable from GSTR-2B · Claimed from GSTR-3B Table 4 · expand a row for invoices
         </p>
-        <div className="inline-flex rounded-lg border border-gray-200 overflow-hidden text-xs">
+        <div className="inline-flex flex-shrink-0 rounded-lg border border-gray-200 overflow-hidden text-xs">
           {(["3", "6", "all"] as Range[]).map((r) => (
             <button key={r} onClick={() => setRange(r)}
-              className={`px-3 py-1.5 font-medium transition-colors ${range === r ? "bg-black text-white" : "bg-white text-gray-500 hover:text-gray-900"}`}>
+              className={`px-3 py-1.5 font-medium transition-colors ${range === r ? "bg-gray-900 text-white" : "bg-white text-gray-500 hover:text-gray-900"}`}>
               {r === "all" ? "All" : `${r}M`}
             </button>
           ))}
         </div>
       </div>
 
-      <div className="rounded-2xl border border-gray-100 shadow-sm bg-white overflow-hidden">
+      <div className="rounded-2xl border border-gray-100 bg-white overflow-hidden" style={{ boxShadow: CARD_SHADOW }}>
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
@@ -462,14 +495,14 @@ function FragmentRow({ m, isOpen, onToggle, periodInvoices }: {
           <p className="font-medium text-gray-900">{m.label}</p>
           <p className="text-xs text-gray-400">FY {m.fy}</p>
         </td>
-        <td className="px-4 py-3 text-right font-medium text-gray-900">{inr(m.claimable)}</td>
-        <td className="px-4 py-3 text-right text-gray-600">{m.claimed === null ? <span className="text-gray-300">—</span> : inr(m.claimed)}</td>
-        <td className="px-4 py-3 text-right">{m.atRisk > 0 ? <span className="font-medium text-amber-600">{inr(m.atRisk)}</span> : <span className="text-gray-300">—</span>}</td>
-        <td className="px-4 py-3 text-right">{m.lost > 0 ? <span className="font-medium text-red-600">{inr(m.lost)}</span> : <span className="text-gray-300">—</span>}</td>
+        <td className="px-4 py-3 text-right font-medium text-gray-900 tabular-nums">{inr(m.claimable)}</td>
+        <td className="px-4 py-3 text-right text-gray-600 tabular-nums">{m.claimed === null ? <span className="text-gray-300">—</span> : inr(m.claimed)}</td>
+        <td className="px-4 py-3 text-right tabular-nums">{m.atRisk > 0 ? <span className="font-medium text-amber-700">{inr(m.atRisk)}</span> : <span className="text-gray-300">—</span>}</td>
+        <td className="px-4 py-3 text-right tabular-nums">{m.lost > 0 ? <span className="font-medium text-red-700">{inr(m.lost)}</span> : <span className="text-gray-300">—</span>}</td>
         <td className="px-4 py-3 text-center">
           {m.status === "filed"
-            ? <span className="inline-flex items-center gap-1 text-xs font-medium text-green-700"><CheckCircle2 className="w-3.5 h-3.5" /> Filed</span>
-            : <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-600"><Clock className="w-3.5 h-3.5" /> Pending</span>}
+            ? <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700"><CheckCircle2 className="w-3.5 h-3.5" /> Filed</span>
+            : <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-700"><Clock className="w-3.5 h-3.5" /> Pending</span>}
         </td>
         <td className="px-4 py-3 text-gray-300">
           <ChevronRight className={`w-4 h-4 transition-transform ${isOpen ? "rotate-90" : ""}`} />
@@ -494,8 +527,8 @@ function FragmentRow({ m, isOpen, onToggle, periodInvoices }: {
                     <tr key={i.id}>
                       <td className="px-3 py-2"><p className="text-gray-900 truncate max-w-[200px]">{i.supplierName}</p><p className="text-xs text-gray-400 font-mono">{i.supplierGstin}</p></td>
                       <td className="px-3 py-2 text-gray-600">{i.invoiceNo}<span className="text-gray-300"> · {i.invoiceDate}</span></td>
-                      <td className="px-3 py-2 text-right text-gray-900">{inr(i.totalTax)}</td>
-                      <td className="px-3 py-2 text-center">{i.itcAvailable ? <CheckCircle2 className="w-3.5 h-3.5 text-green-600 inline" /> : <MinusCircle className="w-3.5 h-3.5 text-gray-300 inline" />}</td>
+                      <td className="px-3 py-2 text-right text-gray-900 tabular-nums">{inr(i.totalTax)}</td>
+                      <td className="px-3 py-2 text-center">{i.itcAvailable ? <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 inline" /> : <MinusCircle className="w-3.5 h-3.5 text-gray-300 inline" />}</td>
                       <td className="px-3 py-2 text-center"><ImsBadge status={i.imsStatus} /></td>
                     </tr>
                   ))}
@@ -524,11 +557,11 @@ function InvoiceRow({ inv }: { inv: CreditInvoice }) {
         <p className="text-xs text-gray-400">{inv.periodLabel}</p>
       </td>
       <td className="px-4 py-3 text-gray-600 whitespace-nowrap">{inv.invoiceDate}</td>
-      <td className="px-4 py-3 text-right text-gray-600 whitespace-nowrap">{inr(inv.taxable)}</td>
-      <td className="px-4 py-3 text-right font-medium text-gray-900 whitespace-nowrap">{inr(inv.totalTax)}</td>
+      <td className="px-4 py-3 text-right text-gray-600 whitespace-nowrap tabular-nums">{inr(inv.taxable)}</td>
+      <td className="px-4 py-3 text-right font-medium text-gray-900 whitespace-nowrap tabular-nums">{inr(inv.totalTax)}</td>
       <td className="px-4 py-3 text-center">
         {inv.itcAvailable
-          ? <span className="inline-flex items-center gap-1 text-xs font-medium text-green-700"><CheckCircle2 className="w-3.5 h-3.5" /> Yes</span>
+          ? <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700"><CheckCircle2 className="w-3.5 h-3.5" /> Yes</span>
           : <span className="inline-flex items-center gap-1 text-xs font-medium text-gray-400" title={inv.itcReason || undefined}><MinusCircle className="w-3.5 h-3.5" /> No</span>}
       </td>
       <td className="px-4 py-3 text-center"><ImsBadge status={inv.imsStatus} /></td>
