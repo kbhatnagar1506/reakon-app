@@ -2,7 +2,6 @@
 // Renders the real dashboard chrome with sample data and zero auth / DB access.
 
 import Sidebar from "../dashboard/Sidebar"
-import AccountMenu from "../dashboard/AccountMenu"
 import { demoUser } from "@/lib/demo/data"
 
 export default function DemoLayout({ children }: { children: React.ReactNode }) {
@@ -15,7 +14,6 @@ export default function DemoLayout({ children }: { children: React.ReactNode }) 
       >
         {children}
       </div>
-      <AccountMenu user={demoUser} demo />
     </div>
   )
 }

@@ -713,3 +713,64 @@ export const demoReconcile: ReconView = {
   ],
   lastRun: DEMO_SYNCED,
 }
+
+// ── Overview Verdict — powers the new Covered Verdict overview page ───────────
+import type { OverviewVerdict } from "@/lib/gst/overview-verdict"
+
+const DEMO_ELIGIBLE = r2(RAW.reduce((s, m) => s + m.itcAvail, 0) - RAW.reduce((s, m) => s + m.itcUnavail, 0))
+const DEMO_CLAIMED  = r2(RAW.reduce((s, m) => s + m.claimed, 0))
+const DEMO_AT_RISK  = 14400  // unclaimed vendor-unfiled (from demoUnclaimed.atRisk.amount)
+const DEMO_RECOVERABLE = r2(RAW.reduce((s, m) => s + m.itcAvail - m.claimed, 0) - RAW.reduce((s, m) => s + m.itcUnavail, 0))
+
+export const demoOverviewVerdict: OverviewVerdict = {
+  eligible: DEMO_ELIGIBLE,
+  confirmedSlice: r2(DEMO_ELIGIBLE - 7785 - 4779),  // minus unbooked
+  unbookedInWindow: r2(7785 + 4779),
+  watching: {
+    suppliers: RAW[0].suppliers,
+    latestPeriodLabel: RAW[0].label,
+    updatedAt: DEMO_SYNCED,
+  },
+  backlog: null,
+  pastCutoffTax: 0,
+  connection: { status: "active", gstin: demoGstin, legalName: demoLegalName, live: true, tokenExpiresAt: null, sessionStartedAt: DEMO_SYNCED },
+  needsYou: [
+    {
+      id: "vendor_unfiled",
+      tone: "warning",
+      icon: "AlertTriangle",
+      title: "1 vendor hasn't filed",
+      body: "Berger Logistics has ₹14,400 of your credit held up. Nudge them to file.",
+      ctaLabel: "See vendors",
+      ctaHref: "/demo/reconcile",
+      amount: DEMO_AT_RISK,
+    },
+    {
+      id: "pending_3b",
+      tone: "warning",
+      icon: "Clock",
+      title: "₹55,400 in 2B — not yet claimed",
+      body: "Mar and Feb 2026 are underclaimed. Claim before the Nov 2026 Section 16(4) deadline.",
+      ctaLabel: "View ITC tracking",
+      ctaHref: "/demo/credit",
+      amount: 55400,
+    },
+  ],
+  needsYouCount: 2,
+  recoverableNow: DEMO_RECOVERABLE,
+  atRiskOutside: DEMO_AT_RISK,
+  topVendorName: "Berger Logistics",
+  nearestDeadline: { label: "30 Nov 2026", daysLeft: 153 },
+  breakdown: {
+    grossAvailable: r2(RAW.reduce((s, m) => s + m.itcAvail, 0)),
+    itcUnavailable: r2(RAW.reduce((s, m) => s + m.itcUnavail, 0)),
+    blockedTax: 0,
+    blockedVendorNames: [],
+  },
+  periods: RAW.slice(0, 6).map((m) => ({ label: m.label, docs: m.docs, itcAvailable: m.itcAvail })),
+  pausedPeriods: [],
+  billsCaptured: demoDocs.length,
+  latestPeriodLabel: RAW[0].label,
+  fy: "2025-26",
+  allClear: false,
+}
