@@ -76,6 +76,43 @@ async function isInSessionWindow(userId: string): Promise<boolean> {
 }
 
 /**
+ * Build + store the IMS digest for a user, returning the message body.
+ * Used for on-demand "LIST" / "IMS" replies — no session-window check needed
+ * since the user just texted us (they are in the window).
+ * Returns a "you're all caught up" string when nothing is pending.
+ */
+export async function buildImsDigestForUser(userId: string): Promise<string> {
+  const supabase = createServerClient()
+
+  const { data: invoices } = await supabase
+    .from("ims_invoices")
+    .select("id, supplier_name, doc_number, igst, cgst, sgst")
+    .eq("user_id", userId)
+    .eq("portal_status", "no_action")
+    .order("created_at", { ascending: false })
+    .limit(20)
+
+  if (!invoices?.length) return "You're all caught up — no pending IMS invoices right now. ✅"
+
+  const typedInvoices = invoices as PendingInvoice[]
+  const indexedInvoices = typedInvoices.map((inv, i) => ({
+    n: i + 1,
+    id: inv.id,
+    name: inv.supplier_name ?? "Unknown",
+    itc: totalItc(inv),
+  }))
+
+  await setPendingAction(userId, {
+    action_type: "ims_review",
+    document_id: null,
+    payload: { invoices: indexedInvoices },
+    ttlMs: IMS_REVIEW_TTL_MS,
+  })
+
+  return buildImsDigestMessage(typedInvoices)
+}
+
+/**
  * After an IMS sync, notify the user about invoices still needing a decision.
  * No-ops when: no pending invoices, user outside the 24h session window, or no phone.
  */

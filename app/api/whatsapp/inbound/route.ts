@@ -21,6 +21,7 @@ import { bumpIngestWindow, armBatchFlush, BURST_THRESHOLD } from "@/lib/followup
 import { getProvider, type GstinStatus } from "@/lib/gst"
 import { fetchConversationHistory, answerQuestion } from "@/lib/assistant"
 import { handleVendorReply } from "@/lib/gst/recovery"
+import { buildImsDigestForUser } from "@/lib/gst/ims-whatsapp"
 
 const { validateRequest } = twilio
 
@@ -311,6 +312,14 @@ export async function POST(req: NextRequest) {
           const actionReply = await handlePendingReply({ userId: user.id, text })
           if (actionReply) {
             await sendMessage({ phone: localPhone, body: actionReply, userId: user.id })
+            return
+          }
+
+          // On-demand IMS digest — triggered by the template notification ("reply LIST")
+          // or any time the user wants to see pending invoices.
+          if (/^(list|ims|invoices?)$/i.test(text.trim())) {
+            const digestBody = await buildImsDigestForUser(user.id)
+            await sendMessage({ phone: localPhone, body: digestBody, userId: user.id })
             return
           }
 
