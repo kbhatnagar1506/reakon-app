@@ -1,7 +1,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { Users, AlertTriangle, CheckCircle2, FileWarning, Calendar, TrendingDown, Send, Loader2, Check, Ban, Search, ShieldCheck } from "lucide-react"
+import { Users, AlertTriangle, CheckCircle2, FileWarning, Calendar, TrendingDown, Send, Loader2, Check, Ban, Search, ShieldCheck, MessageCircle } from "lucide-react"
 import { inr } from "@/lib/format"
 import {
   CARD_SHADOW,
@@ -18,6 +18,9 @@ interface VendorContact {
   optedOut: boolean
   lastNudgedAt: string | null
   nudgeCount: number
+  lastReply: string | null
+  lastReplyAt: string | null
+  replyIntent: string | null
 }
 interface VendorRow {
   key: string
@@ -69,6 +72,29 @@ const SEGMENTS = [
   { key: "all", label: "All" },
 ] as const
 type Segment = (typeof SEGMENTS)[number]["key"]
+
+const INTENT_LABEL: Record<string, { label: string; cls: string }> = {
+  filed:     { label: "Says: already filed", cls: "text-emerald-700 bg-emerald-50 border-emerald-100" },
+  will_file: { label: "Says: will file soon", cls: "text-amber-700 bg-amber-50 border-amber-100" },
+  dispute:   { label: "Disputing invoice",   cls: "text-red-600 bg-red-50 border-red-100" },
+  other:     { label: "Replied",             cls: "text-gray-600 bg-gray-50 border-gray-200" },
+}
+
+function ReplyBadge({ contact }: { contact: VendorContact }) {
+  if (!contact.lastReply || !contact.lastReplyAt) return null
+  const style = INTENT_LABEL[contact.replyIntent ?? "other"] ?? INTENT_LABEL.other
+  const daysAgo = Math.floor((Date.now() - new Date(contact.lastReplyAt).getTime()) / 86_400_000)
+  const when = daysAgo === 0 ? "today" : daysAgo === 1 ? "yesterday" : `${daysAgo}d ago`
+  return (
+    <span
+      title={contact.lastReply}
+      className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[11px] font-medium ${style.cls}`}
+    >
+      <MessageCircle className="h-3 w-3 flex-shrink-0" />
+      {style.label} · {when}
+    </span>
+  )
+}
 
 function NudgeButton({ v }: { v: VendorRow }) {
   const recentlyNudged = v.contact?.lastNudgedAt
@@ -334,6 +360,11 @@ export default function VendorsView({ view }: { view: VendorsView }) {
                         {v.gstin ?? "no GSTIN"} · {v.invoiceCount} invoice{v.invoiceCount === 1 ? "" : "s"}
                         {v.lastActivity ? ` · ${fmtDate(v.lastActivity)}` : ""}
                       </p>
+                      {v.contact?.lastReply && (
+                        <div className="mt-1">
+                          <ReplyBadge contact={v.contact} />
+                        </div>
+                      )}
                     </div>
                     <span
                       className={`inline-flex flex-shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium sm:hidden ${st.cls}`}

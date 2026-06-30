@@ -38,6 +38,9 @@ export interface VendorContact {
   optedOut: boolean
   lastNudgedAt: string | null
   nudgeCount: number
+  lastReply: string | null
+  lastReplyAt: string | null
+  replyIntent: string | null
 }
 
 export interface VendorRow {
@@ -199,7 +202,7 @@ export async function getVendorContactsMap(userId: string): Promise<Map<string, 
   const supabase = createServerClient()
   const { data } = await supabase
     .from("vendor_contacts")
-    .select("vendor_gstin, vendor_name, phone, email, opted_out, last_nudged_at, nudge_count")
+    .select("vendor_gstin, vendor_name, phone, email, opted_out, last_nudged_at, nudge_count, last_reply, last_reply_at, reply_intent")
     .eq("user_id", userId)
   const m = new Map<string, VendorContact>()
   for (const r of data ?? []) {
@@ -210,6 +213,9 @@ export async function getVendorContactsMap(userId: string): Promise<Map<string, 
       optedOut: !!r.opted_out,
       lastNudgedAt: (r.last_nudged_at as string) ?? null,
       nudgeCount: Number(r.nudge_count ?? 0),
+      lastReply: (r.last_reply as string) ?? null,
+      lastReplyAt: (r.last_reply_at as string) ?? null,
+      replyIntent: (r.reply_intent as string) ?? null,
     })
   }
   return m
