@@ -70,9 +70,7 @@ export default function Sidebar({ user, basePath = "/dashboard", demo = false }:
         >
           <Menu className="h-5 w-5" />
         </button>
-        <span className="inline-flex items-center rounded-md bg-black px-2 py-1">
-          <Image src="/reakon-logo-white.png" alt="Reakon" width={84} height={24} className="h-6 w-auto object-contain" />
-        </span>
+        <Image src="/reakon-logo-black.png" alt="Reakon" width={84} height={24} className="h-6 w-auto object-contain" />
       </header>
 
       {/* (B) SCRIM — dims the page behind the open drawer; tap to close. Mobile only. */}
