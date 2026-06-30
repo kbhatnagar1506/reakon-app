@@ -6,6 +6,7 @@ import { createServerClient } from "@/lib/supabase/server"
 import type { PendingActionType } from "@/lib/itc/followups"
 
 const PENDING_TTL_MS = 30 * 60 * 1000
+export const IMS_REVIEW_TTL_MS = 24 * 60 * 60 * 1000
 
 export interface PendingAction {
   action_type: PendingActionType
@@ -15,10 +16,11 @@ export interface PendingAction {
 
 export async function setPendingAction(
   userId: string,
-  a: { action_type: PendingActionType; document_id?: string | null; payload?: Record<string, unknown> },
+  a: { action_type: PendingActionType; document_id?: string | null; payload?: Record<string, unknown>; ttlMs?: number },
 ): Promise<void> {
   const supabase = createServerClient()
   const now = Date.now()
+  const ttl = a.ttlMs ?? PENDING_TTL_MS
   await supabase.from("whatsapp_pending_actions").upsert(
     {
       user_id: userId,
@@ -26,7 +28,7 @@ export async function setPendingAction(
       document_id: a.document_id ?? null,
       payload: a.payload ?? null,
       created_at: new Date(now).toISOString(),
-      expires_at: new Date(now + PENDING_TTL_MS).toISOString(),
+      expires_at: new Date(now + ttl).toISOString(),
     },
     { onConflict: "user_id" },
   )

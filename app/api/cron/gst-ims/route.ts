@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { createServerClient } from "@/lib/supabase/server"
 import { syncImsForUser, pushPendingImsActions } from "@/lib/gst/ims"
 import { GstError } from "@/lib/gst/errors"
+import { maybeSendImsDigest } from "@/lib/gst/ims-whatsapp"
 
 // Twice-daily IMS reconcile: for every live GST session,
 //   1. SYNC  — pull the IMS inbox (all 8 sections) so new supplier invoices appear
@@ -57,7 +58,17 @@ export async function POST(req: NextRequest) {
       // still attempt it — pushPending no-ops cleanly when there's nothing queued.
     }
 
-    // 2. Push queued choices.
+    // 2. WhatsApp digest — notify user about pending IMS decisions (if in session window).
+    try {
+      const digestResult = await maybeSendImsDigest(userId)
+      row.imsDigest = digestResult
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      console.error(`[cron/gst-ims] user=${userId} digest failed:`, msg)
+      row.digestError = msg
+    }
+
+    // 3. Push queued choices.
     try {
       const p = await pushPendingImsActions(userId)
       if (p.pushed > 0) report.pushedUsers++

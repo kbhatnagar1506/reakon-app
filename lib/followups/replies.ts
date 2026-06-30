@@ -18,6 +18,8 @@ import {
   vendorRunningTotal,
   vendorBillCount,
 } from "@/lib/itc/stats"
+import { stageImsActions, pushPendingImsActions } from "@/lib/gst/ims"
+import type { ImsActionCode } from "@/lib/gst/types"
 
 let _client: GoogleGenAI | null = null
 function client(): GoogleGenAI {
@@ -47,6 +49,7 @@ const OFFER_DESC: Record<PendingAction["action_type"], string> = {
   itc_snapshot:      "whether they want this month's full ITC snapshot",
   blocked_tally:     "whether they want the list of blocked-credit bills for their CA",
   vendor_total:      "whether they want a vendor's running ITC total",
+  ims_review:        "which IMS invoices to accept, reject, or pend", // handled before Gemini, never reached
 }
 
 type Intent = "yes" | "no" | "other"
@@ -107,6 +110,56 @@ async function execVendorTotal(userId: string, vendor: string): Promise<string> 
   return `${vendor}: ${inr(t.total)} claimable across ${n} bill${n === 1 ? "" : "s"} so far.`
 }
 
+function imsActionLabel(cmd: ImsActionCode): string {
+  return cmd === "A" ? "Accepted" : cmd === "R" ? "Rejected" : "Pended"
+}
+
+async function execImsReview(userId: string, pending: PendingAction, text: string): Promise<string> {
+  const rawInvoices = (pending.payload?.invoices ?? []) as Array<{ n: number; id: string; name: string; itc: number }>
+  if (!rawInvoices.length) return "No pending invoices found — looks like you're all caught up!"
+
+  const t = text.trim().toUpperCase().replace(/\s+/g, " ")
+
+  if (/^(0|SKIP|LATER|NO|NAHI)$/.test(t)) {
+    return "👍 Skipped for now. Open the IMS tab in your dashboard to review."
+  }
+
+  const match = t.match(/^([ARP])\s*(.*)$/)
+  if (!match) {
+    return `Didn't catch that.\n\nReply A (accept all), R (reject all), P (pend all), or A 1,3 for specific ones. Reply 0 to skip.`
+  }
+
+  const cmd = match[1] as ImsActionCode
+  const numPart = match[2].replace(/\s/g, "")
+  let selected: typeof rawInvoices
+
+  if (!numPart || numPart === "ALL") {
+    selected = rawInvoices
+  } else {
+    const nums = new Set(numPart.split(",").map((s) => parseInt(s, 10)).filter((n) => !isNaN(n)))
+    selected = rawInvoices.filter((inv) => nums.has(inv.n))
+    if (!selected.length) {
+      return `Couldn't find those invoice numbers. Reply A to ${imsActionLabel(cmd).toLowerCase()} all, or check the dashboard.`
+    }
+  }
+
+  const inputs = selected.map((inv) => ({ invoiceId: inv.id, action: cmd }))
+
+  try {
+    await stageImsActions(userId, inputs)
+    // Best-effort immediate push; the daily cron also pushes staged actions.
+    pushPendingImsActions(userId).catch((e) => console.error("[ims-whatsapp] push failed:", e instanceof Error ? e.message : e))
+
+    const label = imsActionLabel(cmd)
+    const names = selected.slice(0, 3).map((inv) => inv.name).join(", ")
+    const more = selected.length > 3 ? ` +${selected.length - 3} more` : ""
+    return `✅ ${label} — ${names}${more}\n\nSending to GST portal...`
+  } catch (e) {
+    console.error("[ims-whatsapp] stage failed:", e instanceof Error ? e.message : e)
+    return "Something went wrong — please try from the IMS tab in your dashboard."
+  }
+}
+
 async function execConfirmDuplicate(p: PendingAction): Promise<string> {
   const supersedes = typeof p.payload?.supersedes === "string" ? (p.payload.supersedes as string) : null
   if (supersedes) await markSuperseded(supersedes)
@@ -133,6 +186,12 @@ export async function handlePendingReply(opts: {
   const { userId, text } = opts
   const pending = await getPendingAction(userId)
   if (!pending) return null
+
+  // IMS review uses direct command parsing — no Gemini intent needed.
+  if (pending.action_type === "ims_review") {
+    await clearPendingAction(userId)
+    return execImsReview(userId, pending, text)
+  }
 
   const intent = await classifyReplyIntent(text, OFFER_DESC[pending.action_type])
 

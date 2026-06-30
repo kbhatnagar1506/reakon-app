@@ -31,6 +31,7 @@ export type PendingActionType =
   | "itc_snapshot"
   | "blocked_tally"
   | "vendor_total"
+  | "ims_review"
 
 export interface FollowUp {
   action: PendingActionType

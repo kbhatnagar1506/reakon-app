@@ -133,6 +133,15 @@ export async function handleVendorReply(opts: { fromWaPhone: string; body: strin
     }
   }
 
+  // Persist the reply so it surfaces in the Vendors dashboard (defensive — no-op if columns missing).
+  try {
+    await supabase.from("vendor_contacts").update({
+      last_reply: body.slice(0, 500),
+      last_reply_at: new Date().toISOString(),
+      reply_intent: cls.intent,
+    }).eq("id", vc.id)
+  } catch { /* columns may not exist yet — ignore until migration applied */ }
+
   // Acknowledge the vendor.
   try { await sendMessage({ phone: String(vc.phone), body: "Thanks, noted — we've passed this on. 🙏" }) } catch { /* best-effort */ }
 
