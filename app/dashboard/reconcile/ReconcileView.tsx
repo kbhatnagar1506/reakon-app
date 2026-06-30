@@ -56,7 +56,7 @@ export default function ReconcileView({ view, demo = false }: { view: ReconView;
     <button
       onClick={rerun}
       disabled={running || demo}
-      className="inline-flex flex-shrink-0 items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 h-10 text-sm font-medium text-gray-700 transition-all duration-200 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900 disabled:opacity-50"
+      className="inline-flex w-full flex-shrink-0 items-center justify-center gap-2 rounded-xl border border-gray-200 bg-white px-4 h-10 text-sm font-medium text-gray-700 transition-all duration-200 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900 disabled:opacity-50 sm:w-auto sm:justify-start"
       style={{ boxShadow: CARD_SHADOW }}
     >
       {running ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
@@ -67,7 +67,7 @@ export default function ReconcileView({ view, demo = false }: { view: ReconView;
   return (
     <div>
       {/* Page header */}
-      <div className="reveal mb-6 flex items-start justify-between gap-4">
+      <div className="reveal mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold text-gray-900">Reconciliation</h1>
           <p className="mt-1 text-sm text-gray-500">
@@ -82,7 +82,7 @@ export default function ReconcileView({ view, demo = false }: { view: ReconView;
       {/* HERO — correctness felt at a glance */}
       {allClear ? (
         <section
-          className="reveal relative mb-6 overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-emerald-50/50 to-white px-7 py-7"
+          className="reveal relative mb-6 overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-emerald-50/50 to-white px-5 py-6 sm:px-7 sm:py-7"
           style={{ boxShadow: CARD_SHADOW, animationDelay: "90ms" }}
         >
           <span className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-emerald-300/20 blur-3xl" aria-hidden="true" />
@@ -120,7 +120,7 @@ export default function ReconcileView({ view, demo = false }: { view: ReconView;
         </section>
       ) : (
         <section
-          className="reveal relative mb-6 overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-emerald-50/50 to-white px-7 py-6"
+          className="reveal relative mb-6 overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-emerald-50/50 to-white px-5 py-6 sm:px-7"
           style={{ boxShadow: CARD_SHADOW, animationDelay: "90ms" }}
         >
           <span className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-emerald-300/20 blur-3xl" aria-hidden="true" />
@@ -264,7 +264,7 @@ function ExceptionCard({ f, tone, i, rightEmpty, highlightDiff, showReasoning }:
         </span>
         <span className={`flex-shrink-0 text-sm font-semibold tabular-nums ${tone === "red" ? "text-red-700" : "text-gray-900"}`}>{money(f.taxAmount)}</span>
       </div>
-      <div className="grid grid-cols-2 divide-x divide-gray-50">
+      <div className="grid grid-cols-1 divide-y divide-gray-50 sm:grid-cols-2 sm:divide-x sm:divide-y-0">
         {f.bill
           ? <Column label="Your bill" side={f.bill} diffs={diffs} />
           : <EmptyColumn label="Your bill" message="No bill on file." />}
@@ -292,7 +292,7 @@ const FIELD_ROWS: { key: keyof ReconSide; label: string; money?: boolean }[] = [
 
 function Column({ label, side, diffs, matchedSide }: { label: string; side: ReconSide; diffs: Set<string>; matchedSide?: boolean }) {
   return (
-    <div className={`px-5 py-3 ${matchedSide ? "bg-gray-50/40" : ""}`}>
+    <div className={`px-4 py-3 sm:px-5 ${matchedSide ? "bg-gray-50/40" : ""}`}>
       <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide mb-2">{label}</p>
       <dl className="space-y-1.5">
         {FIELD_ROWS.map(({ key, label, money: isMoney }) => {
@@ -314,7 +314,7 @@ function Column({ label, side, diffs, matchedSide }: { label: string; side: Reco
 
 function EmptyColumn({ label, message }: { label: string; message: string }) {
   return (
-    <div className="px-5 py-3 bg-red-50/30 flex flex-col justify-center">
+    <div className="px-4 py-3 sm:px-5 bg-red-50/30 flex flex-col justify-center">
       <p className="text-[10px] font-semibold text-gray-400 uppercase tracking-wide mb-1.5">{label}</p>
       <p className="text-xs text-red-700/80 leading-relaxed">{message}</p>
     </div>

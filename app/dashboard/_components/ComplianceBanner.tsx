@@ -16,7 +16,7 @@ export default function ComplianceBanner({ filing, pastCutoffTax, latestPeriodLa
   const paused = b.twobPaused.length
   return (
     <div
-      className="reveal relative mb-6 overflow-hidden rounded-3xl border border-red-100 bg-gradient-to-br from-red-50 via-red-50/50 to-white px-7 py-6"
+      className="reveal relative mb-6 overflow-hidden rounded-3xl border border-red-100 bg-gradient-to-br from-red-50 via-red-50/50 to-white px-5 py-5 sm:px-7 sm:py-6"
       style={CARD_SHADOW}
     >
       <span className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-red-300/15 blur-3xl" aria-hidden="true" />

@@ -5,7 +5,7 @@ import { Reveal, Card, SectionHead, GradientPanel, Pill } from "../../dashboard/
 
 export default function DemoConnectorsPage() {
   return (
-    <div className="p-8 max-w-2xl">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-2xl">
       <Reveal>
         <h1 className="mb-1 text-2xl font-semibold text-gray-900">Connectors</h1>
         <p className="mb-6 text-sm text-gray-500">

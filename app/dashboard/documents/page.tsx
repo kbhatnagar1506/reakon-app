@@ -13,7 +13,7 @@ export default async function DocumentsPage() {
   const docs = await getUserDocuments(session!.user_id).catch(() => [])
 
   return (
-    <div className="p-8 max-w-6xl">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-6xl">
       <DocumentsView initialDocs={docs} />
     </div>
   )

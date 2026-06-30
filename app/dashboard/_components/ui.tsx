@@ -129,7 +129,7 @@ export function StatTile({
 }) {
   return (
     <div
-      className="rounded-2xl bg-white border border-gray-100 px-5 py-4"
+      className="rounded-2xl bg-white border border-gray-100 px-4 py-4 sm:px-5"
       style={{ boxShadow: CARD_SHADOW }}
     >
       <div className="flex items-center justify-between gap-2">
@@ -213,7 +213,7 @@ export function SectionHead({
   subtitle?: string
 }) {
   return (
-    <div className="mb-4 flex items-start justify-between gap-3">
+    <div className="mb-4 flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
       <div className="min-w-0">
         <div className="flex items-center gap-2.5">
           <h2 className="text-lg font-semibold text-gray-900">{title}</h2>
@@ -293,7 +293,7 @@ export function GradientPanel({
   return (
     <div
       className={cx(
-        "relative overflow-hidden rounded-3xl border bg-gradient-to-br to-white px-7 py-6",
+        "relative overflow-hidden rounded-3xl border bg-gradient-to-br to-white px-5 py-5 sm:px-7 sm:py-6",
         t.border,
         t.from,
         t.via,
@@ -308,7 +308,7 @@ export function GradientPanel({
         )}
         aria-hidden="true"
       />
-      <div className="relative flex items-start gap-4">
+      <div className="relative flex items-start gap-3 sm:gap-4">
         <span
           className={cx(
             "flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl ring-1",

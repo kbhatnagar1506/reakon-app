@@ -148,7 +148,7 @@ export default function CreditDashboard({ data, history, gstin, demo = false }: 
     <div>
       {/* Header */}
       <Reveal>
-        <div className="flex items-start justify-between gap-4 mb-6">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4 mb-6">
           <div className="min-w-0">
             <h1 className="text-2xl font-semibold text-gray-900">Input tax credit</h1>
             <p className="text-sm text-gray-500 mt-1">
@@ -160,7 +160,7 @@ export default function CreditDashboard({ data, history, gstin, demo = false }: 
             <button
               onClick={refresh}
               disabled={syncing}
-              className="inline-flex flex-shrink-0 items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition-all hover:-translate-y-0.5 hover:border-gray-300 hover:text-gray-900 disabled:opacity-60 disabled:hover:translate-y-0"
+              className="inline-flex w-full sm:w-auto flex-shrink-0 items-center justify-center sm:justify-start gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2 text-sm font-medium text-gray-700 transition-all hover:-translate-y-0.5 hover:border-gray-300 hover:text-gray-900 disabled:opacity-60 disabled:hover:translate-y-0"
               style={{ boxShadow: CARD_SHADOW }}
             >
               {syncing ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCcw className="w-4 h-4" />}
@@ -196,7 +196,7 @@ export default function CreditDashboard({ data, history, gstin, demo = false }: 
           {/* HERO — the page headline: total claimable credit, eased up via CountUp */}
           <Reveal delay={60}>
             <div
-              className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-emerald-50/50 to-white px-7 py-6 mb-4"
+              className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-emerald-50/50 to-white px-5 py-5 sm:px-7 sm:py-6 mb-4"
               style={{ boxShadow: CARD_SHADOW }}
             >
               <span className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-emerald-300/20 blur-3xl" aria-hidden="true" />
@@ -283,10 +283,10 @@ export default function CreditDashboard({ data, history, gstin, demo = false }: 
 
           {/* Tabs */}
           <Reveal delay={480}>
-            <div className="flex items-center gap-1 mb-4 border-b border-gray-200">
+            <div className="flex items-center gap-1 mb-4 border-b border-gray-200 overflow-x-auto">
               {([["history", "Credit history", History, history.months.length], ["invoices", "Invoices", FileText, invoices.length], ["suppliers", "Suppliers", Building2, suppliers.length]] as [Tab, string, typeof FileText, number][]).map(([t, label, Icon, count]) => (
                 <button key={t} onClick={() => setTab(t)}
-                  className={`inline-flex items-center gap-2 px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${
+                  className={`inline-flex items-center gap-2 whitespace-nowrap px-4 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${
                     tab === t ? "border-gray-900 text-gray-900" : "border-transparent text-gray-400 hover:text-gray-700"
                   }`}>
                   <Icon className="w-4 h-4" /> {label}
@@ -368,31 +368,33 @@ export default function CreditDashboard({ data, history, gstin, demo = false }: 
           ) : (
             /* Suppliers table */
             <div className="rounded-2xl border border-gray-100 bg-white overflow-hidden" style={{ boxShadow: CARD_SHADOW }}>
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-left text-xs font-medium text-gray-500 uppercase tracking-wide border-b border-gray-100">
-                    <th className="px-4 py-3">Supplier</th>
-                    <th className="px-4 py-3 text-right">Invoices</th>
-                    <th className="px-4 py-3 text-right">Months</th>
-                    <th className="px-4 py-3 text-right">ITC available</th>
-                    <th className="px-4 py-3 text-right">Total tax</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-gray-50">
-                  {suppliers.map((s) => (
-                    <tr key={s.gstin} className="hover:bg-gray-50/50">
-                      <td className="px-4 py-3">
-                        <p className="font-medium text-gray-900">{s.name}</p>
-                        <p className="text-xs text-gray-400 font-mono">{s.gstin}</p>
-                      </td>
-                      <td className="px-4 py-3 text-right text-gray-600 tabular-nums">{s.invoiceCount}</td>
-                      <td className="px-4 py-3 text-right text-gray-600 tabular-nums">{s.periods}</td>
-                      <td className="px-4 py-3 text-right font-medium text-gray-900 tabular-nums">{inr(s.itcAvailable)}</td>
-                      <td className="px-4 py-3 text-right text-gray-600 tabular-nums">{inr(s.totalTax)}</td>
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-xs font-medium text-gray-500 uppercase tracking-wide border-b border-gray-100">
+                      <th className="px-4 py-3">Supplier</th>
+                      <th className="px-4 py-3 text-right">Invoices</th>
+                      <th className="px-4 py-3 text-right">Months</th>
+                      <th className="px-4 py-3 text-right">ITC available</th>
+                      <th className="px-4 py-3 text-right">Total tax</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody className="divide-y divide-gray-50">
+                    {suppliers.map((s) => (
+                      <tr key={s.gstin} className="hover:bg-gray-50/50">
+                        <td className="px-4 py-3">
+                          <p className="font-medium text-gray-900">{s.name}</p>
+                          <p className="text-xs text-gray-400 font-mono">{s.gstin}</p>
+                        </td>
+                        <td className="px-4 py-3 text-right text-gray-600 tabular-nums">{s.invoiceCount}</td>
+                        <td className="px-4 py-3 text-right text-gray-600 tabular-nums">{s.periods}</td>
+                        <td className="px-4 py-3 text-right font-medium text-gray-900 tabular-nums">{inr(s.itcAvailable)}</td>
+                        <td className="px-4 py-3 text-right text-gray-600 tabular-nums">{inr(s.totalTax)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </div>
           )}
         </>
@@ -436,11 +438,11 @@ function CreditHistoryTable({ history, invoices }: { history: CreditHistory; inv
 
   return (
     <>
-      <div className="flex items-center justify-between gap-3 mb-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-3 mb-3">
         <p className="text-xs text-gray-400">
           Claimable from GSTR-2B · Claimed from GSTR-3B Table 4 · expand a row for invoices
         </p>
-        <div className="inline-flex flex-shrink-0 rounded-lg border border-gray-200 overflow-hidden text-xs">
+        <div className="inline-flex self-start sm:self-auto flex-shrink-0 rounded-lg border border-gray-200 overflow-hidden text-xs">
           {(["3", "6", "all"] as Range[]).map((r) => (
             <button key={r} onClick={() => setRange(r)}
               className={`px-3 py-1.5 font-medium transition-colors ${range === r ? "bg-gray-900 text-white" : "bg-white text-gray-500 hover:text-gray-900"}`}>

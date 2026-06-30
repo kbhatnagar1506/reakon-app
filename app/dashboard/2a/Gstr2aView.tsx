@@ -39,7 +39,7 @@ export default function Gstr2aView({ data, demo = false }: { data: Live2a; demo?
       {/* Hero — the page's single headline element. Emerald = live/protected credit. */}
       <Reveal delay={0}>
         <section
-          className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-emerald-50/50 to-white px-7 py-6"
+          className="relative overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-emerald-50/50 to-white px-5 py-5 sm:px-7 sm:py-6"
           style={{ boxShadow: CARD_SHADOW }}
         >
           <span className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-emerald-300/20 blur-3xl" aria-hidden="true" />

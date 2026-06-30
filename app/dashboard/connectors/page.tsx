@@ -12,7 +12,7 @@ const PERKS = [
 
 export default function ConnectorsPage() {
   return (
-    <div className="p-8 max-w-2xl">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-2xl">
       {/* Page title */}
       <Reveal>
         <h1 className="mb-1 text-2xl font-semibold text-gray-900">Connectors</h1>

@@ -110,13 +110,13 @@ export default function CoveredVerdict(props: HeroProps) {
   // Nothing needs the user: a full, calm emerald panel.
   if (allClear) {
     return (
-      <section className="reveal relative overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-emerald-50/50 to-white px-7 py-9" style={CARD_SHADOW}>
+      <section className="reveal relative overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-emerald-50/50 to-white px-5 py-6 sm:px-7 sm:py-9" style={CARD_SHADOW}>
         <span className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-emerald-300/20 blur-3xl" aria-hidden="true" />
         <span className="sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/50 to-transparent" aria-hidden="true" />
         {error && (
           <p className="mb-4 text-sm text-red-700">{error}</p>
         )}
-        <div className="relative flex items-start justify-between gap-4">
+        <div className="relative flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div className="flex items-start gap-4">
             <span className="relative mt-1 flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-full bg-emerald-100">
               <span className="pulse-ring absolute inset-0 rounded-full bg-emerald-400/40" aria-hidden="true" />
@@ -140,7 +140,7 @@ export default function CoveredVerdict(props: HeroProps) {
 
   // ── WATCHING STRIP (default) ─────────────────────────────────────────────
   return (
-    <section className="reveal relative overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-emerald-50/50 to-white px-7 py-6" style={CARD_SHADOW}>
+    <section className="reveal relative overflow-hidden rounded-3xl border border-emerald-100 bg-gradient-to-br from-emerald-50 via-emerald-50/50 to-white px-5 py-5 sm:px-7 sm:py-6" style={CARD_SHADOW}>
       <span className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-emerald-300/20 blur-3xl" aria-hidden="true" />
       <span className="sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/50 to-transparent" aria-hidden="true" />
       {error && (

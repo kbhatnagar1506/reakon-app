@@ -47,7 +47,7 @@ export default async function DashboardPage() {
     : null
 
   return (
-    <div className="p-8 max-w-6xl">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-6xl">
       <h1 className="text-2xl font-semibold text-gray-900 mb-6">Overview</h1>
 
       {/* GST connect banner — hidden once active */}

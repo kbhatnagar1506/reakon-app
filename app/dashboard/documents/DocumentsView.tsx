@@ -314,7 +314,7 @@ export default function DocumentsView({ initialDocs, demo = false }: { initialDo
               onChange={(e) => setFromDisplay(e.target.value)}
               placeholder="dd/mm/yyyy"
               maxLength={10}
-              className={`w-[118px] ${inputCls}`}
+              className={`flex-1 min-w-[118px] sm:flex-none sm:w-[118px] ${inputCls}`}
             />
             <span className="text-gray-300 text-sm">–</span>
             <input
@@ -323,7 +323,7 @@ export default function DocumentsView({ initialDocs, demo = false }: { initialDo
               onChange={(e) => setToDisplay(e.target.value)}
               placeholder="dd/mm/yyyy"
               maxLength={10}
-              className={`w-[118px] ${inputCls}`}
+              className={`flex-1 min-w-[118px] sm:flex-none sm:w-[118px] ${inputCls}`}
             />
             <button
               onClick={() => setReviewOnly((v) => !v)}
@@ -668,8 +668,8 @@ function DetailModal({ doc, onClose, onDeleted, onUpdated, demo = false }: {
   const itcAmt = e?.itc_amount ?? ((e?.cgst_amount ?? 0) + (e?.sgst_amount ?? 0) + (e?.igst_amount ?? 0) + (e?.cess_amount ?? 0))
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/40 backdrop-blur-sm p-4" onClick={onClose}>
-      <div className="reveal bg-white rounded-3xl w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col border border-gray-100" style={{ boxShadow: "0 1px 3px rgba(16,24,40,0.05), 0 24px 60px -16px rgba(16,24,40,0.30)" }} onClick={(ev) => ev.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-900/40 backdrop-blur-sm p-0 sm:p-4" onClick={onClose}>
+      <div className="reveal bg-white rounded-none sm:rounded-3xl w-full max-w-4xl h-full sm:h-auto max-h-screen sm:max-h-[90vh] overflow-hidden flex flex-col border border-gray-100" style={{ boxShadow: "0 1px 3px rgba(16,24,40,0.05), 0 24px 60px -16px rgba(16,24,40,0.30)" }} onClick={(ev) => ev.stopPropagation()}>
         {/* header */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
           <div className="flex items-center gap-3 min-w-0">
@@ -681,7 +681,7 @@ function DetailModal({ doc, onClose, onDeleted, onUpdated, demo = false }: {
 
         <div className="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-2">
           {/* preview */}
-          <div className="bg-gray-50 p-4 border-r border-gray-100 min-h-[300px] flex items-center justify-center">
+          <div className="bg-gray-50 p-4 border-b lg:border-b-0 lg:border-r border-gray-100 min-h-[240px] sm:min-h-[300px] flex items-center justify-center">
             {loading ? <Loader2 className="w-6 h-6 text-gray-300 animate-spin" />
               : demo ? (
                 <div className="text-center">
@@ -758,7 +758,7 @@ function DetailModal({ doc, onClose, onDeleted, onUpdated, demo = false }: {
               </>
             ) : (
               <div className="space-y-4">
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   {EDIT_FIELDS.map(({ key, label, type }) => (
                     <label key={key} className="text-xs">
                       <span className="text-gray-400">{label}</span>

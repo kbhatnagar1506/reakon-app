@@ -19,7 +19,7 @@ export default function UnclaimedItcSection({ unclaimed }: { unclaimed: Unclaime
       style={{ boxShadow: CARD_SHADOW }}
     >
       {/* Header — headline figure is the most important number, biggest */}
-      <div className="flex items-end justify-between gap-4 border-b border-gray-50 px-6 py-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between sm:gap-4 border-b border-gray-50 px-5 py-5 sm:px-6">
         <div className="flex items-start gap-3">
           <span className="mt-0.5 flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-2xl bg-emerald-100 ring-1 ring-emerald-200/60">
             <Wallet className="h-5 w-5 text-emerald-600" />
@@ -29,7 +29,7 @@ export default function UnclaimedItcSection({ unclaimed }: { unclaimed: Unclaime
             <p className="mt-0.5 text-sm text-gray-500">Every rupee of ITC you could still recover, in one place.</p>
           </div>
         </div>
-        <div className="flex-shrink-0 text-right">
+        <div className="flex-shrink-0 text-left sm:text-right">
           <p className="text-xs font-medium uppercase tracking-wide text-gray-500">Recoverable now</p>
           <p className="mt-0.5 text-3xl font-semibold tabular-nums text-gray-900">{inr(unclaimed.totalClaimable)}</p>
         </div>
@@ -42,7 +42,7 @@ export default function UnclaimedItcSection({ unclaimed }: { unclaimed: Unclaime
           return (
             <div
               key={b.key}
-              className="reveal group flex items-start gap-3.5 px-6 py-4 transition-colors hover:bg-gray-50/50"
+              className="reveal group flex items-start gap-3.5 px-5 py-4 sm:px-6 transition-colors hover:bg-gray-50/50"
               style={{ animationDelay: `${i * 60}ms` }}
             >
               <span className="relative mt-1.5 flex h-2.5 w-2.5 flex-shrink-0">
@@ -74,7 +74,7 @@ export default function UnclaimedItcSection({ unclaimed }: { unclaimed: Unclaime
 
       {/* C — at risk (vendor hasn't filed). Segregated, recedes: NOT in the headline total. */}
       {unclaimed.atRisk && (
-        <div className="reveal flex items-start gap-3.5 border-t border-gray-100 bg-gray-50/60 px-6 py-4" style={{ animationDelay: "120ms" }}>
+        <div className="reveal flex items-start gap-3.5 border-t border-gray-100 bg-gray-50/60 px-5 py-4 sm:px-6" style={{ animationDelay: "120ms" }}>
           <span className={`mt-1.5 h-2.5 w-2.5 flex-shrink-0 rounded-full ${TONE[unclaimed.atRisk.tone].dot}`} />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
@@ -94,7 +94,7 @@ export default function UnclaimedItcSection({ unclaimed }: { unclaimed: Unclaime
 
       {/* Lost footer — deadline passed, fully receded. */}
       {unclaimed.lost > 0 && (
-        <div className="flex items-center justify-between border-t border-gray-100 bg-gray-50/60 px-6 py-3 text-xs text-gray-500">
+        <div className="flex items-center justify-between gap-3 border-t border-gray-100 bg-gray-50/60 px-5 py-3 sm:px-6 text-xs text-gray-500">
           <span>Lost — Section 16(4) deadline passed</span>
           <span className="font-semibold tabular-nums text-gray-600">{inr(unclaimed.lost)}</span>
         </div>

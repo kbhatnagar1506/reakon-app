@@ -38,7 +38,7 @@ export default async function SettingsPage() {
   const expired = conn?.status === "expired"
 
   return (
-    <div className="p-8 max-w-2xl">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-2xl">
       {/* Page title */}
       <Reveal>
         <h1 className="mb-1 text-2xl font-semibold text-gray-900">Account settings</h1>
@@ -55,7 +55,7 @@ export default async function SettingsPage() {
           {connected && (
             <span className="sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/50 to-transparent" aria-hidden="true" />
           )}
-          <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-3">
             <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <p className="text-xs font-semibold uppercase tracking-wide text-gray-500">GST connection</p>
@@ -159,10 +159,10 @@ export default async function SettingsPage() {
       {/* Sign out */}
       <Reveal delay={240} className="mt-6">
         <SectionHead title="Session" subtitle="Sign out of Reakon on this device." />
-        <Card className="flex items-center justify-between gap-3 px-5 py-4">
-          <div className="flex items-center gap-3">
+        <Card className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex min-w-0 items-center gap-3">
             <UserCog className="h-4 w-4 flex-shrink-0 text-gray-400" />
-            <p className="text-sm text-gray-600">You&apos;re signed in as {name}.</p>
+            <p className="min-w-0 truncate text-sm text-gray-600">You&apos;re signed in as {name}.</p>
           </div>
           <LogoutButton />
         </Card>

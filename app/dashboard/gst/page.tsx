@@ -28,7 +28,7 @@ export default async function GstPage() {
 
   if (!gstActive || !returns || returns.filingsTracked === 0) {
     return (
-      <div className="p-8 max-w-2xl">
+      <div className="p-4 sm:p-6 lg:p-8 max-w-2xl">
         <Reveal>
           <h1 className="text-2xl font-semibold text-gray-900">My GST</h1>
           <p className="mt-1 text-sm text-gray-500">Your GST portal, in plain English.</p>
@@ -62,7 +62,7 @@ export default async function GstPage() {
   }
 
   return (
-    <div className="p-8 max-w-6xl">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-6xl">
       {filing && <ComplianceBanner filing={filing} />}
       <GstView returns={returns} gstin={conn?.gstin ?? null} legalName={conn?.legalName ?? null} />
       {filing && <IncompletePeriods filing={filing} />}

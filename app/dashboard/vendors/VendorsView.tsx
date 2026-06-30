@@ -274,13 +274,13 @@ export default function VendorsView({ view }: { view: VendorsView }) {
               </button>
             ))}
           </div>
-          <div className="relative ml-auto">
+          <div className="relative order-last w-full sm:order-none sm:ml-auto sm:w-48">
             <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-gray-400" />
             <input
               value={q}
               onChange={(e) => setQ(e.target.value)}
               placeholder="Search vendor / GSTIN"
-              className="w-48 rounded-lg border border-gray-200 py-1.5 pl-8 pr-2 text-xs transition-colors focus:border-gray-400 focus:outline-none"
+              className="w-full rounded-lg border border-gray-200 py-1.5 pl-8 pr-2 text-xs transition-colors focus:border-gray-400 focus:outline-none"
             />
           </div>
           <div className="flex items-center gap-1.5">
@@ -325,10 +325,10 @@ export default function VendorsView({ view }: { view: VendorsView }) {
                 return (
                   <div
                     key={(v.gstin ?? v.name) + i}
-                    className="reveal flex items-center gap-4 px-5 py-3.5 transition-colors hover:bg-gray-50/60"
+                    className="reveal flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-3.5 transition-colors hover:bg-gray-50/60 sm:flex-nowrap"
                     style={{ animationDelay: `${Math.min(i, 12) * 60}ms` }}
                   >
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1 basis-full sm:basis-auto">
                       <p className="truncate text-sm font-medium text-gray-900">{v.name}</p>
                       <p className="truncate font-mono text-xs text-gray-400">
                         {v.gstin ?? "no GSTIN"} · {v.invoiceCount} invoice{v.invoiceCount === 1 ? "" : "s"}
@@ -336,11 +336,16 @@ export default function VendorsView({ view }: { view: VendorsView }) {
                       </p>
                     </div>
                     <span
+                      className={`inline-flex flex-shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium sm:hidden ${st.cls}`}
+                    >
+                      <st.Icon className="h-3 w-3" /> {st.label}
+                    </span>
+                    <span
                       className={`hidden flex-shrink-0 items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium sm:inline-flex ${st.cls}`}
                     >
                       <st.Icon className="h-3 w-3" /> {st.label}
                     </span>
-                    <div className="w-24 flex-shrink-0 text-right">
+                    <div className="ml-auto flex-shrink-0 text-right sm:ml-0 sm:w-24">
                       {v.atRiskTax > 0 ? (
                         <>
                           <p className="text-sm font-semibold tabular-nums text-amber-700">{inr(v.atRiskTax)}</p>
@@ -353,7 +358,7 @@ export default function VendorsView({ view }: { view: VendorsView }) {
                         </>
                       )}
                     </div>
-                    <div className="flex w-44 flex-shrink-0 justify-end">
+                    <div className="flex flex-shrink-0 justify-end sm:w-44">
                       {v.status === "at_risk" && <NudgeButton v={v} />}
                     </div>
                   </div>

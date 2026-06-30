@@ -51,14 +51,14 @@ const VALUE_PROPS = [
 // ── Step progress indicator ────────────────────────────────────────────────
 function StepBar({ current }: { current: 1 | 2 }) {
   return (
-    <div className="flex items-center gap-2 mb-6">
+    <div className="flex flex-wrap items-center gap-2 mb-6">
       {[1, 2].map((n) => {
         const done = n < current
         const active = n === current
         return (
           <div key={n} className="flex items-center gap-2">
             <div
-              className={`w-6 h-6 rounded-full flex items-center justify-center text-xs font-semibold transition-colors ${
+              className={`w-6 h-6 flex-shrink-0 rounded-full flex items-center justify-center text-xs font-semibold transition-colors ${
                 done
                   ? "bg-black text-white"
                   : active
@@ -72,7 +72,7 @@ function StepBar({ current }: { current: 1 | 2 }) {
               {n === 1 ? "Enter credentials" : "Verify OTP"}
             </span>
             {n < 2 && (
-              <div className={`w-8 h-px mx-1 ${done ? "bg-black" : "bg-gray-200"}`} />
+              <div className={`hidden sm:block w-8 h-px mx-1 ${done ? "bg-black" : "bg-gray-200"}`} />
             )}
           </div>
         )
@@ -240,7 +240,7 @@ export default function ConnectorsSection() {
           <div className="p-6">
             {/* Integration header */}
             <div className="flex items-center gap-4 mb-6">
-              <div className="relative">
+              <div className="relative flex-shrink-0">
                 <div className="w-12 h-12 rounded-xl bg-white border border-gray-100 flex items-center justify-center overflow-hidden">
                   <Image src="/gst-logo.png" alt="GST" width={40} height={40} className="object-contain" />
                 </div>
@@ -248,11 +248,11 @@ export default function ConnectorsSection() {
                   <CheckCircle2 className="w-3 h-3 text-white" />
                 </div>
               </div>
-              <div>
+              <div className="min-w-0">
                 <p className="font-semibold text-gray-900">GST Portal</p>
-                <p className="text-sm text-gray-500">Connected via WhiteBooks (GSP)</p>
+                <p className="truncate text-sm text-gray-500">Connected via WhiteBooks (GSP)</p>
               </div>
-              <span className="ml-auto text-xs font-medium px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+              <span className="ml-auto flex-shrink-0 text-xs font-medium px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
                 Active
               </span>
             </div>
@@ -295,11 +295,11 @@ export default function ConnectorsSection() {
             <div className="w-10 h-10 rounded-xl bg-white border border-gray-100 flex items-center justify-center flex-shrink-0 overflow-hidden">
               <Image src="/gst-logo.png" alt="GST" width={34} height={34} className="object-contain" />
             </div>
-            <div className="flex-1">
+            <div className="min-w-0 flex-1">
               <p className="font-semibold text-gray-900 text-sm">GST Portal</p>
-              <p className="text-xs text-gray-500">GSTR-2A / 2B via WhiteBooks (GSP)</p>
+              <p className="truncate text-xs text-gray-500">GSTR-2A / 2B via WhiteBooks (GSP)</p>
             </div>
-            <span className={`text-xs font-medium px-2.5 py-1 rounded-full border ${
+            <span className={`flex-shrink-0 text-xs font-medium px-2.5 py-1 rounded-full border ${
               needsReconnect
                 ? "bg-orange-50 text-orange-600 border-orange-200"
                 : "bg-gray-100 text-gray-500 border-gray-200"
@@ -520,9 +520,9 @@ export default function ConnectorsSection() {
 // ── Data row helper ──────────────────────────────────────────────────────────
 function DataRow({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
   return (
-    <div className="flex justify-between items-center px-4 py-3 bg-gray-50 rounded-xl">
-      <span className="text-xs font-medium text-gray-400 uppercase tracking-wide">{label}</span>
-      <span className={`text-sm font-semibold text-gray-900 ${mono ? "font-mono" : ""}`}>{value}</span>
+    <div className="flex flex-col gap-0.5 px-4 py-3 bg-gray-50 rounded-xl sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+      <span className="flex-shrink-0 text-xs font-medium text-gray-400 uppercase tracking-wide">{label}</span>
+      <span className={`min-w-0 break-words text-sm font-semibold text-gray-900 sm:text-right ${mono ? "font-mono" : ""}`}>{value}</span>
     </div>
   )
 }

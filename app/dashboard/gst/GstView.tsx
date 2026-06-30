@@ -112,7 +112,7 @@ export default function GstView({ returns, gstin, legalName, demo = false, demoI
     <div>
       {/* Header */}
       <Reveal>
-        <div className="mb-6 flex items-start justify-between gap-4">
+        <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
           <div className="min-w-0">
             <h1 className="text-2xl font-semibold text-gray-900">My GST</h1>
             <p className="mt-1 text-sm text-gray-500">
@@ -124,8 +124,8 @@ export default function GstView({ returns, gstin, legalName, demo = false, demoI
               </span>
             )}
           </div>
-          <div className="flex-shrink-0 text-right">
-            <p className="flex items-center justify-end gap-1.5 text-xs text-gray-400">
+          <div className="text-left sm:flex-shrink-0 sm:text-right">
+            <p className="flex items-center gap-1.5 text-xs text-gray-400 sm:justify-end">
               <span className="relative flex h-2 w-2" aria-hidden="true">
                 <span className="pulse-ring absolute inline-flex h-full w-full rounded-full bg-emerald-400" />
                 <span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" />
@@ -146,7 +146,7 @@ export default function GstView({ returns, gstin, legalName, demo = false, demoI
             <GradientPanel tone="emerald" icon={Wallet}>
               <span className="sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/50 to-transparent" aria-hidden="true" />
               <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Input credit still on the table</p>
-              <p className="mt-1 text-4xl font-semibold leading-tight tracking-tight text-emerald-900 tabular-nums">
+              <p className="mt-1 text-3xl font-semibold leading-tight tracking-tight text-emerald-900 tabular-nums sm:text-4xl">
                 <CountUp value={recoverable} />
               </p>
               <p className="mt-2 max-w-xl text-sm leading-relaxed text-emerald-800/90">
@@ -158,7 +158,7 @@ export default function GstView({ returns, gstin, legalName, demo = false, demoI
             <GradientPanel tone="emerald" icon={CheckCircle2}>
               <span className="sheen pointer-events-none absolute inset-y-0 left-0 w-1/3 bg-gradient-to-r from-transparent via-white/50 to-transparent" aria-hidden="true" />
               <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">Nothing left on the table</p>
-              <p className="mt-1 text-4xl font-semibold leading-tight tracking-tight text-emerald-900 tabular-nums">
+              <p className="mt-1 text-3xl font-semibold leading-tight tracking-tight text-emerald-900 tabular-nums sm:text-4xl">
                 <CountUp value={returns.totals.itcClaimed} format={inrCompact} />
               </p>
               <p className="mt-2 max-w-xl text-sm leading-relaxed text-emerald-800/90">
@@ -174,7 +174,7 @@ export default function GstView({ returns, gstin, legalName, demo = false, demoI
       {!allGood && (
         <Reveal delay={120}>
           <div
-            className="mb-6 flex items-start gap-4 rounded-2xl border border-amber-100 bg-gradient-to-br from-amber-50 via-amber-50/40 to-white px-6 py-5"
+            className="mb-6 flex items-start gap-3 rounded-2xl border border-amber-100 bg-gradient-to-br from-amber-50 via-amber-50/40 to-white px-4 py-4 sm:gap-4 sm:px-6 sm:py-5"
             style={{ boxShadow: KIT_CARD_SHADOW }}
           >
             <span className="mt-0.5 flex h-12 w-12 flex-shrink-0 items-center justify-center rounded-2xl bg-amber-100 ring-1 ring-amber-200/60">
@@ -199,7 +199,7 @@ export default function GstView({ returns, gstin, legalName, demo = false, demoI
           title="At a glance"
           subtitle={`The last ${months.length} months across your filings`}
         />
-        <div className="mb-8 grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <div className="mb-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {PILLARS.map((p, i) => {
             const pop = !!p.credit && showGap
             return (
@@ -234,7 +234,7 @@ export default function GstView({ returns, gstin, legalName, demo = false, demoI
       {/* Trend */}
       {chart.length > 1 && (
         <Reveal delay={300}>
-          <Card className="mb-8 p-5">
+          <Card className="mb-8 p-4 sm:p-5">
             <SectionHead
               title="Sales vs. credit"
               subtitle="Green is what you sold; amber is the tax credit waiting for you on your purchases."
@@ -297,7 +297,7 @@ function periodToLabel(p: string): string {
 function LatestMonth({ m, onOpenInvoices }: { m: GstMonth; onOpenInvoices: (p: string) => void }) {
   const recon = m.recon
   return (
-    <Card className="mb-8 bg-gradient-to-br from-gray-50 to-white p-5">
+    <Card className="mb-8 bg-gradient-to-br from-gray-50 to-white p-4 sm:p-5">
       <SectionHead
         title={`Latest month — ${m.label}`}
         action={<FiledChips m={m} />}
@@ -366,9 +366,9 @@ function MonthRow({ m, last, onOpenInvoices }: { m: GstMonth; last: boolean; onO
   return (
     <div className={last ? "" : "border-b border-gray-100"}>
       <button onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center gap-4 px-4 py-3 text-left transition-colors hover:bg-gray-50/60">
+        className="flex w-full flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 text-left transition-colors hover:bg-gray-50/60 sm:flex-nowrap sm:gap-4">
         <ChevronDown className={`h-4 w-4 flex-shrink-0 text-gray-400 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
-        <div className="w-24 flex-shrink-0">
+        <div className="w-20 flex-shrink-0 sm:w-24">
           <p className="text-sm font-medium text-gray-900">{m.label}</p>
           <p className="text-[11px] text-gray-400">FY {m.fy}</p>
         </div>
@@ -380,7 +380,7 @@ function MonthRow({ m, last, onOpenInvoices }: { m: GstMonth; last: boolean; onO
           <p className="text-xs text-gray-400">Credit available</p>
           <p className="text-sm tabular-nums text-gray-700">{m.purchases ? inrCompact(m.purchases.itcAvailable) : "—"}</p>
         </div>
-        <div className="flex flex-shrink-0 items-center gap-1.5">
+        <div className="ml-auto flex flex-shrink-0 flex-wrap items-center justify-end gap-1.5">
           {mismatch && <AlertTriangle className="h-4 w-4 text-amber-500" />}
           <FiledChips m={m} />
         </div>
@@ -388,7 +388,7 @@ function MonthRow({ m, last, onOpenInvoices }: { m: GstMonth; last: boolean; onO
 
       {open && (
         <div className="px-4 pb-4 pt-1 bg-gray-50/40">
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
             <Detail title="Sales (GSTR-1)" rows={[
               ["Taxable value", m.sales ? inr(m.sales.taxable) : "—"],
               ["Tax collected", m.sales ? inr(m.sales.tax) : "—"],
@@ -523,30 +523,30 @@ function InvoicesModal({ period, label, onClose, preloaded = null }: { period: s
   return (
     <div
       onClick={close}
-      className={`fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm transition-opacity duration-200 ${shown ? "opacity-100" : "opacity-0"}`}
+      className={`fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-black/50 backdrop-blur-sm transition-opacity duration-200 ${shown ? "opacity-100" : "opacity-0"}`}
     >
       <div
         onClick={(e) => e.stopPropagation()}
         style={{ boxShadow: "0 1px 3px rgba(16,24,40,0.05), 0 24px 60px -16px rgba(16,24,40,0.30)" }}
-        className={`bg-white rounded-3xl w-full max-w-4xl max-h-[88vh] overflow-hidden flex flex-col border border-gray-100 transition-all duration-200 ease-out ${shown ? "opacity-100 scale-100 translate-y-0" : "opacity-0 scale-95 translate-y-3"}`}
+        className={`bg-white rounded-none sm:rounded-3xl w-full h-full sm:h-auto max-w-4xl max-h-screen sm:max-h-[88vh] overflow-hidden flex flex-col border border-gray-100 transition-all duration-200 ease-out ${shown ? "opacity-100 scale-100 translate-y-0" : "opacity-0 scale-95 translate-y-3"}`}
       >
         {/* header with tab-tinted gradient */}
-        <div className={`relative px-6 pt-5 pb-4 bg-gradient-to-br ${meta.grad} to-transparent`}>
-          <button onClick={close} className="absolute top-4 right-4 p-1.5 text-gray-400 hover:text-gray-900 rounded-lg hover:bg-white/70 transition-colors"><X className="w-5 h-5" /></button>
-          <div className="flex items-center gap-2 text-[11px] font-medium text-gray-500 mb-1">
+        <div className={`relative px-4 pt-5 pb-4 sm:px-6 bg-gradient-to-br ${meta.grad} to-transparent`}>
+          <button onClick={close} className="absolute top-4 right-4 flex h-10 w-10 items-center justify-center text-gray-400 hover:text-gray-900 rounded-lg hover:bg-white/70 transition-colors"><X className="w-5 h-5" /></button>
+          <div className="flex items-center gap-2 text-[11px] font-medium text-gray-500 mb-1 pr-10">
             <span className="inline-flex items-center gap-1.5"><span className="relative flex h-2 w-2" aria-hidden="true"><span className="pulse-ring absolute inline-flex h-full w-full rounded-full bg-emerald-400" /><span className="relative inline-flex h-2 w-2 rounded-full bg-emerald-500" /></span>Live from the GST portal</span>
           </div>
-          <h2 className="text-xl font-semibold text-gray-900">Invoices · {label}</h2>
+          <h2 className="text-xl font-semibold text-gray-900 pr-10">Invoices · {label}</h2>
           <p className="text-sm text-gray-500 mt-0.5">Every sale, purchase and uploaded bill for this month — in one place.</p>
         </div>
 
         {/* tabs */}
-        <div className="flex gap-1.5 px-4 border-b border-gray-100">
+        <div className="flex gap-1.5 px-4 border-b border-gray-100 overflow-x-auto">
           {(Object.keys(TAB_META) as TabKey[]).map((k) => {
             const m = TAB_META[k]; const active = tab === k; const n = data?.counts[k] ?? 0
             return (
               <button key={k} onClick={() => setTab(k)}
-                className={`group inline-flex items-center gap-1.5 px-3 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${
+                className={`group inline-flex flex-shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-2.5 text-sm font-medium border-b-2 -mb-px transition-colors ${
                   active ? "border-gray-900 text-gray-900" : "border-transparent text-gray-400 hover:text-gray-700"}`}>
                 <m.Icon className="w-4 h-4" /> {m.label}
                 <span className={`text-[11px] min-w-[18px] text-center px-1.5 py-0.5 rounded-full transition-colors ${active ? m.chip : "bg-gray-100 text-gray-500 group-hover:bg-gray-200"}`}>{n}</span>

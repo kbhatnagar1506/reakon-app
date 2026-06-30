@@ -70,6 +70,7 @@ export default function OverviewBreakdown({
           className="overflow-hidden rounded-2xl border border-gray-100 bg-white"
           style={{ boxShadow: SOFT_SHADOW }}
         >
+          <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-gray-100 text-left text-xs font-medium uppercase tracking-wide text-gray-500">
@@ -90,6 +91,7 @@ export default function OverviewBreakdown({
               ))}
             </tbody>
           </table>
+          </div>
         </div>
       )}
 

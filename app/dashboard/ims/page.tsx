@@ -19,7 +19,7 @@ export default async function ImsPage() {
 
   if (!gstActive || !inbox) {
     return (
-      <div className="p-8 max-w-5xl">
+      <div className="p-4 sm:p-6 lg:p-8 max-w-5xl">
         <Reveal>
           <h1 className="text-2xl font-semibold text-gray-900">Invoice Management (IMS)</h1>
           <p className="mt-1 text-sm text-gray-500">
@@ -43,7 +43,7 @@ export default async function ImsPage() {
   }
 
   return (
-    <div className="p-8 max-w-6xl">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-6xl">
       <ImsView inbox={inbox} />
     </div>
   )

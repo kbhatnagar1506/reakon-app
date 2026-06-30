@@ -154,7 +154,8 @@ export default function ItcOverviewSection({ initial, eligible, demo = false, ba
 
           {/* Recent periods preview (top 3) + link to full tracking */}
           <Card interactive className="overflow-hidden">
-            <table className="w-full text-sm">
+            <div className="overflow-x-auto">
+            <table className="w-full min-w-[20rem] text-sm">
               <thead>
                 <tr className="border-b border-gray-100 text-left text-xs font-medium uppercase tracking-wide text-gray-500">
                   <th className="px-5 py-3">Period</th>
@@ -172,6 +173,7 @@ export default function ItcOverviewSection({ initial, eligible, demo = false, ba
                 ))}
               </tbody>
             </table>
+            </div>
             <Link href={`${basePath}/credit`}
               className="group flex items-center justify-center gap-1.5 border-t border-gray-100 px-5 py-3 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50 hover:text-black">
               View full ITC tracking <ArrowRight className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5" />

@@ -19,7 +19,7 @@ export default async function ReconcilePage() {
 
   if (!gstActive || !view) {
     return (
-      <div className="p-8 max-w-5xl">
+      <div className="p-4 sm:p-6 lg:p-8 max-w-5xl">
         <Reveal>
           <h1 className="text-2xl font-semibold text-gray-900">Reconciliation</h1>
           <p className="mt-1 text-sm text-gray-500">
@@ -44,7 +44,7 @@ export default async function ReconcilePage() {
   }
 
   return (
-    <div className="p-8 max-w-5xl">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl">
       <ReconcileView view={view} />
     </div>
   )

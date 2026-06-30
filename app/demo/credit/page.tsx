@@ -6,7 +6,7 @@ import { demoCreditData, demoCreditHistory, demoGstin, demoFilingStatus, demoUnc
 
 export default function DemoCreditPage() {
   return (
-    <div className="p-8 max-w-6xl">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-6xl">
       <ComplianceBanner filing={demoFilingStatus} />
       <UnclaimedItcSection unclaimed={demoUnclaimed} />
       <CreditDashboard data={demoCreditData} history={demoCreditHistory} gstin={demoGstin} demo />

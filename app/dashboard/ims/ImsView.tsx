@@ -213,7 +213,7 @@ export default function ImsView({ inbox, demo = false }: { inbox: ImsInbox; demo
     <div className="pb-28">
       {/* Header */}
       <Reveal>
-        <div className="flex items-start justify-between gap-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
           <div>
             <h1 className="text-2xl font-semibold text-gray-900">Invoice Management (IMS)</h1>
             <p className="mt-1 max-w-2xl text-sm text-gray-500">
@@ -224,7 +224,7 @@ export default function ImsView({ inbox, demo = false }: { inbox: ImsInbox; demo
           <button
             onClick={handleSync}
             disabled={syncing}
-            className="group flex-shrink-0 inline-flex items-center gap-2 text-sm font-medium px-4 h-10 rounded-lg border border-gray-200 bg-white text-gray-700 transition-all duration-200 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900 disabled:opacity-50"
+            className="group w-full sm:w-auto flex-shrink-0 inline-flex items-center justify-center sm:justify-start gap-2 text-sm font-medium px-4 h-10 rounded-lg border border-gray-200 bg-white text-gray-700 transition-all duration-200 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-900 disabled:opacity-50"
             style={{ boxShadow: CARD_SHADOW }}
           >
             {syncing
@@ -257,7 +257,7 @@ export default function ImsView({ inbox, demo = false }: { inbox: ImsInbox; demo
           calm emerald when the inbox is quiet. Carries the deemed-acceptance copy. */}
       <Reveal delay={90} className="mt-5">
         <div
-          className={`relative overflow-hidden rounded-3xl border bg-gradient-to-br to-white px-7 py-6 ${heroTone.border} ${heroTone.from} ${heroTone.via}`}
+          className={`relative overflow-hidden rounded-3xl border bg-gradient-to-br to-white px-5 py-5 sm:px-7 sm:py-6 ${heroTone.border} ${heroTone.from} ${heroTone.via}`}
           style={{ boxShadow: CARD_SHADOW }}
         >
           <span className={`pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full blur-3xl ${heroTone.glow}`} aria-hidden="true" />
@@ -328,10 +328,10 @@ export default function ImsView({ inbox, demo = false }: { inbox: ImsInbox; demo
       {c.queued > 0 && (
         <Reveal delay={180} className="mt-4">
           <div
-            className="flex items-center gap-3 px-5 py-4 rounded-2xl bg-blue-50 border border-blue-200"
+            className="flex flex-col items-start gap-3 px-5 py-4 rounded-2xl bg-blue-50 border border-blue-200 sm:flex-row sm:items-center"
             style={{ boxShadow: CARD_SHADOW }}
           >
-            <Clock className="w-5 h-5 text-blue-500 flex-shrink-0" />
+            <Clock className="w-5 h-5 text-blue-500 flex-shrink-0 hidden sm:block" />
             <div className="text-sm text-blue-900 flex-1">
               <span className="font-semibold tabular-nums">{c.queued}</span> choice{c.queued === 1 ? "" : "s"} queued —
               pushed to the portal at the next daily sync, or send them now.
@@ -339,7 +339,7 @@ export default function ImsView({ inbox, demo = false }: { inbox: ImsInbox; demo
             <button
               onClick={handlePush}
               disabled={pushing}
-              className="group flex-shrink-0 inline-flex items-center gap-2 text-sm font-semibold px-4 h-9 rounded-lg bg-blue-600 text-white transition-all duration-200 hover:bg-blue-700 disabled:opacity-50"
+              className="group w-full sm:w-auto flex-shrink-0 inline-flex items-center justify-center sm:justify-start gap-2 text-sm font-semibold px-4 h-9 rounded-lg bg-blue-600 text-white transition-all duration-200 hover:bg-blue-700 disabled:opacity-50"
             >
               {pushing
                 ? <Loader2 className="w-4 h-4 animate-spin" />
@@ -401,7 +401,7 @@ export default function ImsView({ inbox, demo = false }: { inbox: ImsInbox; demo
         />
 
         {/* Status filter segmented control */}
-        <div className="mb-4 inline-flex rounded-lg border border-gray-200 bg-white overflow-hidden" style={{ boxShadow: CARD_SHADOW }}>
+        <div className="mb-4 flex flex-wrap rounded-lg border border-gray-200 bg-white overflow-hidden" style={{ boxShadow: CARD_SHADOW }}>
           {([
             ["all", "All"], ["needs_action", "Awaiting"], ["accepted", "Accepted"], ["pending", "Pending"], ["rejected", "Rejected"],
           ] as [StatusFilter, string][]).map(([key, label]) => (
@@ -441,9 +441,9 @@ export default function ImsView({ inbox, demo = false }: { inbox: ImsInbox; demo
 
       {/* Sticky submit bar */}
       {stagedCount > 0 && (
-        <div className="fixed bottom-0 left-0 right-0 z-20 flex justify-center px-4 pb-4 pointer-events-none">
+        <div className="fixed bottom-0 left-0 right-0 z-20 flex justify-center px-4 pb-4 pointer-events-none [padding-bottom:calc(1rem+env(safe-area-inset-bottom))]">
           <div
-            className="reveal pointer-events-auto flex items-center gap-4 bg-gray-900 text-white rounded-2xl pl-5 pr-3 py-3"
+            className="reveal pointer-events-auto flex flex-wrap items-center justify-center gap-x-2 gap-y-2 sm:gap-x-4 bg-gray-900 text-white rounded-2xl px-3 py-3 sm:pl-5 sm:pr-3 max-w-[calc(100vw-2rem)]"
             style={{ boxShadow: "0 10px 40px -8px rgba(0,0,0,0.45)" }}
           >
             <span className="flex items-center gap-2 text-sm">
@@ -498,7 +498,7 @@ function Row({
 
   return (
     <div
-      className={`reveal flex items-center gap-4 px-5 py-3.5 ${isLast ? "" : "border-b border-gray-50"} transition-colors ${
+      className={`reveal flex flex-wrap items-center gap-x-4 gap-y-3 px-4 py-3.5 sm:flex-nowrap sm:px-5 ${isLast ? "" : "border-b border-gray-50"} transition-colors ${
         changed ? "bg-amber-50/50" : queued ? "bg-blue-50/30" : settled ? "bg-gray-50/30 hover:bg-gray-50/60" : "hover:bg-gray-50/70"
       }`}
       style={{ animationDelay: `${Math.min(index, 12) * 60}ms` }}
@@ -562,15 +562,16 @@ function Row({
       </div>
 
       {/* Action segment */}
-      <div className="flex-shrink-0 inline-flex rounded-lg border border-gray-200 overflow-hidden">
+      <div className="flex-shrink-0 inline-flex rounded-lg border border-gray-200 overflow-hidden ml-auto sm:ml-0">
         {ACTIONS.map(({ code, label, icon: Icon, on, off }) => {
           const active = effective === code
           return (
             <button
               key={code}
               title={label}
+              aria-label={label}
               onClick={() => onStage(it, code)}
-              className={`inline-flex items-center justify-center w-9 h-8 border-l first:border-l-0 border-gray-200 transition-colors ${active ? on : `bg-white ${off}`}`}
+              className={`inline-flex items-center justify-center w-10 h-10 sm:w-9 sm:h-8 border-l first:border-l-0 border-gray-200 transition-colors ${active ? on : `bg-white ${off}`}`}
             >
               <Icon className="w-4 h-4" />
             </button>
@@ -625,9 +626,9 @@ function ConfirmModal({
   }, [changes])
 
   return (
-    <div className="fixed inset-0 z-30 flex items-center justify-center p-4 bg-black/40" onClick={onCancel}>
+    <div className="fixed inset-0 z-30 flex items-center justify-center p-0 sm:p-4 bg-black/40" onClick={onCancel}>
       <div
-        className="reveal w-full max-w-lg bg-white rounded-2xl overflow-hidden flex flex-col max-h-[85vh]"
+        className="reveal w-full sm:max-w-lg bg-white rounded-none sm:rounded-2xl overflow-hidden flex flex-col h-full sm:h-auto max-h-screen sm:max-h-[85vh]"
         style={{ boxShadow: "0 24px 60px -12px rgba(0,0,0,0.5)" }}
         onClick={(e) => e.stopPropagation()}
       >

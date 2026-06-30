@@ -19,7 +19,7 @@ export default async function VendorsPage() {
 
   if (!gstActive || !view) {
     return (
-      <div className="p-8 max-w-2xl">
+      <div className="p-4 sm:p-6 lg:p-8 max-w-2xl">
         <Reveal>
           <div className="mb-5">
             <h1 className="text-2xl font-semibold text-gray-900">Vendors</h1>
@@ -47,7 +47,7 @@ export default async function VendorsPage() {
   }
 
   return (
-    <div className="p-8 max-w-5xl">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl">
       <VendorsView view={view} />
     </div>
   )
