@@ -114,12 +114,28 @@ function NudgeButton({ v }: { v: VendorRow }) {
   const [err, setErr] = useState<string | null>(null)
   const toast = useToast()
 
+  const nudgeCount = v.contact?.nudgeCount ?? 0
+
   if (!v.reprInvoiceNo) return null
   if (v.contact?.optedOut) return <span className="text-[11px] text-gray-400">opted out</span>
+  // Escalation exhausted: 3 reminders sent, still holding up credit, no useful reply.
+  if (nudgeCount >= 3 && v.contact?.replyIntent !== "filed" && phase !== "sent") {
+    return (
+      <span
+        className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-xs font-medium text-gray-500"
+        title="Reminded 3 times over 3 weeks with no filing — this one likely needs a phone call."
+      >
+        <Ban className="h-3.5 w-3.5" /> No response ×3
+      </span>
+    )
+  }
   if (phase === "sent") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-100 bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-700">
-        <Check className="h-3.5 w-3.5" /> Reminded
+      <span
+        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-100 bg-emerald-50 px-2.5 py-1.5 text-xs font-medium text-emerald-700"
+        title={nudgeCount > 1 ? `Auto-reminded ${nudgeCount} times so far` : undefined}
+      >
+        <Check className="h-3.5 w-3.5" /> Reminded{nudgeCount > 1 ? ` ×${nudgeCount}` : ""}
       </span>
     )
   }

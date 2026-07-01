@@ -6,10 +6,17 @@
 import { createServerClient } from "@/lib/supabase/server"
 import { normGstin, classifyVendorReply } from "@/lib/gemini"
 import { sendVendorReminder, sendMessage, sendOwnerReplyAlert } from "@/lib/whatsapp"
-import { upsertVendorContact } from "@/lib/gst/vendors"
+import { upsertVendorContact, getVendors, vendorKey } from "@/lib/gst/vendors"
 
 // Don't re-nudge the same vendor inside this window (anti-spam + WhatsApp quality).
 const RATE_LIMIT_DAYS = 7
+
+// Escalation stops after this many total reminders (manual first nudge = 1).
+const MAX_NUDGES = 3
+
+// Reply intents where continued nudging is counterproductive — the vendor either
+// says it's done or is actively disputing (needs a human, not another reminder).
+const STOP_INTENTS = new Set(["filed", "dispute"])
 
 export type NudgeResult =
   | { ok: true; sid: string }
@@ -147,4 +154,111 @@ export async function handleVendorReply(opts: { fromWaPhone: string; body: strin
 
   console.log(`[handleVendorReply] vendor=${vc.id} intent=${cls.intent}`)
   return { handled: true }
+}
+
+// ---- Escalation ------------------------------------------------------------
+
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+/** ISO/date string → "12 May 2026" (matches the approved reminder template sample). */
+function fmtReminderDate(s: string | null): string {
+  if (!s) return ""
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s)
+  if (m) return `${Number(m[3])} ${MON[Number(m[2]) - 1]} ${m[1]}`
+  const d = new Date(s)
+  return isNaN(d.getTime()) ? "" : `${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()}`
+}
+
+export interface EscalationReport {
+  users: number
+  eligible: number       // contacts that qualified for a re-nudge
+  reNudged: number       // reminders actually sent
+  resolved: number       // vendors whose credit landed since last nudge (no re-nudge)
+  exhausted: number      // contacts already at MAX_NUDGES (given up)
+  skipped: number        // rate-limited / opted-out / no repr invoice
+}
+
+/**
+ * Daily escalation pass. Re-nudges vendors who were reminded 7+ days ago and are
+ * still holding up credit, up to MAX_NUDGES total. Stops when: the credit landed
+ * (vendor no longer at-risk), the vendor said they filed / is disputing, or the
+ * cap is reached. Runs off vendor_contacts state + fresh reconciliation — no new
+ * schema. Safe to run daily; the 7-day per-vendor rate limit paces the sends.
+ */
+export async function escalateNudges(): Promise<EscalationReport> {
+  const supabase = createServerClient()
+  const report: EscalationReport = { users: 0, eligible: 0, reNudged: 0, resolved: 0, exhausted: 0, skipped: 0 }
+
+  const cutoff = new Date(Date.now() - RATE_LIMIT_DAYS * 86_400_000).toISOString()
+
+  // Contacts that already had at least one nudge and are due for the next one.
+  const { data: contacts } = await supabase
+    .from("vendor_contacts")
+    .select("id, user_id, vendor_gstin, vendor_name, phone, opted_out, last_nudged_at, nudge_count, reply_intent")
+    .gte("nudge_count", 1)
+    .eq("opted_out", false)
+    .not("phone", "is", null)
+    .lte("last_nudged_at", cutoff)
+
+  if (!contacts?.length) return report
+
+  // Group eligible contacts by user so we only build each vendor view once.
+  const byUser = new Map<string, typeof contacts>()
+  for (const c of contacts) {
+    const intent = (c.reply_intent as string) ?? null
+    if (intent && STOP_INTENTS.has(intent)) { report.skipped++; continue }
+    if (Number(c.nudge_count) >= MAX_NUDGES) { report.exhausted++; continue }
+    const uid = c.user_id as string
+    if (!byUser.has(uid)) byUser.set(uid, [])
+    byUser.get(uid)!.push(c)
+  }
+
+  for (const [userId, userContacts] of byUser) {
+    report.users++
+
+    // Legal name for the "on behalf of {{2}}" template slot.
+    const { data: user } = await supabase
+      .from("users")
+      .select("legal_name, name")
+      .eq("id", userId)
+      .maybeSingle()
+    const yourLegalName = (user?.legal_name as string) || (user?.name as string) || "your business"
+
+    // Fresh reconciliation view → which vendors are STILL at risk, with a repr invoice.
+    let atRiskByKey: Map<string, { reprInvoiceNo: string | null; reprInvoiceDate: string | null }>
+    try {
+      const view = await getVendors(userId)
+      atRiskByKey = new Map(
+        view.vendors
+          .filter((v) => v.status === "at_risk" && v.reprInvoiceNo)
+          .map((v) => [v.key, { reprInvoiceNo: v.reprInvoiceNo, reprInvoiceDate: v.reprInvoiceDate }]),
+      )
+    } catch (e) {
+      console.error(`[escalateNudges] getVendors failed user=${userId}:`, e instanceof Error ? e.message : e)
+      continue
+    }
+
+    for (const c of userContacts) {
+      report.eligible++
+      const key = vendorKey((c.vendor_gstin as string) ?? null, (c.vendor_name as string) ?? "")
+      const atRisk = atRiskByKey.get(key)
+      if (!atRisk) { report.resolved++; continue }   // credit landed since last nudge — leave them be
+
+      const res = await nudgeVendor({
+        userId,
+        vendorGstin: (c.vendor_gstin as string) ?? null,
+        vendorName: (c.vendor_name as string) ?? "Vendor",
+        invoiceNo: atRisk.reprInvoiceNo!,
+        invoiceDate: fmtReminderDate(atRisk.reprInvoiceDate),
+        yourLegalName,
+      })
+      if (res.ok) report.reNudged++
+      else report.skipped++
+    }
+  }
+
+  console.log(
+    `[escalateNudges] users=${report.users} eligible=${report.eligible} reNudged=${report.reNudged} ` +
+    `resolved=${report.resolved} exhausted=${report.exhausted} skipped=${report.skipped}`,
+  )
+  return report
 }
