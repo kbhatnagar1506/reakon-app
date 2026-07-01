@@ -12,6 +12,7 @@ import CoveredVerdict from "./_components/CoveredVerdict"
 import NeedsYouList from "./_components/NeedsYouList"
 import OverviewBreakdown from "./_components/OverviewBreakdown"
 import LatestBills from "./_components/LatestBills"
+import OnboardingChecklist from "./_components/OnboardingChecklist"
 import Link from "next/link"
 import { Plug, ShieldAlert } from "lucide-react"
 
@@ -25,13 +26,23 @@ export default async function DashboardPage() {
   const session = await getSession(token)
 
   const supabase = createServerClient()
-  const [, conn] = await Promise.all([
+  const [{ data: user }, conn, billCountRes] = await Promise.all([
     supabase.from("users").select("phone, email, name, role").eq("id", session!.user_id).single(),
     getConnectionView(session!.user_id).catch(() => null),
+    // Total bills forwarded (any status, not soft-deleted) — drives onboarding step 2.
+    supabase
+      .from("documents")
+      .select("id", { count: "exact", head: true })
+      .eq("user_id", session!.user_id)
+      .is("deleted_at", null),
   ])
 
   const gstActive  = conn?.status === "active"
   const gstExpired = conn?.status === "expired"
+  const billCount  = billCountRes.count ?? 0
+
+  // Onboarding is complete once GST is connected AND at least one bill exists.
+  const onboarded = gstActive && billCount > 0
 
   const [verdict, latestBills] = gstActive
     ? await Promise.all([
@@ -50,8 +61,19 @@ export default async function DashboardPage() {
     <div className="p-4 sm:p-6 lg:p-8 max-w-6xl">
       <h1 className="text-2xl font-semibold text-gray-900 mb-6">Overview</h1>
 
-      {/* GST connect banner — hidden once active */}
-      {!gstActive && (
+      {/* New-user onboarding — until GST is connected AND a first bill is in.
+          Skipped when the session is merely expired (that's the reconnect banner below). */}
+      {!onboarded && !gstExpired && (
+        <OnboardingChecklist
+          gstConnected={gstActive}
+          billsCaptured={billCount}
+          waNumber={process.env.TWILIO_WHATSAPP_NUMBER ?? null}
+          userName={user?.name ?? null}
+        />
+      )}
+
+      {/* GST reconnect banner — only for an expired session (never-connected is covered by onboarding above) */}
+      {gstExpired && (
         <div
           className={`mb-6 rounded-xl border flex items-start gap-4 px-5 py-4 ${
             gstExpired

@@ -10,6 +10,7 @@ import {
   GradientPanel,
   CountUp,
 } from "@/app/dashboard/_components/ui"
+import { useToast } from "@/app/dashboard/_components/Toast"
 
 type VendorStatus = "at_risk" | "blocked" | "unbooked_only" | "ok"
 interface VendorContact {
@@ -44,6 +45,14 @@ interface VendorRow {
 interface VendorsView {
   vendors: VendorRow[]
   totals: { vendors: number; atRiskVendors: number; atRiskTax: number; atRiskInvoices: number; blockedTax: number }
+}
+
+// Human-readable copy for the nudge API's failure reasons.
+const REASON_LABEL: Record<string, string> = {
+  no_phone:     "No WhatsApp number on file for this vendor.",
+  opted_out:    "This vendor opted out of reminders.",
+  rate_limited: "Already reminded in the last 7 days.",
+  not_found:    "Couldn't find this vendor's contact record.",
 }
 
 const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -103,6 +112,7 @@ function NudgeButton({ v }: { v: VendorRow }) {
   const [phase, setPhase] = useState<"idle" | "input" | "sending" | "sent">(recentlyNudged ? "sent" : "idle")
   const [phone, setPhone] = useState("")
   const [err, setErr] = useState<string | null>(null)
+  const toast = useToast()
 
   if (!v.reprInvoiceNo) return null
   if (v.contact?.optedOut) return <span className="text-[11px] text-gray-400">opted out</span>
@@ -132,11 +142,19 @@ function NudgeButton({ v }: { v: VendorRow }) {
         }),
       })
       const body = await res.json().catch(() => ({}))
-      if (res.ok && body.ok) setPhase("sent")
-      else { setErr(body.error ?? "Failed"); setPhase(hasPhone ? "idle" : "input") }
+      if (res.ok && body.ok) {
+        setPhase("sent")
+        toast.success("Reminder sent", `${v.name} was nudged to file on WhatsApp.`)
+      } else {
+        const reason = REASON_LABEL[body.reason as string] ?? body.error ?? "Failed"
+        setErr(reason)
+        setPhase(hasPhone ? "idle" : "input")
+        toast.error("Couldn't send reminder", reason)
+      }
     } catch {
       setErr("Network error")
       setPhase(hasPhone ? "idle" : "input")
+      toast.error("Network error", "Couldn't reach the server — try again.")
     }
   }
 

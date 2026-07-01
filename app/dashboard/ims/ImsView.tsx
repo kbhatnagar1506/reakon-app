@@ -10,6 +10,7 @@ import { inr } from "@/lib/format"
 import {
   CARD_SHADOW as KIT_CARD_SHADOW, Reveal, StatTile, SectionHead,
 } from "@/app/dashboard/_components/ui"
+import { useToast } from "@/app/dashboard/_components/Toast"
 
 type ActionCode = "A" | "R" | "P"
 type StatusFilter = "all" | "needs_action" | "accepted" | "rejected" | "pending"
@@ -67,6 +68,7 @@ function isLateFiled(docDate?: string | null, rtnprd?: string | null): boolean {
 
 export default function ImsView({ inbox, demo = false }: { inbox: ImsInbox; demo?: boolean }) {
   const router = useRouter()
+  const toast = useToast()
   const [staged, setStaged] = useState<Record<string, ActionCode>>({})
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all")
   const [sectionFilter, setSectionFilter] = useState<string>("all")
@@ -129,9 +131,12 @@ export default function ImsView({ inbox, demo = false }: { inbox: ImsInbox; demo
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Sync failed.")
       setBanner({ kind: "success", text: `Synced ${data.persisted ?? 0} invoices from your IMS inbox.` })
+      toast.success("IMS inbox synced", `${data.persisted ?? 0} invoices pulled from the portal.`)
       router.refresh()
     } catch (e) {
-      setBanner({ kind: "error", text: e instanceof Error ? e.message : "Sync failed." })
+      const msg = e instanceof Error ? e.message : "Sync failed."
+      setBanner({ kind: "error", text: msg })
+      toast.error("Sync failed", msg)
     } finally {
       setSyncing(false)
     }
@@ -146,19 +151,28 @@ export default function ImsView({ inbox, demo = false }: { inbox: ImsInbox; demo
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Push failed.")
       if (data.state === "done") {
-        setBanner(data.pushed > 0
-          ? { kind: "success", text: `Pushed ${data.pushed} choice${data.pushed === 1 ? "" : "s"} to the GST portal.` }
-          : { kind: "info", text: "Your choices are already reflected on the portal." })
+        if (data.pushed > 0) {
+          setBanner({ kind: "success", text: `Pushed ${data.pushed} choice${data.pushed === 1 ? "" : "s"} to the GST portal.` })
+          toast.success("Pushed to GST portal", `${data.pushed} choice${data.pushed === 1 ? "" : "s"} confirmed on the portal.`)
+        } else {
+          setBanner({ kind: "info", text: "Your choices are already reflected on the portal." })
+          toast.info("Already up to date", "Your choices are already on the portal.")
+        }
       } else if (data.state === "timeout") {
         setBanner({ kind: "info", text: "Submitted — the portal is still confirming. Re-sync in a moment to verify." })
+        toast.info("Portal still confirming", "Re-sync in a moment to verify.")
       } else if (data.state === "error") {
         setBanner({ kind: "error", text: `The portal rejected ${data.failed} choice${data.failed === 1 ? "" : "s"}.` })
+        toast.error("Portal rejected some choices", `${data.failed} choice${data.failed === 1 ? "" : "s"} failed.`)
       } else {
         setBanner({ kind: "info", text: "Nothing queued to push." })
+        toast.info("Nothing to push", "No queued choices.")
       }
       router.refresh()
     } catch (e) {
-      setBanner({ kind: "error", text: e instanceof Error ? e.message : "Push failed." })
+      const msg = e instanceof Error ? e.message : "Push failed."
+      setBanner({ kind: "error", text: msg })
+      toast.error("Push failed", msg)
     } finally {
       setPushing(false)
     }
@@ -187,11 +201,14 @@ export default function ImsView({ inbox, demo = false }: { inbox: ImsInbox; demo
         kind: "success",
         text: `Saved ${n} choice${n === 1 ? "" : "s"}. Reakon pushes these to the portal at the next daily sync — or hit “Push to portal now”.`,
       })
+      toast.success(`Saved ${n} choice${n === 1 ? "" : "s"}`, "Pushed at the next daily sync, or push now.")
       setStaged({})
       setConfirmOpen(false)
       router.refresh()
     } catch (e) {
-      setBanner({ kind: "error", text: e instanceof Error ? e.message : "Save failed." })
+      const msg = e instanceof Error ? e.message : "Save failed."
+      setBanner({ kind: "error", text: msg })
+      toast.error("Save failed", msg)
       setConfirmOpen(false)
     } finally {
       setSubmitting(false)

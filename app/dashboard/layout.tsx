@@ -5,6 +5,7 @@ import { redirect } from "next/navigation"
 import { getSession } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
 import Sidebar from "./Sidebar"
+import { ToastProvider } from "./_components/Toast"
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const cookieStore = await cookies()
@@ -24,14 +25,16 @@ export default async function DashboardLayout({ children }: { children: React.Re
   if (!user) redirect("/")
 
   return (
-    <div className="flex min-h-screen font-sans" style={{ backgroundColor: "#fafafa" }}>
-      <Sidebar user={user} />
-      <div
-        className="flex-1 min-w-0 overflow-auto pt-14 lg:pt-0"
-        style={{ background: "radial-gradient(720px 340px at 100% 0%, rgba(16,185,129,0.05), transparent 60%), linear-gradient(180deg, #fafafa 0%, #ffffff 55%)" }}
-      >
-        {children}
+    <ToastProvider>
+      <div className="flex min-h-screen font-sans" style={{ backgroundColor: "#fafafa" }}>
+        <Sidebar user={user} />
+        <div
+          className="flex-1 min-w-0 overflow-auto pt-14 lg:pt-0"
+          style={{ background: "radial-gradient(720px 340px at 100% 0%, rgba(16,185,129,0.05), transparent 60%), linear-gradient(180deg, #fafafa 0%, #ffffff 55%)" }}
+        >
+          {children}
+        </div>
       </div>
-    </div>
+    </ToastProvider>
   )
 }
