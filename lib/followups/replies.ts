@@ -114,7 +114,7 @@ function imsActionLabel(cmd: ImsActionCode): string {
   return cmd === "A" ? "Accepted" : cmd === "R" ? "Rejected" : "Pended"
 }
 
-async function execImsReview(userId: string, pending: PendingAction, text: string): Promise<string> {
+async function execImsReview(userId: string, pending: PendingAction, text: string): Promise<string | null> {
   const rawInvoices = (pending.payload?.invoices ?? []) as Array<{ n: number; id: string; name: string; itc: number }>
   if (!rawInvoices.length) return "No pending invoices found — looks like you're all caught up!"
 
@@ -126,7 +126,8 @@ async function execImsReview(userId: string, pending: PendingAction, text: strin
 
   const match = t.match(/^([ARP])\s*(.*)$/)
   if (!match) {
-    return `Didn't catch that.\n\nReply A (accept all), R (reject all), P (pend all), or A 1,3 for specific ones. Reply 0 to skip.`
+    // Not an IMS command — let the caller fall through to the Q&A assistant.
+    return null
   }
 
   const cmd = match[1] as ImsActionCode
@@ -188,9 +189,12 @@ export async function handlePendingReply(opts: {
   if (!pending) return null
 
   // IMS review uses direct command parsing — no Gemini intent needed.
+  // Return null (fall through to Q&A) if the text isn't an IMS command so
+  // regular questions don't get swallowed while a digest is pending.
   if (pending.action_type === "ims_review") {
-    await clearPendingAction(userId)
-    return execImsReview(userId, pending, text)
+    const imsReply = await execImsReview(userId, pending, text)
+    if (imsReply !== null) await clearPendingAction(userId)
+    return imsReply
   }
 
   const intent = await classifyReplyIntent(text, OFFER_DESC[pending.action_type])

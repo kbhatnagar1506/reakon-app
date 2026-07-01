@@ -1,13 +1,13 @@
 // IMS-over-WhatsApp — after the daily IMS sync, notify the account owner about
 // invoices that still need an Accept / Reject / Pending decision.
 //
-// Sends free-form (not a template) so it ONLY fires when the user is inside
-// their 24h WhatsApp session window (they texted us in the last 23h). Outside
-// that window the notification is skipped — the dashboard is the fallback.
-// The pending action is stored with a 24h TTL so the user has time to reply.
+// Inside 24h session window → free-form digest with full numbered list.
+// Outside window (or first contact of the day) → approved template that just
+// surfaces the count + ITC at stake, with "Reply LIST" CTA. The user's LIST
+// reply then triggers buildImsDigestForUser() (always in-window at that point).
 
 import { createServerClient } from "@/lib/supabase/server"
-import { sendMessage } from "@/lib/whatsapp"
+import { sendMessage, sendImsDigestTemplate } from "@/lib/whatsapp"
 import { setPendingAction, IMS_REVIEW_TTL_MS } from "@/lib/followups/state"
 import { inr } from "@/lib/format"
 
@@ -114,9 +114,15 @@ export async function buildImsDigestForUser(userId: string): Promise<string> {
 
 /**
  * After an IMS sync, notify the user about invoices still needing a decision.
- * No-ops when: no pending invoices, user outside the 24h session window, or no phone.
+ *
+ * In-window  → free-form numbered digest (user can reply A/R/P immediately).
+ * Out-of-window → approved template (count + ITC at stake, "Reply LIST" CTA).
+ *                 User replies LIST → triggers buildImsDigestForUser() in the
+ *                 inbound handler, which is always in-window at that point.
+ *
+ * No-ops when: no pending invoices, no phone.
  */
-export async function maybeSendImsDigest(userId: string): Promise<{ sent: boolean; reason?: string }> {
+export async function maybeSendImsDigest(userId: string): Promise<{ sent: boolean; reason?: string; mode?: string }> {
   const supabase = createServerClient()
 
   const { data: invoices } = await supabase
@@ -129,9 +135,6 @@ export async function maybeSendImsDigest(userId: string): Promise<{ sent: boolea
 
   if (!invoices?.length) return { sent: false, reason: "no_pending" }
 
-  const inWindow = await isInSessionWindow(userId)
-  if (!inWindow) return { sent: false, reason: "outside_session_window" }
-
   const { data: user } = await supabase
     .from("users")
     .select("phone")
@@ -140,24 +143,38 @@ export async function maybeSendImsDigest(userId: string): Promise<{ sent: boolea
   if (!user?.phone) return { sent: false, reason: "no_phone" }
 
   const typedInvoices = invoices as PendingInvoice[]
+  const totalItcAmount = typedInvoices.reduce((s, inv) => s + totalItc(inv), 0)
 
-  // Store a numbered index in the payload so replies can reference invoices by position.
-  const indexedInvoices = typedInvoices.map((inv, i) => ({
-    n: i + 1,
-    id: inv.id,
-    name: inv.supplier_name ?? "Unknown",
-    itc: totalItc(inv),
-  }))
+  const inWindow = await isInSessionWindow(userId)
 
-  await setPendingAction(userId, {
-    action_type: "ims_review",
-    document_id: null,
-    payload: { invoices: indexedInvoices },
-    ttlMs: IMS_REVIEW_TTL_MS,
+  if (inWindow) {
+    // Store numbered index so reply can reference invoices by position.
+    const indexedInvoices = typedInvoices.map((inv, i) => ({
+      n: i + 1,
+      id: inv.id,
+      name: inv.supplier_name ?? "Unknown",
+      itc: totalItc(inv),
+    }))
+    await setPendingAction(userId, {
+      action_type: "ims_review",
+      document_id: null,
+      payload: { invoices: indexedInvoices },
+      ttlMs: IMS_REVIEW_TTL_MS,
+    })
+    const body = buildImsDigestMessage(typedInvoices)
+    await sendMessage({ phone: user.phone as string, body, userId })
+    console.log(`[ims-whatsapp] free-form digest sent user=${userId} invoices=${invoices.length}`)
+    return { sent: true, mode: "freeform" }
+  }
+
+  // Outside session window — send the approved template (no pending action stored yet;
+  // the "LIST" reply from the user opens the window and stores it then).
+  await sendImsDigestTemplate({
+    phone: user.phone as string,
+    invoiceCount: invoices.length,
+    itcAmount: totalItcAmount,
+    userId,
   })
-
-  const body = buildImsDigestMessage(typedInvoices)
-  await sendMessage({ phone: user.phone as string, body, userId })
-  console.log(`[ims-whatsapp] digest sent user=${userId} invoices=${invoices.length}`)
-  return { sent: true }
+  console.log(`[ims-whatsapp] template digest sent user=${userId} invoices=${invoices.length} itc=${totalItcAmount}`)
+  return { sent: true, mode: "template" }
 }

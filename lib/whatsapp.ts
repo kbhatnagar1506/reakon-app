@@ -171,6 +171,45 @@ export async function sendOwnerReplyAlert(opts: {
   return msg.sid
 }
 
+// Approved IMS digest template — notifies the account owner about pending IMS
+// invoices regardless of the 24h session window.
+// Body: 🧾 {{1}} IMS invoice(s) need your decision — ₹{{2}} ITC at stake.
+// {{1}} = count (e.g. "5") · {{2}} = amount WITHOUT ₹ prefix (template provides it)
+const IMS_DIGEST_SID = process.env.TWILIO_IMS_DIGEST_SID ?? "HX10207a45d3c3cb42ef462fe4a0f201a4"
+
+export async function sendImsDigestTemplate(opts: {
+  phone: string
+  invoiceCount: number
+  itcAmount: number   // raw number — formatted internally
+  userId?: string | null
+}): Promise<string> {
+  const to = waAddress(opts.phone)
+  // Template already has ₹ before {{2}}, so pass just the number with commas.
+  const amountStr = opts.itcAmount.toLocaleString("en-IN", { maximumFractionDigits: 0 })
+  const vars = { "1": String(opts.invoiceCount), "2": amountStr }
+  const msg = await client.messages.create({
+    from: FROM,
+    to,
+    contentSid: IMS_DIGEST_SID,
+    contentVariables: JSON.stringify(vars),
+  } as Parameters<typeof client.messages.create>[0])
+
+  console.log(`[sendImsDigestTemplate] to=${to} sid=${msg.sid} status=${msg.status} errorCode=${msg.errorCode ?? "none"}`)
+
+  await logOutbound({
+    userId: opts.userId,
+    waPhone: e164(opts.phone),
+    twilioSid: msg.sid,
+    messageType: "template",
+    templateSid: IMS_DIGEST_SID,
+    templateVariables: vars,
+    status: "queued",
+    rawPayload: { sid: msg.sid, status: msg.status },
+  })
+
+  return msg.sid
+}
+
 /** Send a plain text or media message (e.g. welcome message with image). */
 export async function sendMessage(opts: {
   phone: string
