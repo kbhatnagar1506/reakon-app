@@ -1,7 +1,8 @@
 "use client"
 
 import { useMemo, useState } from "react"
-import { Users, AlertTriangle, CheckCircle2, FileWarning, Calendar, TrendingDown, Send, Loader2, Check, Ban, Search, ShieldCheck, MessageCircle } from "lucide-react"
+import { useRouter } from "next/navigation"
+import { Users, AlertTriangle, CheckCircle2, FileWarning, Calendar, TrendingDown, Send, Loader2, Check, Ban, Search, ShieldCheck, MessageCircle, Phone, Pencil } from "lucide-react"
 import { inr } from "@/lib/format"
 import {
   CARD_SHADOW,
@@ -106,15 +107,17 @@ function ReplyBadge({ contact }: { contact: VendorContact }) {
 }
 
 function NudgeButton({ v }: { v: VendorRow }) {
+  const router = useRouter()
   const recentlyNudged = v.contact?.lastNudgedAt
     ? Date.now() - new Date(v.contact.lastNudgedAt).getTime() < 7 * 86_400_000
     : false
-  const [phase, setPhase] = useState<"idle" | "input" | "sending" | "sent">(recentlyNudged ? "sent" : "idle")
-  const [phone, setPhone] = useState("")
+  const [phase, setPhase] = useState<"idle" | "input" | "sending" | "saving" | "sent">(recentlyNudged ? "sent" : "idle")
+  const [phone, setPhone] = useState(v.contact?.phone ?? "")
   const [err, setErr] = useState<string | null>(null)
   const toast = useToast()
 
   const nudgeCount = v.contact?.nudgeCount ?? 0
+  const hasPhone = !!v.contact?.phone
 
   if (!v.reprInvoiceNo) return null
   if (v.contact?.optedOut) return <span className="text-[11px] text-gray-400">opted out</span>
@@ -139,8 +142,6 @@ function NudgeButton({ v }: { v: VendorRow }) {
       </span>
     )
   }
-
-  const hasPhone = !!v.contact?.phone
 
   async function send(p?: string) {
     setPhase("sending")
@@ -174,37 +175,102 @@ function NudgeButton({ v }: { v: VendorRow }) {
     }
   }
 
-  if (phase === "input") {
+  // Save/update the contact WITHOUT sending a reminder.
+  async function saveContact(p: string) {
+    setPhase("saving")
+    setErr(null)
+    try {
+      const res = await fetch("/api/vendors/contact", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ vendorGstin: v.gstin, vendorName: v.name, phone: p }),
+      })
+      const body = await res.json().catch(() => ({}))
+      if (res.ok && body.ok) {
+        toast.success(hasPhone ? "Number updated" : "Number saved", v.name)
+        setPhase("idle")
+        router.refresh()
+      } else {
+        const msg = body.error ?? "Couldn't save"
+        setErr(msg)
+        setPhase("input")
+        toast.error("Couldn't save number", msg)
+      }
+    } catch {
+      setErr("Network error")
+      setPhase("input")
+      toast.error("Network error", "Couldn't reach the server — try again.")
+    }
+  }
+
+  if (phase === "input" || phase === "saving") {
+    const valid = phone.replace(/\D/g, "").length >= 8
+    const busy = phase === "saving"
+    return (
+      <div className="flex flex-col items-end gap-1">
+        <div className="flex items-center gap-1.5">
+          <input
+            value={phone}
+            onChange={(e) => setPhone(e.target.value)}
+            placeholder="WhatsApp no."
+            autoFocus
+            className="w-28 rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs transition-colors focus:border-gray-400 focus:outline-none"
+          />
+          <button
+            disabled={!valid || busy}
+            onClick={() => saveContact(phone.trim())}
+            className="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-2.5 py-1.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-50 disabled:opacity-40"
+          >
+            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Save"}
+          </button>
+          <button
+            disabled={!valid || busy}
+            onClick={() => send(phone.trim())}
+            className="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-medium text-white transition-opacity hover:bg-emerald-700 disabled:opacity-40"
+          >
+            Save &amp; nudge
+          </button>
+        </div>
+        {err
+          ? <span className="text-[11px] text-red-500">{err}</span>
+          : <button onClick={() => { setPhase("idle"); setErr(null) }} className="text-[11px] text-gray-400 hover:text-gray-600">Cancel</button>}
+      </div>
+    )
+  }
+
+  // No number yet — offer to add one (save-only or save-and-nudge).
+  if (!hasPhone) {
     return (
       <div className="flex items-center gap-1.5">
-        <input
-          value={phone}
-          onChange={(e) => setPhone(e.target.value)}
-          placeholder="WhatsApp no."
-          className="w-24 rounded-lg border border-gray-200 px-2.5 py-1.5 text-xs transition-colors focus:border-gray-400 focus:outline-none"
-        />
         <button
-          disabled={phone.trim().length < 8}
-          onClick={() => send(phone.trim())}
-          className="rounded-lg bg-gray-900 px-3 py-1.5 text-xs font-medium text-white transition-opacity disabled:opacity-40"
+          onClick={() => setPhase("input")}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3.5 py-2 text-sm font-medium text-gray-600 transition-all duration-200 hover:border-gray-300 hover:bg-gray-50 hover:text-gray-800"
         >
-          Send
+          <Phone className="h-3.5 w-3.5" /> Add number
         </button>
         {err && <span className="max-w-[110px] text-[11px] text-red-500">{err}</span>}
       </div>
     )
   }
 
-  // The single primary action per row — styled as the CTA pill (WhatsApp = emerald).
+  // Has a number — show Nudge as the primary action, with a quiet edit affordance.
   return (
     <div className="flex items-center gap-1.5">
       <button
-        onClick={() => (hasPhone ? send() : setPhase("input"))}
+        onClick={() => send()}
         disabled={phase === "sending"}
+        title={`WhatsApp: ${v.contact?.phone}`}
         className="group/nudge inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-white px-3.5 py-2 text-sm font-medium text-emerald-700 transition-all duration-200 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-50"
       >
         {phase === "sending" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5 transition-transform duration-200 group-hover/nudge:translate-x-0.5" />}
-        {hasPhone ? "Nudge" : "Add number"}
+        Nudge
+      </button>
+      <button
+        onClick={() => { setPhone(v.contact?.phone ?? ""); setPhase("input") }}
+        title="Edit number"
+        className="inline-flex items-center justify-center rounded-lg border border-gray-200 bg-white p-2 text-gray-400 transition-colors hover:bg-gray-50 hover:text-gray-600"
+      >
+        <Pencil className="h-3.5 w-3.5" />
       </button>
       {err && <span className="max-w-[110px] text-[11px] text-red-500">{err}</span>}
     </div>
