@@ -54,7 +54,7 @@ type Category = "data" | "mechanics" | "product" | "professional"
 // product:      questions about Reakon itself
 // professional: requires CA judgment — we route away
 
-type DataNeed = "none" | "recent_extractions" | "specific_extraction" | "blocked_itc_check"
+type DataNeed = "none" | "recent_extractions" | "specific_extraction" | "blocked_itc_check" | "vendor_filing_status"
 
 interface RouteResult {
   category: Category
@@ -126,13 +126,36 @@ async function fetchRecentExtractions(userId: string, hint: string | null) {
   return data ?? []
 }
 
+async function fetchVendorFilingStatus(userId: string) {
+  const supabase = createServerClient()
+
+  // Vendors with invoices that haven't appeared in 2B (missing_in_2b state)
+  const { data: missingIn2b } = await supabase
+    .from("reconciliation_results")
+    .select("vendor_name, vendor_gstin, invoice_number, invoice_date, igst_amount, cgst_amount, sgst_amount, taxable_amount")
+    .eq("user_id", userId)
+    .eq("state", "missing_in_2b")
+    .order("igst_amount", { ascending: false })
+    .limit(20)
+
+  // Vendors with 2B matches (claimed)
+  const { data: matched } = await supabase
+    .from("reconciliation_results")
+    .select("vendor_name, vendor_gstin, invoice_number")
+    .eq("user_id", userId)
+    .eq("state", "matched")
+    .limit(5)
+
+  return { missingIn2b: missingIn2b ?? [], matched: matched ?? [] }
+}
+
 // ---- Router ----------------------------------------------------------------
 
 const routeSchema = {
   type: Type.OBJECT,
   properties: {
     category:      { type: Type.STRING, enum: ["data", "mechanics", "product", "professional"] },
-    data_need:     { type: Type.STRING, enum: ["none", "recent_extractions", "specific_extraction", "blocked_itc_check"] },
+    data_need:     { type: Type.STRING, enum: ["none", "recent_extractions", "specific_extraction", "blocked_itc_check", "vendor_filing_status"] },
     document_hint: { type: Type.STRING, nullable: true },
     reasoning:     { type: Type.STRING },
   },
@@ -152,11 +175,14 @@ Classify data_need:
 - "recent_extractions": needs their recent invoices/bills from the DB
 - "specific_extraction": they're asking about a specific invoice/vendor — extract a hint (vendor name or invoice number) into document_hint
 - "blocked_itc_check": they're asking if ITC is claimable/blocked on a specific purchase (needs line items from that extraction)
+- "vendor_filing_status": they're asking about vendor 2B filing status, who hasn't filed, what's at risk
 
 Examples:
 - "Is this ITC claimable?" → category: data, data_need: blocked_itc_check
 - "What is GSTR-2B?" → category: mechanics, data_need: none
-- "Which vendors haven't filed?" → category: data, data_need: recent_extractions (note: can't answer fully without GST connector — say so)
+- "Which vendors haven't filed?" → category: data, data_need: vendor_filing_status
+- "Who is holding up my credit?" → category: data, data_need: vendor_filing_status
+- "What's at risk in my 2B?" → category: data, data_need: vendor_filing_status
 - "How much ITC last month?" → category: data, data_need: recent_extractions
 - "Should I file my return now?" → category: professional
 - "I got a notice from GST dept" → category: professional
@@ -203,7 +229,7 @@ Your job:
 - Answer GST mechanics and product questions accurately, in plain English (or Hinglish if the user writes that way).
 - Answer data questions from the provided records — never invent numbers.
 - For ITC blocked-credit questions (Section 17(5) CGST Act), reason from the line items and HSN/SAC codes. Blocked SERVICES (not goods): restaurant/food & catering (SAC 9963), motor cars & two-wheelers (HSN 8703/8711), beauty & salon (99972x), club/gym membership (999723), works-contract construction (9954). Do NOT call food GOODS bought for resale (e.g. packaged food/beverages), or cement/steel bought by a trader/manufacturer, "blocked" — those carry full ITC.
-- For ITC *availability* (vendor filing GSTR-1, appearing in 2B) — be honest: you cannot confirm this until the user's GST account is connected. Say so plainly; never claim a vendor has filed or that something is in their 2B.
+- For ITC *availability* (vendor filing GSTR-1, appearing in 2B) — answer from the reconciliation data if it is provided in the context (vendors in "missing_in_2b" state have NOT filed or their invoices aren't in 2B yet). If NO reconciliation data is provided, say honestly that you need the GST account connected to check 2B.
 - For their-money specific advice: give the data-based answer, then "your CA should verify before filing."
 - NEVER advise on: filing decisions, GST notices, audits, tax planning, legal matters. Say "This needs your CA" and stop.
 
@@ -255,6 +281,20 @@ export async function answerQuestion(opts: {
       context = `\n\nThis user's recent invoices in Reakon:\n${JSON.stringify(rows, null, 2)}`
     } else {
       context = "\n\n(No invoices stored in Reakon for this user yet.)"
+    }
+  } else if (route.data_need === "vendor_filing_status") {
+    const { missingIn2b, matched } = await fetchVendorFilingStatus(userId)
+    if (missingIn2b.length || matched.length) {
+      const itcAtRisk = missingIn2b.reduce((s, r) => s + ((r.igst_amount ?? 0) + (r.cgst_amount ?? 0) + (r.sgst_amount ?? 0)), 0)
+      context =
+        `\n\nReconciliation data from this user's GSTR-2B:\n` +
+        `Vendors/invoices NOT in 2B (missing_in_2b — ${missingIn2b.length} invoices, ₹${itcAtRisk.toFixed(0)} ITC at risk):\n` +
+        JSON.stringify(missingIn2b, null, 2) +
+        (matched.length
+          ? `\n\nSample matched invoices (in 2B):\n${JSON.stringify(matched, null, 2)}`
+          : "")
+    } else {
+      context = "\n\n(No reconciliation data yet — 2B sync may not have run for this user.)"
     }
   }
 
