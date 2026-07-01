@@ -13,6 +13,8 @@ import NeedsYouList from "./_components/NeedsYouList"
 import OverviewBreakdown from "./_components/OverviewBreakdown"
 import LatestBills from "./_components/LatestBills"
 import OnboardingChecklist from "./_components/OnboardingChecklist"
+import ReversalWatch from "./_components/ReversalWatch"
+import { get180DayWatch } from "@/lib/gst/reversal"
 import Link from "next/link"
 import { Plug, ShieldAlert } from "lucide-react"
 
@@ -44,12 +46,13 @@ export default async function DashboardPage() {
   // Onboarding is complete once GST is connected AND at least one bill exists.
   const onboarded = gstActive && billCount > 0
 
-  const [verdict, latestBills] = gstActive
+  const [verdict, latestBills, reversalWatch] = gstActive
     ? await Promise.all([
         getOverviewVerdict(session!.user_id).catch(() => null),
         getLatestBills(session!.user_id).catch(() => []),
+        get180DayWatch(session!.user_id).catch(() => null),
       ])
-    : [null, []]
+    : [null, [], null]
 
   // ComplianceBanner reads only filing.backlog; synthesize a minimal, well-typed
   // FilingStatus from the verdict's backlog slice so we don't re-query.
@@ -112,6 +115,9 @@ export default async function DashboardPage() {
           </div>
         </div>
       )}
+
+      {/* 180-day reversal watch — renders only when a bill is near/past its deadline */}
+      {gstActive && reversalWatch && <ReversalWatch watch={reversalWatch} />}
 
       {gstActive && verdict && filing && (
         <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
