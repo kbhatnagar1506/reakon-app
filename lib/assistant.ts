@@ -54,7 +54,7 @@ type Category = "data" | "mechanics" | "product" | "professional"
 // product:      questions about Reakon itself
 // professional: requires CA judgment — we route away
 
-type DataNeed = "none" | "recent_extractions" | "specific_extraction" | "blocked_itc_check" | "vendor_filing_status"
+type DataNeed = "none" | "recent_extractions" | "specific_extraction" | "blocked_itc_check" | "vendor_filing_status" | "gst_status"
 
 interface RouteResult {
   category: Category
@@ -149,13 +149,46 @@ async function fetchVendorFilingStatus(userId: string) {
   return { missingIn2b: missingIn2b ?? [], matched: matched ?? [] }
 }
 
+/** Always-run: check GST connection status for this user. */
+async function checkGstConnection(userId: string): Promise<{ connected: boolean; gstin: string | null }> {
+  const supabase = createServerClient()
+  const { data } = await supabase
+    .from("gst_credentials")
+    .select("status, gstin, token_expires_at")
+    .eq("user_id", userId)
+    .maybeSingle()
+  if (!data || data.status !== "active") return { connected: false, gstin: null }
+  const expired = data.token_expires_at && new Date(data.token_expires_at) <= new Date()
+  return { connected: !expired, gstin: data.gstin ?? null }
+}
+
+/** Fetch 2A snapshot summaries (for "what's my 2A status" questions). */
+async function fetchGstStatus(userId: string) {
+  const supabase = createServerClient()
+  const { data: twoA } = await supabase
+    .from("gstr2a_snapshots")
+    .select("retperiod, supplier_count, total_docs, total_taxable, total_igst, total_cgst, total_sgst, total_tax")
+    .eq("user_id", userId)
+    .order("retperiod", { ascending: false })
+    .limit(3)
+
+  const { data: twoB } = await supabase
+    .from("gstr2b_snapshots")
+    .select("ret_period")
+    .eq("user_id", userId)
+    .order("ret_period", { ascending: false })
+    .limit(2)
+
+  return { twoA: twoA ?? [], twoBPeriods: (twoB ?? []).map(r => r.ret_period) }
+}
+
 // ---- Router ----------------------------------------------------------------
 
 const routeSchema = {
   type: Type.OBJECT,
   properties: {
     category:      { type: Type.STRING, enum: ["data", "mechanics", "product", "professional"] },
-    data_need:     { type: Type.STRING, enum: ["none", "recent_extractions", "specific_extraction", "blocked_itc_check", "vendor_filing_status"] },
+    data_need:     { type: Type.STRING, enum: ["none", "recent_extractions", "specific_extraction", "blocked_itc_check", "vendor_filing_status", "gst_status"] },
     document_hint: { type: Type.STRING, nullable: true },
     reasoning:     { type: Type.STRING },
   },
@@ -176,6 +209,7 @@ Classify data_need:
 - "specific_extraction": they're asking about a specific invoice/vendor — extract a hint (vendor name or invoice number) into document_hint
 - "blocked_itc_check": they're asking if ITC is claimable/blocked on a specific purchase (needs line items from that extraction)
 - "vendor_filing_status": they're asking about vendor 2B filing status, who hasn't filed, what's at risk
+- "gst_status": they're asking about their GSTR-2A status, 2B sync status, how many suppliers filed, overall GST portal picture
 
 Examples:
 - "Is this ITC claimable?" → category: data, data_need: blocked_itc_check
@@ -183,6 +217,10 @@ Examples:
 - "Which vendors haven't filed?" → category: data, data_need: vendor_filing_status
 - "Who is holding up my credit?" → category: data, data_need: vendor_filing_status
 - "What's at risk in my 2B?" → category: data, data_need: vendor_filing_status
+- "What's my 2A status?" → category: data, data_need: gst_status
+- "What does my 2A situation look like?" → category: data, data_need: gst_status
+- "How many suppliers filed this month?" → category: data, data_need: gst_status
+- "Is my 2B synced?" → category: data, data_need: gst_status
 - "How much ITC last month?" → category: data, data_need: recent_extractions
 - "Should I file my return now?" → category: professional
 - "I got a notice from GST dept" → category: professional
@@ -229,7 +267,7 @@ Your job:
 - Answer GST mechanics and product questions accurately, in plain English (or Hinglish if the user writes that way).
 - Answer data questions from the provided records — never invent numbers.
 - For ITC blocked-credit questions (Section 17(5) CGST Act), reason from the line items and HSN/SAC codes. Blocked SERVICES (not goods): restaurant/food & catering (SAC 9963), motor cars & two-wheelers (HSN 8703/8711), beauty & salon (99972x), club/gym membership (999723), works-contract construction (9954). Do NOT call food GOODS bought for resale (e.g. packaged food/beverages), or cement/steel bought by a trader/manufacturer, "blocked" — those carry full ITC.
-- For ITC *availability* (vendor filing GSTR-1, appearing in 2B) — answer from the reconciliation data if it is provided in the context (vendors in "missing_in_2b" state have NOT filed or their invoices aren't in 2B yet). If NO reconciliation data is provided, say honestly that you need the GST account connected to check 2B.
+- For 2A/2B/vendor-filing questions: you are ALWAYS told at the top of the user's message whether their GST account is connected. If it says "GST: CONNECTED" — NEVER tell them to connect it. Answer from the data provided. If it says "GST: NOT CONNECTED" — say so once, plainly, and offer to help connect. Never guess.
 - For their-money specific advice: give the data-based answer, then "your CA should verify before filing."
 - NEVER advise on: filing decisions, GST notices, audits, tax planning, legal matters. Say "This needs your CA" and stop.
 
@@ -265,6 +303,12 @@ export async function answerQuestion(opts: {
     )
   }
 
+  // Always check GST connection so the answerer never incorrectly deflects.
+  const gstConn = await checkGstConnection(userId)
+  const gstStatusPrefix = gstConn.connected
+    ? `[GST: CONNECTED — GSTIN ${gstConn.gstin ?? "on file"}. NEVER tell this user to connect their GST account.]`
+    : `[GST: NOT CONNECTED — user has not linked a GST account yet.]`
+
   // Fetch grounding data if needed
   let context = ""
 
@@ -281,6 +325,18 @@ export async function answerQuestion(opts: {
       context = `\n\nThis user's recent invoices in Reakon:\n${JSON.stringify(rows, null, 2)}`
     } else {
       context = "\n\n(No invoices stored in Reakon for this user yet.)"
+    }
+  } else if (route.data_need === "gst_status") {
+    const { twoA, twoBPeriods } = await fetchGstStatus(userId)
+    if (twoA.length) {
+      context =
+        `\n\nGSTR-2A snapshots (most recent first):\n` +
+        twoA.map(r =>
+          `${r.retperiod}: ${r.supplier_count} suppliers filed, ${r.total_docs} invoices, ₹${(r.total_tax ?? 0).toFixed(0)} ITC`
+        ).join("\n") +
+        (twoBPeriods.length ? `\n\nGSTR-2B synced for periods: ${twoBPeriods.join(", ")}` : "\n\nGSTR-2B: not synced yet.")
+    } else {
+      context = "\n\n(GSTR-2A not yet synced for this user — 2A cron hasn't run yet.)"
     }
   } else if (route.data_need === "vendor_filing_status") {
     const { missingIn2b, matched } = await fetchVendorFilingStatus(userId)
@@ -314,7 +370,7 @@ export async function answerQuestion(opts: {
 
   const userTurn = {
     role: "user" as const,
-    parts: [{ text: question + context + snapshotContext }],
+    parts: [{ text: gstStatusPrefix + "\n\n" + question + context + snapshotContext }],
   }
 
   const res = await client().models.generateContent({
