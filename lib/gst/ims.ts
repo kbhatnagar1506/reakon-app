@@ -495,6 +495,21 @@ export interface PushResult { pushed: number; failed: number; alreadyDone: numbe
  */
 export async function pushPendingImsActions(userId: string): Promise<PushResult> {
   const supabase = createServerClient()
+
+  // Recover rows stuck in 'pushing' — a crash/deploy between the claim and the
+  // post-apply flip would otherwise strand them forever (the query below only
+  // selects 'pending', so they'd never be retried, never failed, and count as
+  // "queued" in the inbox for eternity). 15 min is far beyond a real push (~9s).
+  const staleCutoff = new Date(Date.now() - 15 * 60 * 1000).toISOString()
+  const { data: recovered } = await supabase
+    .from("ims_invoices")
+    .update({ push_state: "pending" })
+    .eq("user_id", userId)
+    .eq("push_state", "pushing")
+    .lt("updated_at", staleCutoff)
+    .select("id")
+  if (recovered?.length) console.warn(`[ims/push] user=${userId} recovered ${recovered.length} stale 'pushing' row(s) → pending`)
+
   const { data } = await supabase
     .from("ims_invoices")
     .select("id, desired_action, portal_status")
@@ -512,11 +527,26 @@ export async function pushPendingImsActions(userId: string): Promise<PushResult>
       .update({ push_state: "pushed", pushed_at: new Date().toISOString(), push_error: null })
       .in("id", reflected.map((r) => r.id))
   }
-  const toPush = pendingRows.filter((r) => actionToStatus(r.desired_action) !== r.portal_status)
-  if (!toPush.length) return { pushed: 0, failed: 0, alreadyDone: reflected.length, state: "done" }
+  const candidatesToPush = pendingRows.filter((r) => actionToStatus(r.desired_action) !== r.portal_status)
+  if (!candidatesToPush.length) return { pushed: 0, failed: 0, alreadyDone: reflected.length, state: "done" }
 
+  // ATOMIC claim (compare-and-swap on push_state): two concurrent pushers (cron +
+  // the WhatsApp/dashboard "push now") would otherwise both claim the same set and
+  // double-fire /ims/save. Only rows we actually flipped are ours to push.
+  const { data: claimed } = await supabase
+    .from("ims_invoices")
+    .update({ push_state: "pushing" })
+    .eq("user_id", userId)
+    .eq("push_state", "pending")
+    .in("id", candidatesToPush.map((r) => r.id))
+    .select("id")
+  const claimedIds = new Set((claimed ?? []).map((r) => r.id as string))
+  const toPush = candidatesToPush.filter((r) => claimedIds.has(r.id))
+  if (!toPush.length) {
+    console.log(`[ims/push] user=${userId} nothing claimed (concurrent pusher active)`)
+    return { pushed: 0, failed: 0, alreadyDone: reflected.length, state: "done" }
+  }
   const ids = toPush.map((r) => r.id)
-  await supabase.from("ims_invoices").update({ push_state: "pushing" }).in("id", ids)
   console.log(`[ims/push] user=${userId} pushing=${ids.length} alreadyReflected=${reflected.length}`)
 
   let result
@@ -524,24 +554,27 @@ export async function pushPendingImsActions(userId: string): Promise<PushResult>
     result = await applyImsActions(userId, toPush.map((r) => ({ invoiceId: r.id, action: r.desired_action })))
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
-    await supabase.from("ims_invoices").update({ push_state: "failed", push_error: msg }).in("id", ids)
+    await supabase.from("ims_invoices").update({ push_state: "failed", push_error: msg }).in("id", ids).eq("push_state", "pushing")
     console.error(`[ims/push] user=${userId} applyImsActions threw: ${msg}`)
     return { pushed: 0, failed: ids.length, alreadyDone: reflected.length, state: "error" }
   }
 
+  // All finalize flips are guarded on push_state='pushing': if the user re-staged
+  // a DIFFERENT choice mid-push (stage sets push_state back to 'pending'), that
+  // fresher choice must survive to the next push, not be stamped 'pushed'.
   if (result.state === "done") {
     await supabase.from("ims_invoices")
       .update({ push_state: "pushed", pushed_at: new Date().toISOString(), push_error: null })
-      .in("id", ids)
+      .in("id", ids).eq("push_state", "pushing")
     console.log(`[ims/push] user=${userId} CONFIRMED ${result.committed}`)
     return { pushed: result.committed, failed: 0, alreadyDone: reflected.length, state: "done" }
   }
   if (result.state === "error") {
-    await supabase.from("ims_invoices").update({ push_state: "failed", push_error: result.error ?? "push failed" }).in("id", ids)
+    await supabase.from("ims_invoices").update({ push_state: "failed", push_error: result.error ?? "push failed" }).in("id", ids).eq("push_state", "pushing")
     return { pushed: 0, failed: ids.length, alreadyDone: reflected.length, state: "error" }
   }
   // timeout: leave pending to retry next cron run.
-  await supabase.from("ims_invoices").update({ push_state: "pending" }).in("id", ids)
+  await supabase.from("ims_invoices").update({ push_state: "pending" }).in("id", ids).eq("push_state", "pushing")
   console.warn(`[ims/push] user=${userId} TIMEOUT — left ${ids.length} pending for retry`)
   return { pushed: 0, failed: 0, alreadyDone: reflected.length, state: "timeout" }
 }
@@ -598,6 +631,18 @@ export interface ImsInbox {
     settledTax?: number
   }
   syncedAt: string | null
+}
+
+/**
+ * THE canonical "needs a decision" set, in the inbox's stable order. Every surface
+ * that numbers invoices for the user (WhatsApp digest, agent get_ims_inbox,
+ * stage_ims_decision) MUST derive from this one helper, or "A 2" can hit a
+ * different invoice than the one the user was shown. Excludes settled
+ * (deemed-accepted into a generated 2B) and already-queued (desiredAction set)
+ * rows — acting on those would push a redundant decision to the portal.
+ */
+export function actionableImsItems(items: ImsInboxItem[]): ImsInboxItem[] {
+  return items.filter((it) => it.portalStatus === "no_action" && !it.settledIn2b && it.desiredAction == null)
 }
 
 /** Deemed-acceptance cut-off for an IMS period: 14th of the following month. */

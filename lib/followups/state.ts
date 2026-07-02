@@ -16,12 +16,37 @@ export interface PendingAction {
   payload: Record<string, unknown> | null
 }
 
+// The table holds ONE row per user (latest wins), so a casual Message-3 offer
+// ("want your snapshot?") could silently clobber a live IMS digest numbering or
+// an armed action confirmation — orphaning the user's "A 1,3" or "YES" mid-flow.
+// Priority: higher-priority rows are never overwritten by lower-priority ones
+// while unexpired; equal-or-higher priority always wins (deliberate flows).
+const PENDING_PRIORITY: Partial<Record<PendingActionType, number>> = {
+  agent_confirm: 2,  // one-shot, armed action — must not be clobbered
+  ims_review: 1,     // live digest numbering — 24h contract with the user
+}
+
 export async function setPendingAction(
   userId: string,
   a: { action_type: PendingActionType; document_id?: string | null; payload?: Record<string, unknown>; ttlMs?: number },
 ): Promise<void> {
   const supabase = createServerClient()
   const now = Date.now()
+
+  const newPrio = PENDING_PRIORITY[a.action_type] ?? 0
+  const { data: existing } = await supabase
+    .from("whatsapp_pending_actions")
+    .select("action_type, expires_at")
+    .eq("user_id", userId)
+    .maybeSingle()
+  if (existing && new Date(existing.expires_at as string).getTime() > now) {
+    const curPrio = PENDING_PRIORITY[existing.action_type as PendingActionType] ?? 0
+    if (curPrio > newPrio) {
+      console.log(`[pending] skip: ${a.action_type} won't clobber live ${existing.action_type} (user=${userId})`)
+      return
+    }
+  }
+
   const ttl = a.ttlMs ?? PENDING_TTL_MS
   await supabase.from("whatsapp_pending_actions").upsert(
     {

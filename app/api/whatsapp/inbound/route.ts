@@ -302,9 +302,11 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // Text-only message (no media) — hand to the Q&A assistant.
-    // Ignore empty bodies (e.g. pure-media messages with no caption).
-    if (numMedia === 0 && msgBody?.trim()) {
+    // Any message with text — including a CAPTION on a bill photo ("Is this
+    // claimable? GSTIN looks odd") — goes through the reply/keyword/agent
+    // pipeline. Previously gated on numMedia===0, which silently dropped every
+    // captioned question. Empty bodies (pure-media, no caption) are ignored.
+    if (msgBody?.trim()) {
       ;(async () => {
         try {
           const text = msgBody.trim()

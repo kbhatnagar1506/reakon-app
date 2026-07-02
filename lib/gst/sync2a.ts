@@ -199,8 +199,11 @@ export async function getLive2a(userId: string): Promise<Live2a> {
     .from("gstr2a_snapshots")
     .select("retperiod, gstin, raw_payload, fetched_at, supplier_count, total_docs, total_taxable, total_tax")
     .eq("user_id", userId)
-    .order("retperiod", { ascending: false })
-  const rows = (data ?? []) as Snap2aRow[]
+  // Sort chronologically in JS — retperiod is TEXT "MMYYYY", so a DB string sort is
+  // NOT chronological across a year boundary ("122026" string-outranks "012027"
+  // through "112027", which would pin the live view to last December for 11 months).
+  const chronoKey = (p: string) => Number(`${p.slice(2)}${p.slice(0, 2)}`) || 0
+  const rows = ((data ?? []) as Snap2aRow[]).sort((a, b) => chronoKey(b.retperiod) - chronoKey(a.retperiod))
 
   const available = rows.map((r) => ({ period: r.retperiod, label: periodLabel(r.retperiod), docs: Number(r.total_docs ?? 0) }))
   // Eligible = in the rolling read window (ends at the previous completed month) OR the

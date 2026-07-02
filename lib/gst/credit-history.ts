@@ -54,10 +54,13 @@ function fiscalYear(period: string): { fy: string; endYear: number } {
   return { fy: `${startYear}-${String(startYear + 1).slice(2)}`, endYear: startYear + 1 }
 }
 
-/** Section 16(4) deadline: 30 November of the FY following the one the period falls in. */
+/** Section 16(4) deadline: 30 November of the FY following the one the period falls
+ *  in — INCLUSIVE of the 30th. Materialized as 23:59:59 IST on Nov 30 (18:29:59 UTC):
+ *  a plain Nov-30-00:00-UTC would flip everything to "lost / passed" at 05:30 IST on
+ *  the deadline MORNING, while the taxpayer legally has the whole day to file. */
 function deadlineFor(period: string): Date {
   const { endYear } = fiscalYear(period)
-  return new Date(Date.UTC(endYear, 10, 30)) // month 10 = November (0-based)
+  return new Date(Date.UTC(endYear, 10, 30, 18, 29, 59)) // month 10 = November (0-based)
 }
 
 export async function getCreditHistory(userId: string, now: Date = new Date()): Promise<CreditHistory> {

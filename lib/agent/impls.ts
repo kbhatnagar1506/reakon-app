@@ -17,7 +17,7 @@ import { getGstReturns } from "@/lib/gst/returns"
 import { getLive2a } from "@/lib/gst/sync2a"
 import { getReconciliation, reconcileForUser } from "@/lib/gst/reconcile"
 import { getVendors } from "@/lib/gst/vendors"
-import { getImsInbox, stageImsActions, type ImsInboxItem } from "@/lib/gst/ims"
+import { getImsInbox, stageImsActions, actionableImsItems, type ImsInboxItem } from "@/lib/gst/ims"
 import { getUnclaimedItc } from "@/lib/gst/unclaimed"
 import { getCreditHistory } from "@/lib/gst/credit-history"
 import { get180DayWatch } from "@/lib/gst/reversal"
@@ -31,14 +31,9 @@ type Impl = (args: Record<string, unknown>, userId: string) => Promise<ToolResul
 
 const r0 = (n: number | null | undefined) => Math.round(Number(n) || 0)
 
-/** Genuinely-actionable IMS invoices, numbered 1..N in the query's stable order
- *  (shared by get_ims_inbox and stage_ims_decision so the numbers map to the same
- *  invoices). Excludes settled (already deemed-accepted into the period's 2B) and
- *  already-queued (desiredAction set) items — acting on those would push a
- *  redundant decision to the portal. */
-function awaitingImsItems(items: ImsInboxItem[]): ImsInboxItem[] {
-  return items.filter((it) => it.portalStatus === "no_action" && !it.settledIn2b && it.desiredAction == null)
-}
+/** Numbering base shared with the WhatsApp digest and stage_ims_decision —
+ *  the ONE canonical actionable set (lib/gst/ims.ts). */
+const awaitingImsItems = (items: ImsInboxItem[]) => actionableImsItems(items)
 
 export const toolImpls: Record<string, Impl> = {
   // ---- Reads ----------------------------------------------------------------

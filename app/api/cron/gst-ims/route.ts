@@ -58,17 +58,9 @@ export async function POST(req: NextRequest) {
       // still attempt it — pushPending no-ops cleanly when there's nothing queued.
     }
 
-    // 2. WhatsApp digest — notify user about pending IMS decisions (if in session window).
-    try {
-      const digestResult = await maybeSendImsDigest(userId)
-      row.imsDigest = digestResult
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e)
-      console.error(`[cron/gst-ims] user=${userId} digest failed:`, msg)
-      row.digestError = msg
-    }
-
-    // 3. Push queued choices.
+    // 2. Push queued choices FIRST — the digest that follows must not announce
+    //    invoices as "needing a decision" seconds before this same run pushes
+    //    the user's already-made choice on them.
     try {
       const p = await pushPendingImsActions(userId)
       if (p.pushed > 0) report.pushedUsers++
@@ -79,6 +71,16 @@ export async function POST(req: NextRequest) {
       const msg = e instanceof GstError ? `${e.kind}: ${e.message}` : e instanceof Error ? e.message : String(e)
       console.error(`[cron/gst-ims] user=${userId} push failed:`, msg)
       row.pushError = msg
+    }
+
+    // 3. WhatsApp digest — notify user about still-pending IMS decisions (if in session window).
+    try {
+      const digestResult = await maybeSendImsDigest(userId)
+      row.imsDigest = digestResult
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e)
+      console.error(`[cron/gst-ims] user=${userId} digest failed:`, msg)
+      row.digestError = msg
     }
 
     results.push(row)

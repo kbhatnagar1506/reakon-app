@@ -83,7 +83,8 @@ export async function getFilingStatus(userId: string, now: Date = new Date()): P
 
   const earliest = allSynced.reduce((min, p) => (periodKey(p) < periodKey(min) ? p : min), allSynced[0])
   const end = prevMonth(now)
-  // Don't extend the window past the latest data if the clock's ahead of the data.
+  // Always reach at least the previous completed month; extend FURTHER when synced
+  // data is ahead of the clock (never shrink to the latest data).
   const endKey = Math.max(periodKey(end), ...allSynced.map(periodKey))
   const endPeriod = allSynced.concat(end).reduce((acc, p) => (periodKey(p) === endKey ? p : acc), end)
 

@@ -100,7 +100,9 @@ export async function get180DayWatch(userId: string): Promise<ReversalWatch> {
       deadline: addDays(invoiceDate, REVERSAL_DAYS),
       daysLeft,
     }
-    if (daysLeft <= 0) overdue.push(item)
+    // daysLeft === 0 is the 180th day ITSELF — payment made today still satisfies
+    // the 2nd proviso to s.16(2), so it's "due today", not overdue.
+    if (daysLeft < 0) overdue.push(item)
     else if (daysLeft <= WARN_WINDOW_DAYS) dueSoon.push(item)
   }
 
