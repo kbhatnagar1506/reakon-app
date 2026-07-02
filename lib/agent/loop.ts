@@ -11,7 +11,7 @@
 import { GoogleGenAI } from "@google/genai"
 import type { Content, Part } from "@google/genai"
 import { getConnectionView } from "@/lib/gst/auth"
-import { AGENT_TOOLS } from "@/lib/agent/tools"
+import { AGENT_TOOLS, READ_TOOL_NAMES } from "@/lib/agent/tools"
 import { toolImpls } from "@/lib/agent/impls"
 import { AGENT_SYSTEM } from "@/lib/agent/prompt"
 
@@ -63,11 +63,19 @@ export async function runAgent(opts: {
   question: string
   userId: string
   history: AgentMessage[]
+  /** When false, only read tools are exposed (no staging/portal/vendor actions).
+   *  Used by the read-only diagnostic harness so it can never mutate real data. */
+  allowActions?: boolean
 }): Promise<string> {
-  const { question, userId, history } = opts
+  const { question, userId, history, allowActions = true } = opts
   const t0 = Date.now()
 
   const prefix = await gstStatusPrefix(userId)
+
+  // Optionally restrict to read tools only (diagnostics / safe mode).
+  const tools = allowActions
+    ? AGENT_TOOLS
+    : [{ functionDeclarations: (AGENT_TOOLS[0].functionDeclarations ?? []).filter((d) => READ_TOOL_NAMES.has(d.name!)) }]
 
   const contents: Content[] = [
     ...history.map((m) => ({
@@ -80,7 +88,7 @@ export async function runAgent(opts: {
   const config = {
     systemInstruction: AGENT_SYSTEM,
     temperature: 0.2,
-    tools: AGENT_TOOLS,
+    tools,
   }
 
   try {
