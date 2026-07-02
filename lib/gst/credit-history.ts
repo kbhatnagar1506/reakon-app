@@ -91,7 +91,12 @@ export async function getCreditHistory(userId: string, now: Date = new Date()): 
     const claimable = Number(r.itc_available ?? 0)
     const claimed = claimedByPeriod.has(period) ? claimedByPeriod.get(period)! : null
     const variance = claimed === null ? null : r2(claimable - claimed)
-    const gap = variance !== null && variance > 0 ? variance : 0
+    // Unclaimed gap. 3B FILED → claimable − claimed. 3B PENDING (claimed null, but
+    // the 2B is generated — we're iterating 2B rows) → the WHOLE 2B is unclaimed:
+    // nothing has been taken yet and the 16(4) clock is running. Previously this
+    // was 0, so a user with a 3B backlog saw "Recoverable now: ₹0" while lakhs of
+    // generated-2B credit sat unclaimed.
+    const gap = claimed === null ? Math.max(0, r2(claimable)) : (variance! > 0 ? variance! : 0)
     const deadline = deadlineFor(period)
     const deadlinePassed = now.getTime() > deadline.getTime()
 

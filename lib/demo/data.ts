@@ -762,10 +762,12 @@ export const demoOverviewVerdict: OverviewVerdict = {
   topVendorName: "Berger Logistics",
   nearestDeadline: { label: "30 Nov 2026", daysLeft: 153 },
   breakdown: {
-    grossAvailable: r2(RAW.reduce((s, m) => s + m.itcAvail, 0)),
+    // grossAvailable is the AVAILABLE figure (already net of GSTN-ineligible), so
+    // grossAvailable − blockedInPortal === eligible (the panel reconciles). Matches
+    // real semantics where 2B itc_available already excludes itc_unavailable.
+    grossAvailable: DEMO_ELIGIBLE,
     itcUnavailable: r2(RAW.reduce((s, m) => s + m.itcUnavail, 0)),
-    blockedTax: 0,
-    blockedVendorNames: [],
+    blockedInPortal: 0,
   },
   periods: RAW.slice(0, 6).map((m) => ({ label: m.label, docs: m.docs, itcAvailable: m.itcAvail })),
   pausedPeriods: [],

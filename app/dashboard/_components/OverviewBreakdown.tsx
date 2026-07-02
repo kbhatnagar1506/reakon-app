@@ -23,11 +23,12 @@ export default function OverviewBreakdown({
   pausedPeriods: OverviewVerdict["pausedPeriods"]
   eligible: number
 }) {
-  const { grossAvailable, itcUnavailable, blockedTax, blockedVendorNames } = breakdown
+  const { grossAvailable, itcUnavailable, blockedInPortal } = breakdown
 
   return (
     <div className="reveal mt-8 space-y-4" style={{ animationDelay: "200ms" }}>
-      {/* ── Collapsed breakdown: "How we got to ₹{eligible}" ── */}
+      {/* ── Collapsed breakdown: "How we got to ₹{eligible}" ──
+          Reconciles exactly: grossAvailable − blockedInPortal = eligible. */}
       <details className="group rounded-2xl border border-gray-100 bg-gray-50/60">
         <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-3.5 text-sm font-medium text-gray-700 [&::-webkit-details-marker]:hidden">
           <span>How we got to {inr(eligible)}</span>
@@ -36,29 +37,25 @@ export default function OverviewBreakdown({
         <div className="border-t border-gray-100 px-5 py-4">
           <dl className="space-y-2.5 text-sm">
             <div className="flex items-baseline justify-between gap-4">
-              <dt className="text-gray-600">Gross in your 2B / 2A</dt>
+              <dt className="text-gray-600">Available in your 2B / 2A</dt>
               <dd className="font-medium text-gray-900 tabular-nums">{inr(grossAvailable)}</dd>
             </div>
-            <div className="flex items-baseline justify-between gap-4">
-              <dt className="text-gray-600">
-                GSTN flagged {inr(itcUnavailable)} as ineligible — already excluded
-              </dt>
-              <dd className="font-medium text-gray-500 tabular-nums">−{inr(itcUnavailable)}</dd>
-            </div>
-            {blockedTax > 0 && (
+            {blockedInPortal > 0 && (
               <div className="flex items-baseline justify-between gap-4">
                 <dt className="text-gray-600">
-                  {inr(blockedTax)} flagged under 17(5)
-                  {blockedVendorNames.length > 0 && (
-                    <span className="text-gray-500">
-                      {" "}
-                      (food &amp; hospitality: {blockedVendorNames.join(", ")})
-                    </span>
-                  )}{" "}
-                  — not claimable by law
+                  {inr(blockedInPortal)} blocked under 17(5) — in your 2B but not claimable by law
                 </dt>
-                <dd className="font-medium text-gray-500 tabular-nums">−{inr(blockedTax)}</dd>
+                <dd className="font-medium text-gray-500 tabular-nums">−{inr(blockedInPortal)}</dd>
               </div>
+            )}
+            <div className="flex items-baseline justify-between gap-4 border-t border-gray-200/70 pt-2.5">
+              <dt className="font-medium text-gray-700">What you can claim</dt>
+              <dd className="font-semibold text-gray-900 tabular-nums">{inr(eligible)}</dd>
+            </div>
+            {itcUnavailable > 0 && (
+              <p className="pt-1 text-xs text-gray-400">
+                Separately, GSTN flagged {inr(itcUnavailable)} in your 2B as ineligible — already excluded above.
+              </p>
             )}
           </dl>
         </div>

@@ -7,7 +7,8 @@
 // for the CURRENT month no 2B exists yet (it locks ~14th of next month), so the
 // claimable picture there comes from the live 2A minus anything you rejected in IMS.
 //
-//   eligible = Σ locked months (2B itc_available)
+//   eligible = Σ locked months (2B itc_available, + a 2A fallback for a completed
+//              month whose 2B hasn't generated yet — the ~1st–14th gap)
 //            + current open month (2A live total_tax − IMS-rejected)
 //            − 17(5)-blocked credit that has a real portal match
 //            − 180-day reversals            ← Phase 2 (needs payment tracking)
@@ -33,8 +34,9 @@ const MATCHED_IN_PORTAL = ["matched_exact", "matched_fuzzy", "matched_ai", "valu
 export interface EligibleClaimable {
   /** The honest headline: what you can legally claim, net of blocked + reversals. */
   eligible: number
-  /** Locked past months — Σ 2B itc_available (windowed). */
-  locked: { available: number }
+  /** Locked past months. `available` = 2B itc_available (windowed) + a 2A fallback
+   *  for completed months whose 2B hasn't generated yet (~1st–14th each month). */
+  locked: { available: number; from2b: number; from2aFallback: number }
   /** Current open month — derived from live 2A, less IMS rejections (no 2B yet). */
   current: { source2a: number; imsRejected: number; net: number; period: string | null }
   /** What was taken OUT of the gross figure, with reasons. */
@@ -100,42 +102,58 @@ export async function getEligibleClaimable(userId: string): Promise<EligibleClai
   const curPeriod = current2aPeriods()[0] ?? null
   // Blocked credit can sit in either a locked 2B month or the current 2A month.
   const blockedPeriods = curPeriod ? [...win, curPeriod] : win
+  // 2A for every window month + the current month — used both for the current
+  // open month and as a fallback for completed months whose 2B hasn't generated.
+  const twoaPeriods = curPeriod ? [...win, curPeriod] : win
 
-  const [overview, ims, blocked, unbooked, cur2a] = await Promise.all([
+  const [overview, ims, blocked, unbooked, { data: twoaRows }] = await Promise.all([
     getItcOverview(userId),
     getImsInbox(userId).catch(() => null),
     blockedInPortal(supabase, userId, blockedPeriods),
     unbookedInWindow(supabase, userId, win),
-    curPeriod
-      ? supabase
-          .from("gstr2a_snapshots")
-          .select("total_tax")
-          .eq("user_id", userId)
-          .eq("retperiod", curPeriod)
-          .maybeSingle()
-      : Promise.resolve({ data: null }),
+    supabase.from("gstr2a_snapshots").select("retperiod, total_tax").eq("user_id", userId).in("retperiod", twoaPeriods),
   ])
 
-  const lockedAvailable = r2(overview.totals.itcAvailable)
+  const twoaByPeriod = new Map<string, number>()
+  for (const r of twoaRows ?? []) twoaByPeriod.set(r.retperiod as string, Number(r.total_tax ?? 0))
 
-  // Current open month: live 2A supplier-filed tax, less anything rejected in IMS
-  // (a rejected invoice never makes it into your 2B).
-  const source2a = r2(Number((cur2a as { data: { total_tax?: number } | null }).data?.total_tax ?? 0))
-  // Positive-tax docs only: a rejected CREDIT NOTE carries negative tax, but the
-  // 2A base here is b2b-only (no CN was ever in source2a), so netting a negative
-  // would wrongly INCREASE eligible instead of deducting.
-  const imsRejected = r2(
-    (ims?.items ?? [])
-      .filter((it) => it.sourceRtnprd === curPeriod && it.portalStatus === "rejected")
-      .reduce((s, it) => s + Math.max(0, Number(it.tax) || 0), 0),
-  )
+  // IMS rejections per source period. Positive-tax docs only: a rejected CREDIT
+  // NOTE carries negative tax, but the 2A base is b2b-only (no CN was ever in it),
+  // so netting a negative would wrongly INCREASE the figure instead of reducing it.
+  const imsRejByPeriod = new Map<string, number>()
+  for (const it of ims?.items ?? []) {
+    if (it.portalStatus === "rejected" && it.sourceRtnprd) {
+      imsRejByPeriod.set(it.sourceRtnprd, (imsRejByPeriod.get(it.sourceRtnprd) ?? 0) + Math.max(0, Number(it.tax) || 0))
+    }
+  }
+
+  // Locked = Σ 2B itc_available for completed months that HAVE a generated 2B …
+  const from2b = r2(overview.totals.itcAvailable)
+  const readySet = new Set(overview.periods.map((p) => p.rtnprd))
+  // … PLUS a 2A fallback for completed window months whose 2B hasn't generated yet.
+  // The just-completed month is in the window from the 1st, but its 2B only locks
+  // ~14th; without this its supplier-filed credit vanished from the headline for
+  // the first ~2 weeks of every month. Use that month's live 2A, less its IMS
+  // rejections (a rejected invoice never enters the eventual 2B).
+  let from2aFallback = 0
+  for (const p of win) {
+    if (readySet.has(p)) continue
+    const twoa = twoaByPeriod.get(p) ?? 0
+    if (twoa <= 0) continue
+    from2aFallback = r2(from2aFallback + Math.max(0, r2(twoa - (imsRejByPeriod.get(p) ?? 0))))
+  }
+  const lockedAvailable = r2(from2b + from2aFallback)
+
+  // Current open month: live 2A supplier-filed tax, less anything rejected in IMS.
+  const source2a = r2(curPeriod ? (twoaByPeriod.get(curPeriod) ?? 0) : 0)
+  const imsRejected = r2(curPeriod ? (imsRejByPeriod.get(curPeriod) ?? 0) : 0)
   const currentNet = Math.max(0, r2(source2a - imsRejected))
 
   const eligible = Math.max(0, r2(lockedAvailable + currentNet - blocked.tax))
 
   return {
     eligible,
-    locked: { available: lockedAvailable },
+    locked: { available: lockedAvailable, from2b, from2aFallback },
     current: { source2a, imsRejected, net: currentNet, period: curPeriod },
     reductions: { blockedInPortal: blocked.tax, blockedCount: blocked.count, reversal180: 0 },
     flagged: { unbookedInWindow: unbooked },

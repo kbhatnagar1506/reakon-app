@@ -76,10 +76,13 @@ export interface OverviewVerdict {
   topVendorName: string | null
   nearestDeadline: { label: string; daysLeft: number }
   breakdown: {
+    /** Available credit in 2B + current 2A (= eligible.locked.available + current.net). */
     grossAvailable: number
+    /** GSTN-flagged ineligible — informational only, already excluded from grossAvailable. */
     itcUnavailable: number
-    blockedTax: number
-    blockedVendorNames: string[]
+    /** 17(5)-blocked credit WITH a portal match — the amount eligible actually subtracts,
+     *  so grossAvailable − blockedInPortal === eligible (the panel reconciles). */
+    blockedInPortal: number
   }
   periods: { label: string; docs: number; itcAvailable: number }[]
   pausedPeriods: { label: string; reason: string }[]
@@ -183,14 +186,15 @@ export async function getOverviewVerdict(userId: string): Promise<OverviewVerdic
   const nearestDeadline = { label: humanDate(nearestIso), daysLeft: daysUntil(nearestIso, now) }
   const deadline164Label = humanDate(SECTION_164_DEADLINE)
 
-  // ── Breakdown ──
-  const grossAvailable = r2(itcOverview?.totals.itcAvailable ?? 0)
+  // ── Breakdown ── (reconciles to the headline: grossAvailable − blockedInPortal = eligible)
+  // Gross = the SAME available base eligible uses (2B itc_available + 2A fallback +
+  // current-month 2A net), not itcOverview's 2B-only total which omits the current
+  // month. Blocked = eligible.reductions.blockedInPortal (17(5) WITH a portal match),
+  // NOT vendors.blockedTax (the disjoint missing_in_2b set — it would neither name
+  // the right vendors nor reconcile).
+  const grossAvailable = r2((eligible?.locked.available ?? 0) + (eligible?.current.net ?? 0))
   const itcUnavailable = r2(itcOverview?.totals.itcUnavailable ?? 0)
-  const blockedTax = r2(vendors?.totals.blockedTax ?? 0)
-  const blockedVendorNames = (vendors?.vendors ?? [])
-    .filter((v) => v.status === "blocked")
-    .slice(0, 4)
-    .map((v) => v.name)
+  const blockedInPortal = r2(eligible?.reductions.blockedInPortal ?? 0)
 
   // ── Recent periods (top 3 by recency — itcOverview.periods is newest-first) ──
   const periods = (itcOverview?.periods ?? []).slice(0, 3).map((p) => ({
@@ -322,7 +326,7 @@ export async function getOverviewVerdict(userId: string): Promise<OverviewVerdic
     atRiskOutside,
     topVendorName,
     nearestDeadline,
-    breakdown: { grossAvailable, itcUnavailable, blockedTax, blockedVendorNames },
+    breakdown: { grossAvailable, itcUnavailable, blockedInPortal },
     periods,
     pausedPeriods,
     billsCaptured,
