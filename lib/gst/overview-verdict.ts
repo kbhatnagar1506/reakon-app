@@ -94,10 +94,22 @@ export interface OverviewVerdict {
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
-const FY = "2025-26"
-
-/** Section 16(4) outer limit for FY2025-26: 30 Nov of the next FY. */
-const SECTION_164_DEADLINE = "2026-11-30"
+/** The next upcoming Section 16(4) outer limit and the FY it closes — computed from
+ *  `now` so it NEVER goes stale (a hardcoded "2026-11-30"/"2025-26" silently shows
+ *  "0 days left" and mislabels the FY the moment the calendar rolls past 30 Nov).
+ *  30 Nov {Y} closes the FY that ended 31 Mar {Y}, i.e. FY {Y-1}-{Y}. Materialized at
+ *  23:59:59 IST (18:29:59 UTC) so the window is inclusive of the 30th (matches
+ *  credit-history's deadlineFor). */
+function next164Deadline(now: Date): { fy: string; iso: string } {
+  const y = now.getUTCFullYear()
+  const thisNov30Eod = Date.UTC(y, 10, 30, 18, 29, 59)
+  const deadlineYear = now.getTime() <= thisNov30Eod ? y : y + 1
+  const fyStart = deadlineYear - 1
+  return {
+    fy: `${fyStart}-${String(fyStart + 1).slice(2)}`,
+    iso: new Date(Date.UTC(deadlineYear, 10, 30, 18, 29, 59)).toISOString(),
+  }
+}
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
@@ -177,14 +189,15 @@ export async function getOverviewVerdict(userId: string): Promise<OverviewVerdic
   const reconReview = recon?.summary.review ?? 0
   const reconDuplicates = recon?.summary.duplicates ?? 0
 
-  // ── Nearest deadline: Section 16(4) (30 Nov 2026), unless an IMS cut-off is sooner. ──
-  let nearestIso = SECTION_164_DEADLINE
+  // ── Nearest deadline: the next Section 16(4) cut-off, unless an IMS one is sooner. ──
+  const { fy: fy164, iso: deadline164Iso } = next164Deadline(now)
+  let nearestIso = deadline164Iso
   const imsNext = ims?.counts.nextDeadline ?? null
   if (imsNext && new Date(imsNext).getTime() < new Date(nearestIso).getTime() && new Date(imsNext).getTime() >= now.getTime()) {
     nearestIso = imsNext
   }
   const nearestDeadline = { label: humanDate(nearestIso), daysLeft: daysUntil(nearestIso, now) }
-  const deadline164Label = humanDate(SECTION_164_DEADLINE)
+  const deadline164Label = humanDate(deadline164Iso)
 
   // ── Breakdown ── (reconciles to the headline: grossAvailable − blockedInPortal = eligible)
   // Gross = the SAME available base eligible uses (2B itc_available + 2A fallback +
@@ -266,7 +279,7 @@ export async function getOverviewVerdict(userId: string): Promise<OverviewVerdic
       id: "unclaimed-164",
       tone: "warning",
       icon: "CalendarClock",
-      title: `${inr(bucketA)} unclaimed for FY ${FY}`,
+      title: `${inr(bucketA)} unclaimed for FY ${fy164}`,
       body: `Still claimable, but the Section 16(4) window closes ${deadline164Label}.`,
       ctaLabel: "See ITC tracking →",
       ctaHref: "/dashboard/credit",
@@ -331,7 +344,7 @@ export async function getOverviewVerdict(userId: string): Promise<OverviewVerdic
     pausedPeriods,
     billsCaptured,
     latestPeriodLabel,
-    fy: FY,
+    fy: fy164,
     allClear,
   }
 }

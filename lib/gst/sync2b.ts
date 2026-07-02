@@ -123,16 +123,20 @@ export function summarize2b(docdata: unknown): Rollup {
       else r.itcUnavailable += tax
     }
   }
-  // Net credit/debit notes received into itcAvailable: C subtracts, D adds.
+  // Net credit/debit notes by their OWN itcavl flag (C subtracts, D adds) — same
+  // routing as lib/gst/invoices.ts flattenCdnr, so the snapshot rollup agrees with
+  // the invoice-level credit page. A note flagged itcavl='N' nets against
+  // itcUnavailable, NOT itcAvailable (routing purely by typ overstated the drop in
+  // available credit by every N-flagged note).
   const cdnr = Array.isArray(dd?.cdnr) ? dd!.cdnr : []
   for (const supplier of cdnr) {
     const notes = Array.isArray(supplier?.nt) ? supplier.nt : []
     for (const raw of notes) {
       const nt = raw as Record<string, unknown>
       const tax = num(nt.cgst) + num(nt.sgst) + num(nt.igst) + num(nt.cess)
-      const typ = String(nt.typ).toUpperCase()
-      if (typ === "C") r.itcAvailable -= tax
-      else if (typ === "D") r.itcAvailable += tax
+      const signed = String(nt.typ).toUpperCase() === "C" ? -tax : tax // C reduces ITC, D increases
+      if (String(nt.itcavl).toUpperCase() === "Y") r.itcAvailable += signed
+      else r.itcUnavailable += signed
     }
   }
   // Round to paise to keep numeric(15,2) clean.

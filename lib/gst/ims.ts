@@ -23,7 +23,7 @@ import { GstError } from "@/lib/gst/errors"
 import { loadContext } from "@/lib/gst/auth"
 import { IMS_SECTIONS, type ImsSection, type ImsActionCode, type ImsSaveRecord, type ImsSaveState, type ImsStatusResult } from "@/lib/gst/types"
 import { getPeriod2bInvoices } from "@/lib/gst/invoices"
-import { inWindow } from "@/lib/gst/window"
+import { inWindow, windowPeriods } from "@/lib/gst/window"
 import { normGstin } from "@/lib/gemini"
 
 export type ImsPortalStatus = "no_action" | "accepted" | "rejected" | "pending"
@@ -682,14 +682,16 @@ function isCreditNote(r: Pick<ImsRow, "section" | "doc_type">): boolean {
   return r.section.includes("cn") || String(r.doc_type ?? "").toUpperCase() === "C"
 }
 
-function toItem(r: ImsRow, now: Date, memberByPeriod: Map<string, Set<string>>): ImsInboxItem {
+function toItem(r: ImsRow, now: Date, member2b: Set<string>): ImsInboxItem {
   const igst = Number(r.igst ?? 0), cgst = Number(r.cgst ?? 0), sgst = Number(r.sgst ?? 0), cess = Number(r.cess ?? 0)
   // Credit notes reduce ITC → signed negative so every rollup that sums it.tax
   // (taxAtRisk / pastCutoffTax / settledTax) nets a settled CN instead of inflating.
   const sign = isCreditNote(r) ? -1 : 1
   const deadline = imsDeadlineFor(r.source_rtnprd)
-  const memberSet = r.source_rtnprd ? memberByPeriod.get(r.source_rtnprd) : undefined
-  const settledIn2b = memberSet ? memberSet.has(memberKey(r.supplier_gstin, r.doc_number)) : false
+  // Settled = this exact supplier invoice is a member of ANY in-window generated 2B,
+  // not just its own source period's — GSTN assigns 2B membership by FILING date, so
+  // a late-filed invoice lands in a later month's 2B than its source period.
+  const settledIn2b = member2b.has(memberKey(r.supplier_gstin, r.doc_number))
   return {
     id: r.id,
     section: r.section,
@@ -742,29 +744,23 @@ export const getImsInbox = cache(async (userId: string): Promise<ImsInbox> => {
     (r) => !r.source_rtnprd || inWindow(r.source_rtnprd, now) || r.source_rtnprd === curPeriod,
   )
 
-  // Build a per-invoice 2B membership set for every period our inbox actually
-  // references that ALSO has a generated 2B. We test true membership (this exact
-  // supplier invoice is one of the 2B's docs) instead of mere period existence —
-  // that's what makes "settled / deemed-accepted" honest and consistent with
-  // Reconcile. Only in-window periods can settle (the out-of-window seed 2B must
-  // never falsely mark anything accepted).
-  const relevantPeriods = [
-    ...new Set(
-      rows
-        .map((r) => r.source_rtnprd)
-        .filter((p): p is string => !!p && inWindow(p, now)),
-    ),
-  ]
-  const memberByPeriod = new Map<string, Set<string>>()
+  // Build ONE global per-invoice 2B membership set across EVERY in-window generated
+  // 2B. We test true membership (this exact supplier invoice is one of some 2B's
+  // docs) — that's what makes "settled / deemed-accepted" honest and consistent with
+  // Reconcile. It must be the UNION over all in-window periods, not the invoice's own
+  // period: GSTN assigns 2B membership by filing date, so a late-filed invoice lands
+  // in a later month's 2B than its source. Keyed by supplier|inum (unique per
+  // supplier), so which period it settled in is irrelevant. windowPeriods() excludes
+  // the out-of-window seed 2B, so nothing is ever falsely marked accepted.
+  const member2b = new Set<string>()
   await Promise.all(
-    relevantPeriods.map(async (period) => {
+    windowPeriods(now).map(async (period) => {
       const invoices = await getPeriod2bInvoices(userId, period)
-      if (!invoices.length) return // no ready 2B for this period → nothing settles
-      memberByPeriod.set(period, new Set(invoices.map((i) => memberKey(i.supplierGstin, i.invoiceNo))))
+      for (const i of invoices) member2b.add(memberKey(i.supplierGstin, i.invoiceNo))
     }),
   )
 
-  const items = rows.map((r) => toItem(r, now, memberByPeriod))
+  const items = rows.map((r) => toItem(r, now, member2b))
 
   let accepted = 0, rejected = 0, pending = 0, noAction = 0, queued = 0, taxAtRisk = 0
   let pastCutoffCount = 0, pastCutoffTax = 0
