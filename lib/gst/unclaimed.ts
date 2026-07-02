@@ -65,7 +65,8 @@ export async function getUnclaimedItc(userId: string): Promise<UnclaimedItc> {
       label: "In your 2B — not yet claimed",
       amount: inBnotClaimed,
       count: aCount,
-      detail: "Available in your GSTR-2B but not yet taken in GSTR-3B. Claim it before the Section 16(4) deadline.",
+      detail: "Available in your GSTR-2B but not yet taken in GSTR-3B. Claim it before the Section 16(4) deadline."
+        + (history.approx ? " Estimate — compares your 2B against your filed 3B Table 4, which also carries imports/RCM." : ""),
       cta: "Claim in your 3B",
       tone: "amber",
     },

@@ -530,6 +530,7 @@ export const demoCreditHistory: CreditHistory = {
   },
   deadlines,
   lastSynced: DEMO_SYNCED,
+  approx: false,
 }
 
 // ── IMS inbox (Invoice Management System) ───────────────────────────────────────

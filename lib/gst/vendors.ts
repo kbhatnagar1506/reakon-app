@@ -7,6 +7,7 @@
 import { createServerClient } from "@/lib/supabase/server"
 import { normGstin } from "@/lib/gemini"
 import { windowPeriods } from "@/lib/gst/window"
+import { is164Expired } from "@/lib/gst/reconcile"
 
 function r2(n: number): number {
   return Math.round(n * 100) / 100
@@ -99,6 +100,7 @@ const ATTENTION_OK = new Set(["matched_exact", "matched_fuzzy", "matched_ai", "v
 export async function getVendors(userId: string): Promise<VendorsView> {
   const supabase = createServerClient()
   const win = new Set(windowPeriods())
+  const now = new Date()
 
   const { data } = await supabase
     .from("reconciliation_results")
@@ -142,6 +144,10 @@ export async function getVendors(userId: string): Promise<VendorsView> {
         // 17(5)-blocked — the credit isn't claimable even if the vendor files, so it's
         // NOT "at risk to recover" and gets no nudge.
         v.blockedCount += 1; v.blockedTax += tax
+      } else if (is164Expired(date, now)) {
+        // 16(4) window already passed — the credit is forfeit, so nudging the vendor
+        // can't recover it. Excluded from at-risk (no reminder prompt); still counted
+        // in invoiceCount/totalTax for visibility.
       } else {
         v.atRiskCount += 1; v.atRiskTax += tax
         if (tax > v.reprTax) { v.reprTax = tax; v.reprInvoiceNo = invNo; v.reprInvoiceDate = date }   // largest CLAIMABLE at-risk invoice

@@ -41,6 +41,11 @@ export interface CreditHistory {
   totals: { claimable: number; claimed: number; atRisk: number; lost: number }
   deadlines: FyDeadline[]   // upcoming first
   lastSynced: string | null
+  /** True when the at-risk/lost SPLIT is an estimate: for filed months we compare
+   *  2B b2b ITC against the FULL 3B Table-4 net (which also carries imports/ISD/RCM),
+   *  so the gap is approximate for anyone with those. Precise needs invoice-level
+   *  books↔2B recon. Consumers should label the figure as an estimate, not exact. */
+  approx: boolean
 }
 
 function r2(n: number): number { return Math.round(n * 100) / 100 }
@@ -144,5 +149,10 @@ export async function getCreditHistory(userId: string, now: Date = new Date()): 
     }))
     .sort((a, b) => a.date.localeCompare(b.date))
 
-  return { months, totals, deadlines, lastSynced }
+  // The split is approximate whenever a FILED month feeds it (its claimed figure is
+  // the full 3B Table-4 net, incl. imports/ISD/RCM). Pending months use the whole 2B
+  // (exact), so they don't make it approximate.
+  const approx = months.some((m) => m.status === "filed")
+
+  return { months, totals, deadlines, lastSynced, approx }
 }

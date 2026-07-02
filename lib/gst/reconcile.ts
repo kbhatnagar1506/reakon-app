@@ -219,11 +219,19 @@ async function reconcileBill(
   }
   if (best) {
     const { c, score } = best
+    const valOk = valueClose(c.taxable, bill.taxable)
+    const dateOk = !!(c._dkey && bill._dkey && daysApart(c._dkey, bill._dkey) <= 5)
+    const inumExact = !!(c._ninum && c._ninum === bill._ninum)
     // Strong fuzzy: a real inum hit, or value+date both agree.
-    if (score >= 2 || (valueClose(c.taxable, bill.taxable) && c._dkey && bill._dkey && daysApart(c._dkey, bill._dkey) <= 5)) {
-      // Same invoice but the value is off beyond rounding → value_mismatch (still a match, but flag it).
-      if (!valueClose(c.taxable, bill.taxable)) return settle(c, "value_mismatch", "fuzzy", bill)
-      return settle(c, "matched_fuzzy", "fuzzy", bill)
+    if (score >= 2 || (valOk && dateOk)) {
+      if (valOk) return settle(c, "matched_fuzzy", "fuzzy", bill)
+      // Value is off beyond rounding. Only call it the SAME invoice (value_mismatch)
+      // when the invoice number matches EXACTLY. A tail-only / substring inum hit with
+      // a wrong value is probably a DIFFERENT invoice (vendors reuse digit tails across
+      // a series), so settling it here would consume the candidate and force this
+      // invoice's true counterpart to missing_in_2b. Let AI adjudicate instead.
+      if (inumExact) return settle(c, "value_mismatch", "fuzzy", bill)
+      // else: fall through to Tier 3 (AI) without consuming `c`.
     }
   }
 
@@ -484,6 +492,21 @@ export async function reconcileByGstin(gstin: string): Promise<ReconcileResult> 
 }
 
 // ── Dashboard read ────────────────────────────────────────────────────
+
+/** True once the Section 16(4) claim window for a bill's invoice date has passed
+ *  (30 Nov, EOD IST, of the FY following the bill's FY). Credit that missed this
+ *  deadline is legally forfeit — it must NOT be shown as "at risk, recoverable by
+ *  nudging the vendor". Shared by getReconciliation and getVendors. */
+export function is164Expired(invoiceDate: string | null | undefined, now: Date = new Date()): boolean {
+  if (!invoiceDate) return false
+  const m = /^(\d{4})-(\d{2})/.exec(invoiceDate)
+  if (!m) return false
+  const yyyy = Number(m[1]), mm = Number(m[2])
+  const fyStartYear = mm >= 4 ? yyyy : yyyy - 1
+  const deadline = Date.UTC(fyStartYear + 1, 10, 30, 18, 29, 59) // 30 Nov, EOD IST
+  return now.getTime() > deadline
+}
+
 export interface ReconSide {
   name: string | null
   gstin: string | null
@@ -538,7 +561,7 @@ export async function getReconciliation(userId: string): Promise<ReconView> {
   // filter excludes the parent, so we filter those rows out below.
   const { data } = await supabase
     .from("reconciliation_results")
-    .select("id, state, tier, match_source, matched_period, matched_supplier_gstin, matched_supplier_name, matched_inum, matched_date, matched_taxable, matched_tax, tax_amount, ai_reasoning, updated_at, bill_id, bill:document_extractions(vendor_name, vendor_gstin, invoice_number, invoice_date, taxable_amount, cgst_amount, sgst_amount, igst_amount, cess_amount, itc_blocked, documents!inner(deleted_at))")
+    .select("id, gstin, state, tier, match_source, matched_period, matched_supplier_gstin, matched_supplier_name, matched_inum, matched_date, matched_taxable, matched_tax, tax_amount, ai_reasoning, updated_at, bill_id, bill:document_extractions(vendor_name, vendor_gstin, invoice_number, invoice_date, taxable_amount, cgst_amount, sgst_amount, igst_amount, cess_amount, itc_blocked, documents!inner(deleted_at))")
     .eq("user_id", userId)
 
   // Drop any already-persisted findings whose portal match is OUT of the rolling
@@ -562,7 +585,8 @@ export async function getReconciliation(userId: string): Promise<ReconView> {
     }
     return true
   })
-  const findings: (ReconFinding & { _state: ReconState; _blocked: boolean })[] = rows.map((r: Record<string, any>) => {
+  const now = new Date()
+  const findings: (ReconFinding & { _state: ReconState; _blocked: boolean; _expired: boolean })[] = rows.map((r: Record<string, any>) => {
     const b = Array.isArray(r.bill) ? r.bill[0] : r.bill
     const billSide: ReconSide | null = b ? {
       name: b.vendor_name ?? null, gstin: b.vendor_gstin ?? null,
@@ -583,6 +607,7 @@ export async function getReconciliation(userId: string): Promise<ReconView> {
       taxAmount: Number(r.tax_amount ?? 0),
       aiReasoning: r.ai_reasoning ?? null,
       _blocked: !!b?.itc_blocked,
+      _expired: is164Expired(b?.invoice_date, now),
     }
   })
 
@@ -595,7 +620,10 @@ export async function getReconciliation(userId: string): Promise<ReconView> {
     // the at-risk headline (vendors.totals.atRiskTax already excludes it; this
     // makes the recon summary and unclaimed's C bucket agree) and show it under
     // needs-attention instead.
-    else if (f._state === "missing_in_2b" && f._blocked) { attention++; attentionArr.push(f) }
+    // 17(5)-blocked (unclaimable by law) OR 16(4)-expired (deadline passed, credit
+    // forfeit) missing_in_2b bills are NOT recoverable by chasing the vendor — keep
+    // them out of the at-risk headline and show them under needs-attention instead.
+    else if (f._state === "missing_in_2b" && (f._blocked || f._expired)) { attention++; attentionArr.push(f) }
     else if (f._state === "missing_in_2b") { atRiskN++; atRiskTax += f.taxAmount; atRiskArr.push(f) }
     else if (f._state === "needs_review") { review++; reviewArr.push(f) }
     else if (f._state === "duplicate") { dupes++; duplicatesArr.push(f) }
@@ -608,7 +636,8 @@ export async function getReconciliation(userId: string): Promise<ReconView> {
 
   const sortByTax = (a: ReconFinding, b: ReconFinding) => b.taxAmount - a.taxAmount
   return {
-    gstin: findings[0]?.matched?.gstin ?? findings[0]?.bill?.gstin ?? null,
+    // The user's OWN GSTIN (stored on every row), not a vendor's derived from findings.
+    gstin: (rows[0]?.gstin as string) ?? null,
     summary: {
       totalBills, matched, needsAttention: attention,
       atRisk: atRiskN, atRiskTax: r2(atRiskTax), review, unbooked, duplicates: dupes,
