@@ -34,12 +34,12 @@ export async function POST(req: NextRequest) {
   report.stale_document_objects_deleted = docsDeleted
 
   // 2. Hard-delete documents where storage is confirmed gone (guard trigger allows it)
-  //    ⚠️ AUDIT 2026-07-03: this RPC does NOT exist in the DB (the search_path
-  //    hardening pass enumerated every public function — it isn't there; the DB has
-  //    request_document_erasure(uuid) instead). This call has been failing PGRST202
-  //    on every run and was previously swallowed. Now surfaced loudly. Fix requires
-  //    verifying request_document_erasure's semantics via the Supabase MCP, then
-  //    either swapping the call or creating this function by migration.
+  //    RESOLVED 2026-07-03: purge_confirmed_deleted_documents() created by migration
+  //    (purge_phase_rpcs). It is the PURGE-phase counterpart to the REQUEST-phase
+  //    request_document_erasure(uuid) — verified via Supabase MCP that the latter
+  //    only soft-deletes one doc by id, so this needed creating, not swapping.
+  //    Deletes documents rows where storage_deleted_at is set (the only condition
+  //    guard_document_delete() permits) and returns the count.
   const errors: string[] = []
   const { data: docPurge, error: docDeleteErr } = await supabase.rpc("purge_confirmed_deleted_documents")
   if (docDeleteErr) {
@@ -68,9 +68,11 @@ export async function POST(req: NextRequest) {
 
     if ((retainedCount ?? 0) > 0) continue
 
-    // ⚠️ AUDIT 2026-07-03: hard_delete_user does NOT exist either (the DB has
-    // request_user_erasure(uuid)). Failing loudly now — DPDP erasure was silently
-    // broken. Same follow-up as step 2: verify + swap or create by migration.
+    // RESOLVED 2026-07-03: hard_delete_user(p_user_id) created by migration
+    // (purge_phase_rpcs). PURGE-phase counterpart to request_user_erasure(uuid) —
+    // verified via MCP that request_user_erasure only soft-deletes + re-anchors
+    // retain_until +7y (which would BLOCK purge), so this needed creating, not
+    // swapping. Deletes the users row; FK cascade removes all user-scoped tables.
     const { error: userDelErr } = await supabase.rpc("hard_delete_user", { p_user_id: u.id })
     if (userDelErr) {
       console.error("[cron/purge-data] hard_delete_user FAILED", u.id, userDelErr.message)
