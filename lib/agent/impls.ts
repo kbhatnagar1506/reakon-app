@@ -31,10 +31,13 @@ type Impl = (args: Record<string, unknown>, userId: string) => Promise<ToolResul
 
 const r0 = (n: number | null | undefined) => Math.round(Number(n) || 0)
 
-/** Awaiting IMS invoices, numbered 1..N in a stable order (shared by get_ims_inbox
- *  and stage_ims_decision so the numbers the model shows map to the same invoices). */
+/** Genuinely-actionable IMS invoices, numbered 1..N in the query's stable order
+ *  (shared by get_ims_inbox and stage_ims_decision so the numbers map to the same
+ *  invoices). Excludes settled (already deemed-accepted into the period's 2B) and
+ *  already-queued (desiredAction set) items — acting on those would push a
+ *  redundant decision to the portal. */
 function awaitingImsItems(items: ImsInboxItem[]): ImsInboxItem[] {
-  return items.filter((it) => it.portalStatus === "no_action")
+  return items.filter((it) => it.portalStatus === "no_action" && !it.settledIn2b && it.desiredAction == null)
 }
 
 export const toolImpls: Record<string, Impl> = {
@@ -133,12 +136,17 @@ export const toolImpls: Record<string, Impl> = {
   },
 
   async get_reconciliation(args, userId) {
+    let refreshError: string | null = null
     if (args.refresh === true) {
-      try { await reconcileForUser(userId) } catch (e) { console.error("[agent] reconcile refresh failed:", e) }
+      try { await reconcileForUser(userId) }
+      catch (e) { refreshError = e instanceof Error ? e.message : String(e); console.error("[agent] reconcile refresh failed:", e) }
     }
     const rc = await getReconciliation(userId)
     return {
       output: {
+        // Tell the model when a requested refresh didn't run, so it won't present
+        // stale figures as freshly reconciled.
+        ...(args.refresh === true ? { refreshed: refreshError == null, refreshError } : {}),
         lastRun: rc.lastRun ?? null,
         summary: {
           totalBills: rc.summary.totalBills, matched: rc.summary.matched, atRisk: rc.summary.atRisk,
@@ -174,13 +182,18 @@ export const toolImpls: Record<string, Impl> = {
   async get_ims_inbox(_args, userId) {
     const inbox = await getImsInbox(userId)
     const awaiting = awaitingImsItems(inbox.items)
+    // Derive the ₹ from the SAME actionable set the list shows (counts.taxAtRisk
+    // is scoped differently), so count, list, and tax always agree.
+    const taxAtStake = r0(awaiting.reduce((s, it) => s + it.tax, 0))
+    const shown = awaiting.slice(0, 20)
     return {
       output: {
         awaitingCount: awaiting.length,
-        taxAtStake: r0(inbox.counts.taxAtRisk),
+        taxAtStake,
         nextDeadline: inbox.counts.nextDeadline ?? null,
         counts: { accepted: inbox.counts.accepted, rejected: inbox.counts.rejected, pending: inbox.counts.pending },
-        awaiting: awaiting.slice(0, 12).map((it, i) => ({
+        overflow: awaiting.length > shown.length ? awaiting.length - shown.length : 0,
+        awaiting: shown.map((it, i) => ({
           n: i + 1, supplier: it.supplierName ?? "Unknown", invoiceNo: it.docNumber, tax: r0(it.tax),
         })),
       },
@@ -207,7 +220,7 @@ export const toolImpls: Record<string, Impl> = {
     ])
     return {
       output: {
-        section16_4: (ch?.deadlines ?? []).slice(0, 3).map((d) => ({ fy: d.fy, deadline: d.date, daysLeft: d.daysLeft, atRisk: r0(d.unclaimed) })),
+        section16_4: (ch?.deadlines ?? []).filter((d) => !d.passed).slice(0, 3).map((d) => ({ fy: d.fy, deadline: d.date, daysLeft: d.daysLeft, atRisk: r0(d.unclaimed) })),
         imsNextDeadline: inbox?.counts.nextDeadline ?? null,
         imsAwaiting: awaitingImsItems(inbox?.items ?? []).length,
         reversal180: watch ? { overdue: watch.overdue.length, dueSoon: watch.dueSoon.length, totalAtRisk: r0(watch.totalAtRisk) } : null,

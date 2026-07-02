@@ -260,14 +260,17 @@ export async function handlePendingReply(opts: {
     return imsReply
   }
 
-  // Agent-armed action confirmation (push to portal / nudge vendor). yes → commit,
-  // no → cancel, anything else → fall through to the agent (offer expires on TTL).
+  // Agent-armed action confirmation (push to portal / nudge vendor). ONE-SHOT:
+  // the immediately-following message must confirm or decline. Anything else — a
+  // new question, or a classifier failure that defaults to "other" — retires the
+  // armed action, so a later stray "yes"/"haan"/"ok" in an unrelated exchange can
+  // never trip a stale portal push or vendor message. We clear first, then act.
   if (pending.action_type === "agent_confirm") {
     const intent = await classifyReplyIntent(text, OFFER_DESC.agent_confirm)
-    if (intent === "other") return null
     await clearPendingAction(userId)
+    if (intent === "yes") return execAgentConfirm(userId, pending)
     if (intent === "no") return "👍 Cancelled — nothing sent."
-    return execAgentConfirm(userId, pending)
+    return null // unrelated message — offer retired; hand off to the agent
   }
 
   const intent = await classifyReplyIntent(text, OFFER_DESC[pending.action_type])

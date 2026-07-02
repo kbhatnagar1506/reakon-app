@@ -660,7 +660,11 @@ export const getImsInbox = cache(async (userId: string): Promise<ImsInbox> => {
 
   const { data } = await supabase
     .from("ims_invoices").select("*").eq("user_id", userId)
-    .order("fetched_at", { ascending: false }).limit(2000)
+    // `id` tiebreaker gives a deterministic total order — fetched_at collides
+    // (a re-sync stamps every row in the same tight loop), and the WhatsApp agent
+    // numbers awaiting invoices by position across two separate reads, so the
+    // order must be stable or "accept 1,3" could hit the wrong invoices.
+    .order("fetched_at", { ascending: false }).order("id", { ascending: true }).limit(2000)
   // Defensive read-window bound (the select itself isn't windowed). Mirror
   // reconcile's keep-null pattern: rows with no source period are kept (their
   // deadline/settlement is period-less anyway); non-null periods must be in window.
