@@ -686,9 +686,15 @@ export const getImsInbox = cache(async (userId: string): Promise<ImsInbox> => {
     .order("fetched_at", { ascending: false }).order("id", { ascending: true }).limit(2000)
   // Defensive read-window bound (the select itself isn't windowed). Mirror
   // reconcile's keep-null pattern: rows with no source period are kept (their
-  // deadline/settlement is period-less anyway); non-null periods must be in window.
+  // deadline/settlement is period-less anyway); non-null periods must be in window
+  // OR the CURRENT period — IMS docs arrive as suppliers save GSTR-1/IFF *during*
+  // the source month, and windowPeriods() ends at the previous completed month.
+  // Without this escape hatch (same as getLive2a's), current-month invoices are
+  // invisible in the inbox/counts/deadlines until the month completes, and the
+  // eligible calc's IMS-rejected deduction can never fire.
+  const curPeriod = currentImsPeriod(now)
   const rows = ((data ?? []) as ImsRow[]).filter(
-    (r) => !r.source_rtnprd || inWindow(r.source_rtnprd, now),
+    (r) => !r.source_rtnprd || inWindow(r.source_rtnprd, now) || r.source_rtnprd === curPeriod,
   )
 
   // Build a per-invoice 2B membership set for every period our inbox actually

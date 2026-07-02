@@ -288,7 +288,27 @@ export interface ReconcileResult {
   unbooked: number
 }
 
-export async function reconcileForUser(userId: string): Promise<ReconcileResult> {
+// One reconcile per user at a time. The recompute swap (insert-then-delete on a
+// created_at boundary) is NOT safe under concurrency — two interleaved runs both
+// capture the same boundary and both survive the delete, exactly doubling every
+// dashboard number. The daily cron and the WhatsApp agent's refresh:true both hit
+// this path, so concurrent callers JOIN the in-flight run instead of starting a
+// second one. (In-memory: correct for the current single-web-dyno topology; a
+// multi-dyno future needs a DB-level advisory lock.)
+const inflightReconciles = new Map<string, Promise<ReconcileResult>>()
+
+export function reconcileForUser(userId: string): Promise<ReconcileResult> {
+  const existing = inflightReconciles.get(userId)
+  if (existing) {
+    console.log(`[reconcile] user=${userId} joining in-flight run`)
+    return existing
+  }
+  const run = reconcileForUserInner(userId).finally(() => inflightReconciles.delete(userId))
+  inflightReconciles.set(userId, run)
+  return run
+}
+
+async function reconcileForUserInner(userId: string): Promise<ReconcileResult> {
   const supabase = createServerClient()
   const tag = `[reconcile] user=${userId}`
   const t0 = Date.now()
@@ -309,6 +329,10 @@ export async function reconcileForUser(userId: string): Promise<ReconcileResult>
 
   const bills: Bill[] = (billRows ?? [])
     .filter((b) => {
+      // A superseded extraction is the OLD copy of a corrected re-send; the keeper
+      // reconciles in its place. Letting it through would consume the keeper's 2B
+      // candidate (or land as a phantom missing_in_2b, inflating at-risk tax).
+      if (b.itc_scenario === "superseded") return false
       const v = normGstin(b.vendor_gstin)
       if (b.buyer_gstin && normGstin(b.buyer_gstin) === ownGstin) return true
       return !!v && v !== ownGstin     // has a vendor that isn't us → a purchase
@@ -339,16 +363,38 @@ export async function reconcileForUser(userId: string): Promise<ReconcileResult>
   // the cdnr note keys we derive line up exactly with the cdnr rows getCreditData
   // already netted into credit.invoices.
   const [credit, { data: twoa }, { data: twob }] = await Promise.all([
-    getCreditData(userId).catch(() => null),
+    getCreditData(userId).catch((e) => { console.error(`${tag} 2B read failed:`, e instanceof Error ? e.message : e); return null }),
     supabase.from("gstr2a_snapshots").select("retperiod, raw_payload").eq("user_id", userId).in("retperiod", periods),
     supabase.from("gstr2b_snapshots").select("rtnprd, raw_payload").eq("user_id", userId).eq("is_current", true).eq("status", "ready").in("rtnprd", periods),
   ])
+  // A failed 2B read must ABORT the run, not degrade it: with an empty 2B pool the
+  // cascade would conclude missing_in_2b for nearly every bill and then PERSIST
+  // that catastrophe over the previous correct results. (A user with genuinely no
+  // 2B data returns an empty CreditData object, not null — this only fires on error.)
+  if (credit === null) {
+    throw new Error("2B candidate read failed — aborting reconcile so prior results are preserved")
+  }
   const noteKeys = cdnrNoteKeys((twob ?? []) as Array<{ rtnprd: string; raw_payload: unknown }>)
-  const candidates: Candidate[] = [
-    ...(credit ? from2b(credit.invoices, noteKeys) : []),
+  const rawCandidates: Candidate[] = [
+    ...from2b(credit.invoices, noteKeys),
     ...((twoa ?? []).flatMap((r) => from2a(r.raw_payload, r.retperiod as string))),
   ]
-  console.log(`${tag} ${bills.length} inward bills, ${candidates.length} candidates (2B+2A)`)
+  // Cross-source dedupe: once a month's 2B lands, the same supplier invoice exists
+  // in BOTH that month's 2B and its (persistent) 2A snapshot. Without deduping,
+  // every bill match leaves the twin unmatched → one phantom "unbooked" finding per
+  // real invoice (and unmatched invoices double their unbooked tax). Key by
+  // period|supplier|normalized-inum; 2B rows come first in the array, so keeping
+  // the first occurrence prefers the richer 2B copy (imsStatus, notes). Rows
+  // without a usable key (no inum) are kept as-is.
+  const seenTwin = new Set<string>()
+  const candidates: Candidate[] = rawCandidates.filter((c) => {
+    if (!c._ninum) return true
+    const key = `${c.period}|${c.supplierGstin}|${c._ninum}`
+    if (seenTwin.has(key)) return false
+    seenTwin.add(key)
+    return true
+  })
+  console.log(`${tag} ${bills.length} inward bills, ${candidates.length} candidates (2B+2A, ${rawCandidates.length - candidates.length} cross-source twins deduped)`)
 
   // Run the cascade.
   const ctx = { aiCalls: 0 }
@@ -492,7 +538,7 @@ export async function getReconciliation(userId: string): Promise<ReconView> {
   // filter excludes the parent, so we filter those rows out below.
   const { data } = await supabase
     .from("reconciliation_results")
-    .select("id, state, tier, match_source, matched_period, matched_supplier_gstin, matched_supplier_name, matched_inum, matched_date, matched_taxable, matched_tax, tax_amount, ai_reasoning, updated_at, bill_id, bill:document_extractions(vendor_name, vendor_gstin, invoice_number, invoice_date, taxable_amount, cgst_amount, sgst_amount, igst_amount, cess_amount, documents!inner(deleted_at))")
+    .select("id, state, tier, match_source, matched_period, matched_supplier_gstin, matched_supplier_name, matched_inum, matched_date, matched_taxable, matched_tax, tax_amount, ai_reasoning, updated_at, bill_id, bill:document_extractions(vendor_name, vendor_gstin, invoice_number, invoice_date, taxable_amount, cgst_amount, sgst_amount, igst_amount, cess_amount, itc_blocked, documents!inner(deleted_at))")
     .eq("user_id", userId)
 
   // Drop any already-persisted findings whose portal match is OUT of the rolling
@@ -516,7 +562,7 @@ export async function getReconciliation(userId: string): Promise<ReconView> {
     }
     return true
   })
-  const findings: (ReconFinding & { _state: ReconState })[] = rows.map((r: Record<string, any>) => {
+  const findings: (ReconFinding & { _state: ReconState; _blocked: boolean })[] = rows.map((r: Record<string, any>) => {
     const b = Array.isArray(r.bill) ? r.bill[0] : r.bill
     const billSide: ReconSide | null = b ? {
       name: b.vendor_name ?? null, gstin: b.vendor_gstin ?? null,
@@ -536,6 +582,7 @@ export async function getReconciliation(userId: string): Promise<ReconView> {
       matchSource: r.match_source ?? null,
       taxAmount: Number(r.tax_amount ?? 0),
       aiReasoning: r.ai_reasoning ?? null,
+      _blocked: !!b?.itc_blocked,
     }
   })
 
@@ -543,6 +590,12 @@ export async function getReconciliation(userId: string): Promise<ReconView> {
   const atRiskArr: ReconFinding[] = [], reviewArr: ReconFinding[] = [], attentionArr: ReconFinding[] = [], unbookedArr: ReconFinding[] = [], duplicatesArr: ReconFinding[] = []
   for (const f of findings) {
     if (MATCHED.has(f._state)) matched++
+    // A 17(5)-blocked bill the vendor never filed is NOT recoverable-by-chasing
+    // money — its credit is legally unclaimable even if they file. Keep it out of
+    // the at-risk headline (vendors.totals.atRiskTax already excludes it; this
+    // makes the recon summary and unclaimed's C bucket agree) and show it under
+    // needs-attention instead.
+    else if (f._state === "missing_in_2b" && f._blocked) { attention++; attentionArr.push(f) }
     else if (f._state === "missing_in_2b") { atRiskN++; atRiskTax += f.taxAmount; atRiskArr.push(f) }
     else if (f._state === "needs_review") { review++; reviewArr.push(f) }
     else if (f._state === "duplicate") { dupes++; duplicatesArr.push(f) }

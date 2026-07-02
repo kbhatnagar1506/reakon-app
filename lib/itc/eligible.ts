@@ -121,10 +121,13 @@ export async function getEligibleClaimable(userId: string): Promise<EligibleClai
   // Current open month: live 2A supplier-filed tax, less anything rejected in IMS
   // (a rejected invoice never makes it into your 2B).
   const source2a = r2(Number((cur2a as { data: { total_tax?: number } | null }).data?.total_tax ?? 0))
+  // Positive-tax docs only: a rejected CREDIT NOTE carries negative tax, but the
+  // 2A base here is b2b-only (no CN was ever in source2a), so netting a negative
+  // would wrongly INCREASE eligible instead of deducting.
   const imsRejected = r2(
     (ims?.items ?? [])
       .filter((it) => it.sourceRtnprd === curPeriod && it.portalStatus === "rejected")
-      .reduce((s, it) => s + (Number(it.tax) || 0), 0),
+      .reduce((s, it) => s + Math.max(0, Number(it.tax) || 0), 0),
   )
   const currentNet = Math.max(0, r2(source2a - imsRejected))
 
