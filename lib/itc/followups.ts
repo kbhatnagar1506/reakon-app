@@ -32,6 +32,7 @@ export type PendingActionType =
   | "blocked_tally"
   | "vendor_total"
   | "ims_review"
+  | "agent_confirm"
 
 export interface FollowUp {
   action: PendingActionType

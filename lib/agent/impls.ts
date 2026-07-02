@@ -1,0 +1,352 @@
+// Tool implementations for the WhatsApp GST superagent.
+//
+// Each impl wraps a VETTED lib/gst/* or lib/itc/* read (never raw Supabase) and
+// TRIMS the result (top-N rows, drop heavy jsonb, round rupees) so a chatty tool
+// doesn't blow the 6-turn context. Errors are returned as { error } — never thrown,
+// so one bad read can't crash the loop.
+//
+// Action impls STAGE / ARM only — they never commit to the GST portal or message a
+// third party. Commit happens on the next user turn via handlePendingReply's
+// agent_confirm branch (lib/followups/replies.ts).
+
+import { getOverviewVerdict } from "@/lib/gst/overview-verdict"
+import { getEligibleClaimable } from "@/lib/itc/eligible"
+import { monthlySnapshot } from "@/lib/itc/stats"
+import { getItcOverview } from "@/lib/gst/overview"
+import { getGstReturns } from "@/lib/gst/returns"
+import { getLive2a } from "@/lib/gst/sync2a"
+import { getReconciliation, reconcileForUser } from "@/lib/gst/reconcile"
+import { getVendors } from "@/lib/gst/vendors"
+import { getImsInbox, stageImsActions, type ImsInboxItem } from "@/lib/gst/ims"
+import { getUnclaimedItc } from "@/lib/gst/unclaimed"
+import { getCreditHistory } from "@/lib/gst/credit-history"
+import { get180DayWatch } from "@/lib/gst/reversal"
+import { getUserDocuments } from "@/lib/documents"
+import { getConnectionView } from "@/lib/gst/auth"
+import { setPendingAction, AGENT_CONFIRM_TTL_MS } from "@/lib/followups/state"
+import type { ImsActionCode } from "@/lib/gst/types"
+
+type ToolResult = { output: Record<string, unknown> } | { error: string }
+type Impl = (args: Record<string, unknown>, userId: string) => Promise<ToolResult>
+
+const r0 = (n: number | null | undefined) => Math.round(Number(n) || 0)
+
+/** Awaiting IMS invoices, numbered 1..N in a stable order (shared by get_ims_inbox
+ *  and stage_ims_decision so the numbers the model shows map to the same invoices). */
+function awaitingImsItems(items: ImsInboxItem[]): ImsInboxItem[] {
+  return items.filter((it) => it.portalStatus === "no_action")
+}
+
+export const toolImpls: Record<string, Impl> = {
+  // ---- Reads ----------------------------------------------------------------
+
+  async get_overview(_args, userId) {
+    const v = await getOverviewVerdict(userId)
+    return {
+      output: {
+        eligibleItc: r0(v.eligible),
+        confirmedSlice: r0(v.confirmedSlice),
+        watching: v.watching ?? null,
+        needsYouCount: v.needsYouCount,
+        needsYou: (v.needsYou ?? []).slice(0, 4).map((c) => ({ title: c.title, detail: c.body })),
+        recoverableNow: r0(v.recoverableNow),
+        atRiskOutside: r0(v.atRiskOutside),
+        topVendor: v.topVendorName ?? null,
+        nearestDeadline: v.nearestDeadline ?? null,
+        billsCaptured: v.billsCaptured,
+        allClear: v.allClear,
+        backlog: v.backlog ?? null,
+      },
+    }
+  },
+
+  async get_claimable_itc(_args, userId) {
+    const e = await getEligibleClaimable(userId)
+    return {
+      output: {
+        eligibleNow: r0(e.eligible),
+        lockedAvailable: r0(e.locked?.available),
+        currentMonth: { period: e.current?.period ?? null, net: r0(e.current?.net), imsRejected: r0(e.current?.imsRejected) },
+        blockedInPortal: r0(e.reductions?.blockedInPortal),
+        blockedCount: e.reductions?.blockedCount ?? 0,
+        unbookedInWindow: r0(e.flagged?.unbookedInWindow),
+      },
+    }
+  },
+
+  async get_month_snapshot(_args, userId) {
+    const s = await monthlySnapshot(userId)
+    return {
+      output: {
+        bills: s.bills,
+        claimable: { total: r0(s.claimable.total), count: s.claimable.count },
+        blocked: { total: r0(s.blocked.total), count: s.blocked.count },
+        flaggedGstinIssues: s.flagged,
+      },
+    }
+  },
+
+  async get_itc_by_month(_args, userId) {
+    const o = await getItcOverview(userId)
+    return {
+      output: {
+        latestPeriod: o.latestPeriod ?? null,
+        totals: { itcAvailable: r0(o.totals?.itcAvailable), docs: o.totals?.docs ?? 0 },
+        months: (o.periods ?? []).slice(0, 12).map((p) => ({
+          period: p.label, itcAvailable: r0(p.itcAvailable), suppliers: p.supplierCount, docs: p.totalDocs,
+        })),
+      },
+    }
+  },
+
+  async get_gst_returns(_args, userId) {
+    const g = await getGstReturns(userId)
+    return {
+      output: {
+        latest: g.latest ?? null,
+        totals: {
+          salesTaxable: r0(g.totals?.salesTaxable),
+          outputTax: r0(g.totals?.outputTax),
+          itcAvailable: r0(g.totals?.itcAvailable),
+          itcClaimed: r0(g.totals?.itcClaimed),
+          recoverable: r0(g.totals?.recoverable),
+        },
+        filingsComplete: g.filingsComplete,
+        filingsTracked: g.filingsTracked,
+        mismatches: (g.mismatches ?? []).slice(0, 6),
+        lastSynced: g.lastSynced ?? null,
+      },
+    }
+  },
+
+  async get_live_2a(_args, userId) {
+    const a = await getLive2a(userId)
+    if (a.empty) return { output: { empty: true, period: a.label ?? null } }
+    return {
+      output: {
+        period: a.label,
+        lastRefreshed: a.lastRefreshed ?? null,
+        totals: { suppliers: a.totals?.suppliers ?? 0, docs: a.totals?.docs ?? 0, tax: r0(a.totals?.tax) },
+        topSuppliers: (a.suppliers ?? []).slice(0, 8).map((s) => ({ name: s.name, tax: r0(s.tax), invoices: s.invoiceCount })),
+      },
+    }
+  },
+
+  async get_reconciliation(args, userId) {
+    if (args.refresh === true) {
+      try { await reconcileForUser(userId) } catch (e) { console.error("[agent] reconcile refresh failed:", e) }
+    }
+    const rc = await getReconciliation(userId)
+    return {
+      output: {
+        lastRun: rc.lastRun ?? null,
+        summary: {
+          totalBills: rc.summary.totalBills, matched: rc.summary.matched, atRisk: rc.summary.atRisk,
+          atRiskTax: r0(rc.summary.atRiskTax), review: rc.summary.review, unbooked: rc.summary.unbooked,
+          reconciledPct: rc.summary.reconciledPct,
+        },
+        atRisk: (rc.atRisk ?? []).slice(0, 8).map((f) => ({ vendor: f.bill?.name ?? null, invoiceNo: f.bill?.invoiceNo ?? null, tax: r0(f.taxAmount) })),
+      },
+    }
+  },
+
+  async get_vendors(args, userId) {
+    const view = await getVendors(userId)
+    const hint = typeof args.vendor_hint === "string" ? args.vendor_hint.trim().toLowerCase() : ""
+    let vendors = view.vendors
+    if (hint) vendors = vendors.filter((v) => v.name.toLowerCase().includes(hint) || (v.gstin ?? "").toLowerCase().includes(hint))
+    return {
+      output: {
+        totals: {
+          vendors: view.totals.vendors, atRiskVendors: view.totals.atRiskVendors,
+          atRiskTax: r0(view.totals.atRiskTax), blockedTax: r0(view.totals.blockedTax),
+        },
+        vendors: vendors.slice(0, hint ? 3 : 8).map((v) => ({
+          name: v.name, gstin: v.gstin, status: v.status,
+          atRiskTax: r0(v.atRiskTax), atRiskInvoices: v.atRiskCount, blockedTax: r0(v.blockedTax),
+          reprInvoiceNo: v.reprInvoiceNo, hasPhone: !!v.contact?.phone,
+          nudgeCount: v.contact?.nudgeCount ?? 0, lastReplyIntent: v.contact?.replyIntent ?? null,
+        })),
+      },
+    }
+  },
+
+  async get_ims_inbox(_args, userId) {
+    const inbox = await getImsInbox(userId)
+    const awaiting = awaitingImsItems(inbox.items)
+    return {
+      output: {
+        awaitingCount: awaiting.length,
+        taxAtStake: r0(inbox.counts.taxAtRisk),
+        nextDeadline: inbox.counts.nextDeadline ?? null,
+        counts: { accepted: inbox.counts.accepted, rejected: inbox.counts.rejected, pending: inbox.counts.pending },
+        awaiting: awaiting.slice(0, 12).map((it, i) => ({
+          n: i + 1, supplier: it.supplierName ?? "Unknown", invoiceNo: it.docNumber, tax: r0(it.tax),
+        })),
+      },
+    }
+  },
+
+  async get_unclaimed_itc(_args, userId) {
+    const u = await getUnclaimedItc(userId)
+    return {
+      output: {
+        totalClaimable: r0(u.totalClaimable),
+        buckets: (u.buckets ?? []).map((b) => ({ label: b.label, amount: r0(b.amount) })),
+        atRisk: u.atRisk ? r0(u.atRisk.amount) : null,
+        lost: r0(u.lost),
+      },
+    }
+  },
+
+  async get_deadlines(_args, userId) {
+    const [ch, inbox, watch] = await Promise.all([
+      getCreditHistory(userId).catch(() => null),
+      getImsInbox(userId).catch(() => null),
+      get180DayWatch(userId).catch(() => null),
+    ])
+    return {
+      output: {
+        section16_4: (ch?.deadlines ?? []).slice(0, 3).map((d) => ({ fy: d.fy, deadline: d.date, daysLeft: d.daysLeft, atRisk: r0(d.unclaimed) })),
+        imsNextDeadline: inbox?.counts.nextDeadline ?? null,
+        imsAwaiting: awaitingImsItems(inbox?.items ?? []).length,
+        reversal180: watch ? { overdue: watch.overdue.length, dueSoon: watch.dueSoon.length, totalAtRisk: r0(watch.totalAtRisk) } : null,
+      },
+    }
+  },
+
+  async get_documents(args, userId) {
+    const hint = typeof args.hint === "string" ? args.hint.trim().toLowerCase() : ""
+    const limit = Math.min(Math.max(Number(args.limit) || 5, 1), 10)
+    let docs = await getUserDocuments(userId)
+    if (hint) {
+      docs = docs.filter((d) => {
+        const ex = d.extraction
+        return (ex?.vendor_name ?? "").toLowerCase().includes(hint) || (ex?.invoice_number ?? "").toLowerCase().includes(hint)
+      })
+    }
+    return {
+      output: {
+        count: docs.length,
+        bills: docs.slice(0, limit).map((d) => ({
+          vendor: d.extraction?.vendor_name ?? null,
+          invoiceNo: d.extraction?.invoice_number ?? null,
+          date: d.extraction?.invoice_date ?? null,
+          total: r0(d.extraction?.total_amount),
+          itc: r0(d.extraction?.itc_amount),
+          verdict: d.extraction?.itc_scenario ?? null,
+          blocked: !!d.extraction?.itc_blocked,
+          blockedCategory: d.extraction?.blocked_category ?? null,
+        })),
+      },
+    }
+  },
+
+  async get_gst_connection(_args, userId) {
+    const c = await getConnectionView(userId)
+    return {
+      output: { status: c.status, connected: c.status === "active", gstin: c.gstin ?? null, legalName: c.legalName ?? null, live: c.live ?? null, expiresAt: c.tokenExpiresAt ?? null },
+    }
+  },
+
+  // ---- Actions (stage / arm only — never commit) ---------------------------
+
+  async stage_ims_decision(args, userId) {
+    const action = String(args.action ?? "").toUpperCase() as ImsActionCode
+    if (!["A", "R", "P"].includes(action)) return { error: "action must be A, R, or P" }
+
+    const inbox = await getImsInbox(userId)
+    const awaiting = awaitingImsItems(inbox.items)
+    if (!awaiting.length) return { output: { staged: 0, note: "No invoices are awaiting a decision right now." } }
+
+    const nums = Array.isArray(args.invoice_numbers)
+      ? new Set(args.invoice_numbers.map((n) => Number(n)).filter((n) => Number.isFinite(n)))
+      : null
+    const selected = nums && nums.size ? awaiting.filter((_it, i) => nums.has(i + 1)) : awaiting
+    if (!selected.length) return { error: "None of those invoice numbers matched the awaiting list. Re-check get_ims_inbox." }
+
+    try {
+      await stageImsActions(userId, selected.map((it) => ({ invoiceId: it.id, action })))
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : "Failed to stage." }
+    }
+
+    // Arm the push confirmation — the user's next YES commits it via handlePendingReply.
+    await setPendingAction(userId, {
+      action_type: "agent_confirm",
+      document_id: null,
+      payload: { kind: "push_ims" },
+      ttlMs: AGENT_CONFIRM_TTL_MS,
+    })
+
+    const label = action === "A" ? "accept" : action === "R" ? "reject" : "pending"
+    return {
+      output: {
+        staged: selected.length,
+        action: label,
+        totalTax: r0(selected.reduce((s, it) => s + it.tax, 0)),
+        invoices: selected.slice(0, 5).map((it) => ({ supplier: it.supplierName ?? "Unknown", invoiceNo: it.docNumber, tax: r0(it.tax) })),
+        note: "Staged locally. Tell the user exactly what was staged and that they should reply YES to send it to the GST portal now (otherwise it goes at the next daily sync).",
+      },
+    }
+  },
+
+  async prepare_ims_push(_args, userId) {
+    const inbox = await getImsInbox(userId)
+    const queued = inbox.items.filter((it) => it.desiredAction != null)
+    if (!queued.length) return { output: { armed: false, note: "Nothing is staged to push. Stage a decision first." } }
+    await setPendingAction(userId, {
+      action_type: "agent_confirm",
+      document_id: null,
+      payload: { kind: "push_ims" },
+      ttlMs: AGENT_CONFIRM_TTL_MS,
+    })
+    return {
+      output: {
+        armed: true,
+        queued: queued.length,
+        note: "Confirmation armed. Tell the user to reply YES to send their staged decisions to the GST portal.",
+      },
+    }
+  },
+
+  async prepare_vendor_nudge(args, userId) {
+    const hint = String(args.vendor_hint ?? "").trim().toLowerCase()
+    if (!hint) return { error: "vendor_hint is required." }
+    const view = await getVendors(userId)
+    const matches = view.vendors.filter((v) => v.name.toLowerCase().includes(hint) || (v.gstin ?? "").toLowerCase().includes(hint))
+    if (!matches.length) return { output: { found: false, note: "No vendor matched that name in the at-risk list." } }
+    if (matches.length > 1) {
+      return { output: { found: true, ambiguous: true, candidates: matches.slice(0, 5).map((v) => v.name), note: "Multiple vendors match — ask the user which one." } }
+    }
+    const v = matches[0]
+    if (v.status !== "at_risk" || !v.reprInvoiceNo) {
+      return { output: { found: true, nudgeable: false, note: `${v.name} isn't in the at-risk state (status: ${v.status}) — no reminder needed.` } }
+    }
+    if (!v.contact?.phone) {
+      return { output: { found: true, nudgeable: false, needsPhone: true, vendor: v.name, note: `No WhatsApp number on file for ${v.name}. Tell the user to add it on the Vendors page first.` } }
+    }
+
+    await setPendingAction(userId, {
+      action_type: "agent_confirm",
+      document_id: null,
+      payload: {
+        kind: "nudge_vendor",
+        vendorGstin: v.gstin,
+        vendorName: v.name,
+        invoiceNo: v.reprInvoiceNo,
+        invoiceDate: v.reprInvoiceDate,
+      },
+      ttlMs: AGENT_CONFIRM_TTL_MS,
+    })
+    return {
+      output: {
+        armed: true,
+        vendor: v.name,
+        invoiceNo: v.reprInvoiceNo,
+        atRiskTax: r0(v.atRiskTax),
+        note: `Confirmation armed. Echo the vendor (${v.name}) + invoice and tell the user to reply YES to send the filing reminder.`,
+      },
+    }
+  },
+}

@@ -19,7 +19,8 @@ import { setPendingAction } from "@/lib/followups/state"
 import { handlePendingReply } from "@/lib/followups/replies"
 import { bumpIngestWindow, armBatchFlush, BURST_THRESHOLD } from "@/lib/followups/batch"
 import { getProvider, type GstinStatus } from "@/lib/gst"
-import { fetchConversationHistory, answerQuestion } from "@/lib/assistant"
+import { fetchConversationHistory } from "@/lib/assistant"
+import { runAgent } from "@/lib/agent/loop"
 import { handleVendorReply } from "@/lib/gst/recovery"
 import { buildImsDigestForUser } from "@/lib/gst/ims-whatsapp"
 
@@ -324,7 +325,7 @@ export async function POST(req: NextRequest) {
           }
 
           const history = await fetchConversationHistory(user.id)
-          const reply   = await answerQuestion({
+          const reply   = await runAgent({
             question: text,
             userId:   user.id,
             history,

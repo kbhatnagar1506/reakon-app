@@ -7,6 +7,8 @@ import type { PendingActionType } from "@/lib/itc/followups"
 
 const PENDING_TTL_MS = 30 * 60 * 1000
 export const IMS_REVIEW_TTL_MS = 24 * 60 * 60 * 1000
+// Agent-armed action confirmations expire fast — a stale "YES" must not fire.
+export const AGENT_CONFIRM_TTL_MS = 10 * 60 * 1000
 
 export interface PendingAction {
   action_type: PendingActionType

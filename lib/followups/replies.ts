@@ -20,6 +20,8 @@ import {
 } from "@/lib/itc/stats"
 import { stageImsActions, pushPendingImsActions } from "@/lib/gst/ims"
 import type { ImsActionCode } from "@/lib/gst/types"
+import { nudgeVendor } from "@/lib/gst/recovery"
+import { createServerClient } from "@/lib/supabase/server"
 
 let _client: GoogleGenAI | null = null
 function client(): GoogleGenAI {
@@ -50,6 +52,7 @@ const OFFER_DESC: Record<PendingAction["action_type"], string> = {
   blocked_tally:     "whether they want the list of blocked-credit bills for their CA",
   vendor_total:      "whether they want a vendor's running ITC total",
   ims_review:        "which IMS invoices to accept, reject, or pend", // handled before Gemini, never reached
+  agent_confirm:     "whether to go ahead with the action the assistant just described (send to portal / message the vendor)",
 }
 
 type Intent = "yes" | "no" | "other"
@@ -161,6 +164,66 @@ async function execImsReview(userId: string, pending: PendingAction, text: strin
   }
 }
 
+const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+function fmtReminderDate(s: string | null | undefined): string {
+  if (!s) return ""
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s)
+  if (m) return `${Number(m[3])} ${MON[Number(m[2]) - 1]} ${m[1]}`
+  const d = new Date(s)
+  return isNaN(d.getTime()) ? "" : `${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()}`
+}
+
+// Commit an action the agent staged/armed last turn, now that the user said YES.
+// This is the ONLY place a portal push / vendor message is committed from the
+// chat — the agent itself can never commit within a single turn.
+async function execAgentConfirm(userId: string, pending: PendingAction): Promise<string> {
+  const kind = pending.payload?.kind
+
+  if (kind === "push_ims") {
+    try {
+      const res = await pushPendingImsActions(userId)
+      if (res.state === "done") {
+        return res.pushed > 0
+          ? `✅ Sent ${res.pushed} decision${res.pushed === 1 ? "" : "s"} to the GST portal.`
+          : "👍 Those were already reflected on the portal."
+      }
+      if (res.state === "timeout") return "Submitted — the portal is still confirming. I'll verify at the next sync."
+      if (res.state === "error") return `The portal rejected ${res.failed} choice${res.failed === 1 ? "" : "s"} — try again from the IMS tab.`
+      return "Nothing was queued to push."
+    } catch (e) {
+      console.error("[agent_confirm] push failed:", e instanceof Error ? e.message : e)
+      return "Couldn't reach the GST portal just now — try again from the IMS tab."
+    }
+  }
+
+  if (kind === "nudge_vendor") {
+    const vendorName = String(pending.payload?.vendorName ?? "the vendor")
+    const invoiceNo = String(pending.payload?.invoiceNo ?? "")
+    const invoiceDate = fmtReminderDate(pending.payload?.invoiceDate as string | null | undefined)
+    const supabase = createServerClient()
+    const { data: user } = await supabase.from("users").select("legal_name, name").eq("id", userId).maybeSingle()
+    const yourLegalName = (user?.legal_name as string) || (user?.name as string) || "your business"
+    const res = await nudgeVendor({
+      userId,
+      vendorGstin: (pending.payload?.vendorGstin as string) ?? null,
+      vendorName,
+      invoiceNo,
+      invoiceDate,
+      yourLegalName,
+    })
+    if (res.ok) return `✅ Reminder sent to ${vendorName}. I'll let you know when they reply.`
+    const why: Record<string, string> = {
+      no_phone: `No WhatsApp number on file for ${vendorName} — add it on the Vendors page.`,
+      opted_out: `${vendorName} opted out of reminders.`,
+      rate_limited: `${vendorName} was already reminded in the last 7 days.`,
+      not_found: `I couldn't find ${vendorName}'s contact record.`,
+    }
+    return why[res.reason] ?? "Couldn't send that reminder — try from the Vendors page."
+  }
+
+  return "👍 Done."
+}
+
 async function execConfirmDuplicate(p: PendingAction): Promise<string> {
   const supersedes = typeof p.payload?.supersedes === "string" ? (p.payload.supersedes as string) : null
   if (supersedes) await markSuperseded(supersedes)
@@ -195,6 +258,16 @@ export async function handlePendingReply(opts: {
     const imsReply = await execImsReview(userId, pending, text)
     if (imsReply !== null) await clearPendingAction(userId)
     return imsReply
+  }
+
+  // Agent-armed action confirmation (push to portal / nudge vendor). yes → commit,
+  // no → cancel, anything else → fall through to the agent (offer expires on TTL).
+  if (pending.action_type === "agent_confirm") {
+    const intent = await classifyReplyIntent(text, OFFER_DESC.agent_confirm)
+    if (intent === "other") return null
+    await clearPendingAction(userId)
+    if (intent === "no") return "👍 Cancelled — nothing sent."
+    return execAgentConfirm(userId, pending)
   }
 
   const intent = await classifyReplyIntent(text, OFFER_DESC[pending.action_type])
