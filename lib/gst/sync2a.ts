@@ -12,6 +12,7 @@ import { getProvider } from "@/lib/gst"
 import { GstError } from "@/lib/gst/errors"
 import { loadContext } from "@/lib/gst/auth"
 import { inWindow } from "@/lib/gst/window"
+import { istPeriod } from "@/lib/gst/ist"
 
 function num(v: unknown): number {
   const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : 0
@@ -22,12 +23,10 @@ function rec(v: unknown): Record<string, unknown> | null {
   return v && typeof v === "object" ? (v as Record<string, unknown>) : null
 }
 
-/** Current + previous return period (MMYYYY) — 2A's live window. */
+/** Current + previous IST return period (MMYYYY) — 2A's live window. IST-anchored
+ *  (see ist.ts) so it doesn't lag a month in the 5.5h after IST midnight on the 1st. */
 export function current2aPeriods(now: Date = new Date()): string[] {
-  const fmt = (d: Date) => `${String(d.getUTCMonth() + 1).padStart(2, "0")}${d.getUTCFullYear()}`
-  const cur = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
-  const prev = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1))
-  return [fmt(cur), fmt(prev)]
+  return [istPeriod(now, 0), istPeriod(now, -1)]
 }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]

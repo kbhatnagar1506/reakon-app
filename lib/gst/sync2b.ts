@@ -10,6 +10,7 @@ import { createServerClient } from "@/lib/supabase/server"
 import { getProvider } from "@/lib/gst"
 import { GstError } from "@/lib/gst/errors"
 import { loadContext } from "@/lib/gst/auth"
+import { lastNPeriodsIst } from "@/lib/gst/ist"
 
 export type PeriodSyncStatus =
   | "ready"        // pulled + persisted
@@ -73,18 +74,11 @@ function r2(n: number): number {
 
 /**
  * The last `n` return periods as MMYYYY, newest first, ending with the most
- * recent COMPLETED month (the current month's 2B is never generated yet).
+ * recent COMPLETED IST month (the current month's 2B is never generated yet).
+ * IST-anchored so this WRITER agrees with the windowPeriods READER — see ist.ts.
  */
 export function lastNPeriods(n: number, now: Date = new Date()): string[] {
-  const out: string[] = []
-  // Start at the first day of the previous month, in UTC, to avoid TZ drift.
-  let d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1))
-  for (let i = 0; i < n; i++) {
-    const mm = String(d.getUTCMonth() + 1).padStart(2, "0")
-    out.push(`${mm}${d.getUTCFullYear()}`)
-    d = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 1, 1))
-  }
-  return out
+  return lastNPeriodsIst(n, now)
 }
 
 /**

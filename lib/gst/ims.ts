@@ -24,6 +24,7 @@ import { loadContext } from "@/lib/gst/auth"
 import { IMS_SECTIONS, type ImsSection, type ImsActionCode, type ImsSaveRecord, type ImsSaveState, type ImsStatusResult } from "@/lib/gst/types"
 import { getPeriod2bInvoices } from "@/lib/gst/invoices"
 import { inWindow, windowPeriods } from "@/lib/gst/window"
+import { istPeriod } from "@/lib/gst/ist"
 import { normGstin } from "@/lib/gemini"
 
 export type ImsPortalStatus = "no_action" | "accepted" | "rejected" | "pending"
@@ -67,11 +68,12 @@ function actionToStatus(a: ImsActionCode): ImsPortalStatus {
 }
 
 /** The recipient's current open filing period (MMYYYY) — the ret_period header on /ims/save.
+ *  IST-anchored (see ist.ts): the daily cron pushes near UTC midnight, where a UTC
+ *  "current month" would be a month behind IST and stamp /ims/save with the wrong period.
  *  VERIFY against production: IMS actions count toward the period whose 2B is being drafted;
- *  we default to the current calendar month. Overridable by the caller. */
+ *  we default to the current IST calendar month. Overridable by the caller. */
 export function currentImsPeriod(now: Date = new Date()): string {
-  const mm = String(now.getUTCMonth() + 1).padStart(2, "0")
-  return `${mm}${now.getUTCFullYear()}`
+  return istPeriod(now, 0)
 }
 
 // ── DB row shape ─────────────────────────────────────────────────────

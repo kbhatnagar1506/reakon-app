@@ -6,6 +6,7 @@
 
 import { createServerClient } from "@/lib/supabase/server"
 import { periodLabel } from "@/lib/gst/overview"
+import { istPeriod } from "@/lib/gst/ist"
 
 function fiscalYear(period: string): string {
   const mm = Number(period.slice(0, 2))
@@ -29,10 +30,10 @@ function periodsBetween(start: string, end: string): string[] {
   return out
 }
 
-/** Previous completed month as MMYYYY (the latest period a return can exist for). */
+/** Previous completed IST month as MMYYYY (the latest period a return can exist for).
+ *  IST-anchored (see ist.ts) to match windowPeriods and the sync writers. */
 function prevMonth(now: Date): string {
-  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1))
-  return `${String(d.getUTCMonth() + 1).padStart(2, "0")}${d.getUTCFullYear()}`
+  return istPeriod(now, -1)
 }
 
 export type PeriodStatus = "complete" | "partial" | "missing"
