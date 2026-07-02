@@ -465,6 +465,25 @@ export async function stageImsActions(userId: string, inputs: ApplyActionInput[]
   return { staged, cleared }
 }
 
+/**
+ * Clear EVERY not-yet-pushed staged choice for a user (desired_action back to null).
+ * Used when the user explicitly declines an agent-armed push — their "no" must
+ * actually unstage, or the daily cron would push the declined actions anyway.
+ * Only touches push_state='pending' rows (never an in-flight 'pushing' or done 'pushed').
+ */
+export async function clearStagedImsActions(userId: string): Promise<number> {
+  const supabase = createServerClient()
+  const { data } = await supabase
+    .from("ims_invoices")
+    .update({ desired_action: null, desired_action_at: null, push_state: "none", push_error: null })
+    .eq("user_id", userId)
+    .eq("push_state", "pending")
+    .select("id")
+  const n = data?.length ?? 0
+  console.log(`[ims/stage] user=${userId} cleared ALL staged (${n} rows) on explicit decline`)
+  return n
+}
+
 // ── Push pending (cron) ──────────────────────────────────────────────
 export interface PushResult { pushed: number; failed: number; alreadyDone: number; state: "noop" | "done" | "error" | "timeout" }
 

@@ -98,61 +98,78 @@ export async function handleVendorReply(opts: { fromWaPhone: string; body: strin
   const supabase = createServerClient()
   const { data: contacts } = await supabase
     .from("vendor_contacts")
-    .select("id, user_id, vendor_name, phone, opted_out")
+    .select("id, user_id, vendor_name, phone, opted_out, last_nudged_at")
     .not("phone", "is", null)
-  const vc = (contacts ?? []).find((c) => String(c.phone).replace(/\D/g, "").slice(-10) === digits)
-  if (!vc) return { handled: false }
+  // The same vendor phone can exist under MULTIPLE users (shared supplier).
+  // Collect every matching row: opt-out must suppress across all tenants, and
+  // reply intel should reach every owner who tracks this vendor.
+  const matches = (contacts ?? []).filter((c) => String(c.phone).replace(/\D/g, "").slice(-10) === digits)
+  if (!matches.length) return { handled: false }
+  // Primary = the contact most recently nudged (the reply is almost certainly to
+  // that reminder); used for the ack/name only.
+  const vc = [...matches].sort((a, b) =>
+    new Date((b.last_nudged_at as string) ?? 0).getTime() - new Date((a.last_nudged_at as string) ?? 0).getTime(),
+  )[0]
 
   const body = (opts.body ?? "").trim()
 
-  // Deterministic opt-out — compliance, never left to the model.
+  // Deterministic opt-out — compliance, never left to the model. One STOP from
+  // this phone suppresses reminders from EVERY tenant (it's the same sender
+  // number the vendor opted out of, regardless of whose behalf we messaged on).
   if (/^\s*(stop|unsubscribe|opt[\s-]?out|do ?not|don'?t)\b/i.test(body)) {
-    await supabase.from("vendor_contacts").update({ opted_out: true, opted_out_at: new Date().toISOString() }).eq("id", vc.id)
+    await supabase.from("vendor_contacts")
+      .update({ opted_out: true, opted_out_at: new Date().toISOString() })
+      .in("id", matches.map((m) => m.id as string))
     try { await sendMessage({ phone: String(vc.phone), body: "Done — you won't receive any more reminders from Reakon. Thank you." }) } catch { /* best-effort */ }
-    console.log(`[handleVendorReply] opt-out vendor=${vc.id}`)
+    console.log(`[handleVendorReply] opt-out phone=…${digits.slice(-4)} across ${matches.length} contact row(s)`)
     return { handled: true }
   }
-  if (vc.opted_out) return { handled: true } // already suppressed — stay quiet
+  if (matches.every((m) => m.opted_out)) return { handled: true } // fully suppressed — stay quiet
 
   const cls = body ? await classifyVendorReply(body) : { intent: "other" as const, summary: "" }
 
-  // Ping the owner with the vendor's words (free-form; delivers within their 24h window).
-  const { data: owner } = await supabase.from("users").select("phone").eq("id", vc.user_id as string).maybeSingle()
-  if (owner?.phone) {
-    const vendorName = vc.vendor_name ?? "A vendor"
-    const detail =
-      cls.intent === "filed" ? "they say it's already filed"
-      : cls.intent === "will_file" ? "they say they'll file it soon"
-      : cls.intent === "dispute" ? "they're disputing it — worth a look"
-      : (cls.summary || "tap to read their reply")
-    try {
-      // Approved template → delivers regardless of the owner's 24h session window.
-      await sendOwnerReplyAlert({ phone: String(owner.phone), vendorName, detail, userId: vc.user_id as string })
-    } catch {
-      // Template not approved yet / send failed → free-form fallback (delivers within 24h).
+  const detail =
+    cls.intent === "filed" ? "they say it's already filed"
+    : cls.intent === "will_file" ? "they say they'll file it soon"
+    : cls.intent === "dispute" ? "they're disputing it — worth a look"
+    : (cls.summary || "tap to read their reply")
+
+  // Ping EVERY (non-opted-out) owner tracking this vendor, and persist the reply
+  // on each of their contact rows — the vendor's answer is the same fact for all.
+  const active = matches.filter((m) => !m.opted_out)
+  for (const m of active) {
+    const { data: owner } = await supabase.from("users").select("phone").eq("id", m.user_id as string).maybeSingle()
+    if (owner?.phone) {
+      const vendorName = m.vendor_name ?? "A vendor"
       try {
-        await sendMessage({
-          phone: String(owner.phone),
-          userId: vc.user_id as string,
-          body: `📩 ${vendorName} replied to your GST reminder:\n\n"${body}"\n\n${detail}`,
-        })
-      } catch { /* best-effort */ }
+        // Approved template → delivers regardless of the owner's 24h session window.
+        await sendOwnerReplyAlert({ phone: String(owner.phone), vendorName, detail, userId: m.user_id as string })
+      } catch {
+        // Template not approved yet / send failed → free-form fallback (delivers within 24h).
+        try {
+          await sendMessage({
+            phone: String(owner.phone),
+            userId: m.user_id as string,
+            body: `📩 ${vendorName} replied to your GST reminder:\n\n"${body}"\n\n${detail}`,
+          })
+        } catch { /* best-effort */ }
+      }
     }
+
+    // Persist the reply so it surfaces in the Vendors dashboard.
+    try {
+      await supabase.from("vendor_contacts").update({
+        last_reply: body.slice(0, 500),
+        last_reply_at: new Date().toISOString(),
+        reply_intent: cls.intent,
+      }).eq("id", m.id)
+    } catch { /* columns may not exist yet — ignore until migration applied */ }
   }
 
-  // Persist the reply so it surfaces in the Vendors dashboard (defensive — no-op if columns missing).
-  try {
-    await supabase.from("vendor_contacts").update({
-      last_reply: body.slice(0, 500),
-      last_reply_at: new Date().toISOString(),
-      reply_intent: cls.intent,
-    }).eq("id", vc.id)
-  } catch { /* columns may not exist yet — ignore until migration applied */ }
-
-  // Acknowledge the vendor.
+  // Acknowledge the vendor (once).
   try { await sendMessage({ phone: String(vc.phone), body: "Thanks, noted — we've passed this on. 🙏" }) } catch { /* best-effort */ }
 
-  console.log(`[handleVendorReply] vendor=${vc.id} intent=${cls.intent}`)
+  console.log(`[handleVendorReply] phone=…${digits.slice(-4)} intent=${cls.intent} owners=${active.length}`)
   return { handled: true }
 }
 

@@ -34,11 +34,21 @@ export async function POST(req: NextRequest) {
   report.stale_document_objects_deleted = docsDeleted
 
   // 2. Hard-delete documents where storage is confirmed gone (guard trigger allows it)
-  //    The transaction GUC reakon.allow_document_delete is set per-row via RPC.
-  //    For simplicity here we call a SQL function that sets the GUC + deletes in one txn.
-  const { error: docDeleteErr, count: docCount } = await supabase.rpc("purge_confirmed_deleted_documents")
-  if (docDeleteErr) console.error("[cron/purge-data] purge_confirmed_deleted_documents:", docDeleteErr)
-  report.document_rows_hard_deleted = docCount ?? 0
+  //    ⚠️ AUDIT 2026-07-03: this RPC does NOT exist in the DB (the search_path
+  //    hardening pass enumerated every public function — it isn't there; the DB has
+  //    request_document_erasure(uuid) instead). This call has been failing PGRST202
+  //    on every run and was previously swallowed. Now surfaced loudly. Fix requires
+  //    verifying request_document_erasure's semantics via the Supabase MCP, then
+  //    either swapping the call or creating this function by migration.
+  const errors: string[] = []
+  const { data: docPurge, error: docDeleteErr } = await supabase.rpc("purge_confirmed_deleted_documents")
+  if (docDeleteErr) {
+    console.error("[cron/purge-data] purge_confirmed_deleted_documents FAILED:", docDeleteErr.message)
+    errors.push(`purge_confirmed_deleted_documents: ${docDeleteErr.message}`)
+    report.document_rows_hard_deleted = 0
+  } else {
+    report.document_rows_hard_deleted = typeof docPurge === "number" ? docPurge : 0
+  }
 
   // 3. DPDP user erasure: users soft-deleted with no remaining retained documents
   const { data: deletedUsers } = await supabase
@@ -58,15 +68,23 @@ export async function POST(req: NextRequest) {
 
     if ((retainedCount ?? 0) > 0) continue
 
-    // Safe to hard-delete user (CASCADE removes sessions, consents, messages, documents)
+    // ⚠️ AUDIT 2026-07-03: hard_delete_user does NOT exist either (the DB has
+    // request_user_erasure(uuid)). Failing loudly now — DPDP erasure was silently
+    // broken. Same follow-up as step 2: verify + swap or create by migration.
     const { error: userDelErr } = await supabase.rpc("hard_delete_user", { p_user_id: u.id })
     if (userDelErr) {
-      console.error("[cron/purge-data] hard_delete_user", u.id, userDelErr)
+      console.error("[cron/purge-data] hard_delete_user FAILED", u.id, userDelErr.message)
+      errors.push(`hard_delete_user(${u.id}): ${userDelErr.message}`)
     } else {
       usersErased++
     }
   }
   report.users_hard_deleted = usersErased
 
+  // Loud failure: DPDP erasure is a compliance obligation — a broken step must
+  // fail the cron (non-zero exit in the scheduler log), not report ok:true.
+  if (errors.length) {
+    return NextResponse.json({ ok: false, report, errors }, { status: 500 })
+  }
   return NextResponse.json({ ok: true, report })
 }

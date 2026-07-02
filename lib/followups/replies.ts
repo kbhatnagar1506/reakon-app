@@ -18,7 +18,7 @@ import {
   vendorRunningTotal,
   vendorBillCount,
 } from "@/lib/itc/stats"
-import { stageImsActions, pushPendingImsActions } from "@/lib/gst/ims"
+import { stageImsActions, pushPendingImsActions, clearStagedImsActions } from "@/lib/gst/ims"
 import type { ImsActionCode } from "@/lib/gst/types"
 import { nudgeVendor } from "@/lib/gst/recovery"
 import { createServerClient } from "@/lib/supabase/server"
@@ -127,14 +127,25 @@ async function execImsReview(userId: string, pending: PendingAction, text: strin
     return "👍 Skipped for now. Open the IMS tab in your dashboard to review."
   }
 
-  const match = t.match(/^([ARP])\s*(.*)$/)
+  // STRICT command grammar, anchored end-to-end. This runs against EVERY message
+  // while a digest is live (24h), so a loose prefix match is dangerous: "A2Z
+  // Suppliers ne file kiya kya?" must NOT parse as "Accept #2", and
+  // "Reconciliation status?" must NOT parse as a Reject. Accepted shapes:
+  //   A | R | P                      → all
+  //   A ALL / ACCEPT ALL / REJECT ALL / PEND ALL / PENDING ALL
+  //   A 1,3 / A1,3 / ACCEPT 1, 3     → specific numbers
+  // Anything else returns null → falls through to the Q&A agent, digest stays live.
+  const match =
+    t.match(/^([ARP])(?:\s*(ALL|\d+(?:\s*,\s*\d+)*))?$/) ??
+    t.match(/^(ACCEPT|REJECT|PEND|PENDING)\s+(ALL|\d+(?:\s*,\s*\d+)*)$/)
   if (!match) {
     // Not an IMS command — let the caller fall through to the Q&A assistant.
     return null
   }
 
-  const cmd = match[1] as ImsActionCode
-  const numPart = match[2].replace(/\s/g, "")
+  const WORD_TO_CODE: Record<string, ImsActionCode> = { ACCEPT: "A", REJECT: "R", PEND: "P", PENDING: "P" }
+  const cmd = (WORD_TO_CODE[match[1]] ?? match[1]) as ImsActionCode
+  const numPart = (match[2] ?? "").replace(/\s/g, "")
   let selected: typeof rawInvoices
 
   if (!numPart || numPart === "ALL") {
@@ -150,7 +161,11 @@ async function execImsReview(userId: string, pending: PendingAction, text: strin
   const inputs = selected.map((inv) => ({ invoiceId: inv.id, action: cmd }))
 
   try {
-    await stageImsActions(userId, inputs)
+    const res = await stageImsActions(userId, inputs)
+    if (res.staged === 0) {
+      // Everything selected already reflects this choice on the portal.
+      return `👍 Those are already ${imsActionLabel(cmd).toLowerCase()} on the portal — nothing to send.`
+    }
     // Best-effort immediate push; the daily cron also pushes staged actions.
     pushPendingImsActions(userId).catch((e) => console.error("[ims-whatsapp] push failed:", e instanceof Error ? e.message : e))
 
@@ -269,7 +284,17 @@ export async function handlePendingReply(opts: {
     const intent = await classifyReplyIntent(text, OFFER_DESC.agent_confirm)
     await clearPendingAction(userId)
     if (intent === "yes") return execAgentConfirm(userId, pending)
-    if (intent === "no") return "👍 Cancelled — nothing sent."
+    if (intent === "no") {
+      // A declined push must actually UNSTAGE — otherwise the daily cron would
+      // push the very actions the user just said no to.
+      if (pending.payload?.kind === "push_ims") {
+        const n = await clearStagedImsActions(userId).catch(() => 0)
+        return n > 0
+          ? `👍 Cancelled — cleared ${n} staged decision${n === 1 ? "" : "s"}. Nothing goes to the portal.`
+          : "👍 Cancelled — nothing sent."
+      }
+      return "👍 Cancelled — nothing sent."
+    }
     return null // unrelated message — offer retired; hand off to the agent
   }
 
