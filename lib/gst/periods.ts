@@ -6,7 +6,7 @@
 
 import { createServerClient } from "@/lib/supabase/server"
 import { periodLabel } from "@/lib/gst/overview"
-import { istPeriod } from "@/lib/gst/ist"
+import { istPeriod } from "@/lib/ist"
 
 function fiscalYear(period: string): string {
   const mm = Number(period.slice(0, 2))

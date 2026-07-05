@@ -24,7 +24,7 @@ import { loadContext } from "@/lib/gst/auth"
 import { IMS_SECTIONS, type ImsSection, type ImsActionCode, type ImsSaveRecord, type ImsSaveState, type ImsStatusResult } from "@/lib/gst/types"
 import { getPeriod2bInvoices } from "@/lib/gst/invoices"
 import { inWindow, windowPeriods } from "@/lib/gst/window"
-import { istPeriod } from "@/lib/gst/ist"
+import { istPeriod } from "@/lib/ist"
 import { normGstin } from "@/lib/gemini"
 
 export type ImsPortalStatus = "no_action" | "accepted" | "rejected" | "pending"

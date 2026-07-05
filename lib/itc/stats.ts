@@ -11,23 +11,12 @@
 // Documents UI) must not keep contributing to ITC tallies.
 
 import { createServerClient } from "@/lib/supabase/server"
+import { startOfIstMonthIso, startOfIstDayIso } from "@/lib/ist"
 
 /** Start of the current calendar month in IST, as an ISO timestamp. */
-function istMonthStartIso(): string {
-  const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000
-  const nowIst = new Date(Date.now() + IST_OFFSET_MS)
-  // First day of this IST month at 00:00 IST, expressed back in UTC.
-  const utcMs = Date.UTC(nowIst.getUTCFullYear(), nowIst.getUTCMonth(), 1, 0, 0, 0) - IST_OFFSET_MS
-  return new Date(utcMs).toISOString()
-}
-
+const istMonthStartIso = () => startOfIstMonthIso()
 /** Start of "today" in IST, as an ISO timestamp. */
-function istDayStartIso(): string {
-  const IST_OFFSET_MS = 5.5 * 60 * 60 * 1000
-  const nowIst = new Date(Date.now() + IST_OFFSET_MS)
-  const utcMs = Date.UTC(nowIst.getUTCFullYear(), nowIst.getUTCMonth(), nowIst.getUTCDate(), 0, 0, 0) - IST_OFFSET_MS
-  return new Date(utcMs).toISOString()
-}
+const istDayStartIso = () => startOfIstDayIso()
 
 export interface Tally {
   total: number

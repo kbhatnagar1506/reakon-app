@@ -8,7 +8,7 @@
 // The month boundary follows IST (GST periods are Indian) via the shared
 // lib/gst/ist helper that reader AND writer both use. Deterministic: pass `now`.
 
-import { lastNPeriodsIst } from "@/lib/gst/ist"
+import { lastNPeriodsIst } from "@/lib/ist"
 
 /**
  * The rolling last-`n` filing periods as 'MMYYYY', newest first — ends at the
