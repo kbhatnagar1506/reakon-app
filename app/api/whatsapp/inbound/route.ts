@@ -13,6 +13,7 @@ import {
   findDuplicateExtraction,
 } from "@/lib/extract"
 import { classifyItc } from "@/lib/itc/engine"
+import { scheduleReconcile } from "@/lib/gst/reconcile"
 import { buildItcMessages, LOW_CONFIDENCE_MESSAGE } from "@/lib/itc/messages"
 import { pickFollowUp, markFollowupSent } from "@/lib/itc/followups"
 import { setPendingAction } from "@/lib/followups/state"
@@ -117,6 +118,13 @@ function runExtractionAsync(opts: {
       })
       await saveItcVerdict({ documentId, result, verdict })
       console.log(`${tag} verdict=${verdict.scenario}${verdict.category ? ` cat=${verdict.category.key}` : ""}${duplicateOfDocId ? ` dupOf=${duplicateOfDocId}` : ""}`)
+
+      // A new purchase bill changes the reconciliation picture → re-match soon.
+      // Debounced (coalesces a bulk dump into one run) and mutex-safe. Skip sales
+      // receipts and duplicates (they don't reconcile). Backstopped by the daily cron.
+      if (result.direction !== "sales" && verdict.scenario !== "duplicate") {
+        scheduleReconcile(userId, "new bill")
+      }
 
       // Batch mode: the summary covers this doc — no per-doc message or offer.
       if (hold) { console.log(`${tag} batch hold — no per-doc message`); return }

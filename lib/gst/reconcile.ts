@@ -45,6 +45,24 @@ function valueClose(a: number, b: number): boolean {
   const d = Math.abs(a - b)
   return d <= Math.max(1, 0.01 * Math.max(Math.abs(a), Math.abs(b)))
 }
+
+// ── Match reasoning — a ONE-LINE verdict per finding. The data points (invoice /
+//    date / value) render as chips in the UI, so the prose stays terse. ─────────
+const inr0 = (n: number) => `₹${Math.round(n).toLocaleString("en-IN")}`
+
+function matchReason(_bill: Bill, c: Candidate, tier: Finding["tier"], state: ReconState): string {
+  const src = c.source === "2b" ? "GSTR-2B" : "GSTR-2A"
+  if (state === "ims_rejected") return `In your ${src}, but you rejected it in IMS — not claimable.`
+  if (state === "value_mismatch") return `Same invoice in your ${src}, value differs — worth a check.`
+  if (tier === "exact") return `Exact match in your ${src}.`
+  if (tier === "ai") return `Matched in your ${src}.`
+  return `Close match in your ${src}.`
+}
+
+/** One-line verdict for a NO-match (at-risk) finding. */
+function noMatchReason(_bill: Bill, _consideredCount: number): string {
+  return `Not in your 2B/2A yet — the vendor likely hasn't filed it.`
+}
 function r2(n: number): number { return Math.round(n * 100) / 100 }
 
 // ── candidate + bill shapes ───────────────────────────────────────────
@@ -96,6 +114,7 @@ interface Finding {
   tier: "exact" | "fuzzy" | "ai" | "none"
   match: Candidate | null
   tax_amount: number
+  reasoning: string   // plain-English "why", with the data points — persisted for audit
   ai?: { verdict: string; confidence: string; reasoning: string; model: string }
 }
 
@@ -154,33 +173,69 @@ function cdnrNoteKeys(snapshots: Array<{ rtnprd: string; raw_payload: unknown }>
   return keys
 }
 
-/** Parse per-invoice 2A candidates from a gstr2a_snapshots raw payload. */
+/** Sum a 2A itms[].itm_det (or flat) line-item block → taxable + tax. */
+function sum2aItems(itms: unknown): { txval: number; tax: number } {
+  let txval = 0, tax = 0
+  const arr = Array.isArray(itms) ? itms : []
+  for (const it of arr) {
+    const d = (it as any)?.itm_det ?? it ?? {}
+    txval += Number(d.txval ?? 0)
+    tax += Number(d.iamt ?? 0) + Number(d.camt ?? 0) + Number(d.samt ?? 0) + Number(d.csamt ?? 0)
+  }
+  return { txval, tax }
+}
+
+/** Parse per-invoice 2A candidates from a gstr2a_snapshots raw payload: b2b
+ *  invoices + cdn credit/debit notes. cdn notes are keyed by note number (ntnum),
+ *  carry SIGNED values (typ 'C' credit = negative), and are flagged `_note` so the
+ *  reverse "unbooked" pass skips them — mirroring the 2B cdnr treatment. The cdn
+ *  array lives under `_cdn` (written by sync2a); data.cdn / cdn are read as
+ *  fallbacks for robustness. */
 function from2a(raw: unknown, period: string): Candidate[] {
   const root = (raw && typeof raw === "object") ? raw as Record<string, any> : null
-  const b2b = root?.data?.b2b ?? root?.b2b
-  if (!Array.isArray(b2b)) return []
   const out: Candidate[] = []
-  for (const sup of b2b) {
-    const ctin = normGstin(String(sup?.ctin ?? "")) ?? String(sup?.ctin ?? "")
-    const invs = Array.isArray(sup?.inv) ? sup.inv : []
-    for (const inv of invs) {
-      let txval = 0, tax = 0
-      const itms = Array.isArray(inv?.itms) ? inv.itms : []
-      for (const it of itms) {
-        const d = it?.itm_det ?? it ?? {}
-        txval += Number(d.txval ?? 0)
-        tax += Number(d.iamt ?? 0) + Number(d.camt ?? 0) + Number(d.samt ?? 0) + Number(d.csamt ?? 0)
+
+  const b2b = root?.data?.b2b ?? root?.b2b
+  if (Array.isArray(b2b)) {
+    for (const sup of b2b) {
+      const ctin = normGstin(String(sup?.ctin ?? "")) ?? String(sup?.ctin ?? "")
+      const invs = Array.isArray(sup?.inv) ? sup.inv : []
+      for (const inv of invs) {
+        const { txval, tax } = sum2aItems(inv?.itms)
+        const inum = String(inv?.inum ?? "")
+        const idt = String(inv?.idt ?? "")
+        out.push({
+          id: `2a:${period}|${ctin}|${inum}`,
+          source: "2a", period,
+          supplierGstin: ctin, supplierName: null,
+          invoiceNo: inum, invoiceDate: idt,
+          taxable: r2(txval), tax: r2(tax),
+          _ninum: normInum(inum), _tail: digitTail(inum), _dkey: dateKey(idt),
+        })
       }
-      const inum = String(inv?.inum ?? "")
-      const idt = String(inv?.idt ?? "")
-      out.push({
-        id: `2a:${period}|${ctin}|${inum}`,
-        source: "2a", period,
-        supplierGstin: ctin, supplierName: null,
-        invoiceNo: inum, invoiceDate: idt,
-        taxable: r2(txval), tax: r2(tax),
-        _ninum: normInum(inum), _tail: digitTail(inum), _dkey: dateKey(idt),
-      })
+    }
+  }
+
+  const cdn = root?._cdn ?? root?.data?.cdn ?? root?.cdn
+  if (Array.isArray(cdn)) {
+    for (const sup of cdn) {
+      const ctin = normGstin(String(sup?.ctin ?? "")) ?? String(sup?.ctin ?? "")
+      const notes = Array.isArray(sup?.nt) ? sup.nt : []
+      for (const nt of notes) {
+        const sign = String(nt?.typ ?? nt?.ntty ?? "").toUpperCase() === "C" ? -1 : 1
+        const base = sum2aItems(nt?.itms)
+        const ntnum = String(nt?.nt_num ?? nt?.ntnum ?? "")
+        const ntdt = String(nt?.nt_dt ?? nt?.dt ?? "")
+        out.push({
+          id: `2a:cdn:${period}|${ctin}|${ntnum}`,
+          source: "2a", period,
+          supplierGstin: ctin, supplierName: null,
+          invoiceNo: ntnum, invoiceDate: ntdt,
+          taxable: r2(sign * base.txval), tax: r2(sign * base.tax),
+          _ninum: normInum(ntnum), _tail: digitTail(ntnum), _dkey: dateKey(ntdt),
+          _note: true,
+        })
+      }
     }
   }
   return out
@@ -195,7 +250,7 @@ async function reconcileBill(
   ctx: { aiCalls: number },
 ): Promise<Finding> {
   if (bill.itcScenario === "duplicate") {
-    return { bill_id: bill.id, state: "duplicate", tier: "none", match: null, tax_amount: bill.tax }
+    return { bill_id: bill.id, state: "duplicate", tier: "none", match: null, tax_amount: bill.tax, reasoning: "Already on file — not double-counted." }
   }
 
   const vg = normGstin(bill.vendorGstin)
@@ -243,10 +298,10 @@ async function reconcileBill(
 
   if (net.length === 0) {
     // Vendor filed nothing matching → confident at-risk. AUTOMATED, not review.
-    return { bill_id: bill.id, state: "missing_in_2b", tier: "none", match: null, tax_amount: bill.tax }
+    return { bill_id: bill.id, state: "missing_in_2b", tier: "none", match: null, tax_amount: bill.tax, reasoning: noMatchReason(bill, 0) }
   }
   if (ctx.aiCalls >= AI_CALL_CAP) {
-    return { bill_id: bill.id, state: "needs_review", tier: "none", match: null, tax_amount: bill.tax }
+    return { bill_id: bill.id, state: "needs_review", tier: "none", match: null, tax_amount: bill.tax, reasoning: `${net.length} possible match${net.length === 1 ? "" : "es"} — queued for review.` }
   }
 
   ctx.aiCalls++
@@ -263,27 +318,28 @@ async function reconcileBill(
     }, aiCands)
   } catch (e) {
     console.error(`[reconcile] AI match failed for bill ${bill.id}:`, e instanceof Error ? e.message : e)
-    return { bill_id: bill.id, state: "needs_review", tier: "none", match: null, tax_amount: bill.tax }
+    return { bill_id: bill.id, state: "needs_review", tier: "none", match: null, tax_amount: bill.tax, reasoning: "Couldn't auto-match — queued for review." }
   }
 
   const aiMeta = { verdict: ai.verdict, confidence: ai.confidence, reasoning: ai.reasoning, model: ai.model }
   if (ai.verdict === "matched" && ai.matchedCandidateId) {
     const c = net.find((x) => x.id === ai.matchedCandidateId)
-    if (c) { const f = settle(c, "matched_ai", "ai", bill); f.ai = aiMeta; return f }
+    if (c) return settle(c, "matched_ai", "ai", bill) // terse verdict; chips carry the detail
   }
   if (ai.verdict === "no_match") {
     // Confident the vendor didn't file THIS invoice → at-risk. AUTOMATED.
-    return { bill_id: bill.id, state: "missing_in_2b", tier: "ai", match: null, tax_amount: bill.tax, ai: aiMeta }
+    return { bill_id: bill.id, state: "missing_in_2b", tier: "ai", match: null, tax_amount: bill.tax, ai: aiMeta, reasoning: noMatchReason(bill, net.length) }
   }
   // unsure (or matched-without-valid-id, already downgraded) → the one review path.
-  return { bill_id: bill.id, state: "needs_review", tier: "ai", match: null, tax_amount: bill.tax, ai: aiMeta }
+  // Keep the AI's short read here — this is the one place a human genuinely needs it.
+  return { bill_id: bill.id, state: "needs_review", tier: "ai", match: null, tax_amount: bill.tax, ai: aiMeta, reasoning: ai.reasoning || "Possible match — worth a look." }
 }
 
 function settle(c: Candidate, state: ReconState, tier: Finding["tier"], bill: Bill): Finding {
   c._matched = true
   // A matched invoice that was rejected/pending in IMS isn't actually claimable.
   const finalState: ReconState = c.imsStatus === "rejected" ? "ims_rejected" : state
-  return { bill_id: bill.id, state: finalState, tier, match: c, tax_amount: bill.tax || c.tax }
+  return { bill_id: bill.id, state: finalState, tier, match: c, tax_amount: bill.tax || c.tax, reasoning: matchReason(bill, c, tier, finalState) }
 }
 
 // ── orchestration ─────────────────────────────────────────────────────
@@ -294,6 +350,8 @@ export interface ReconcileResult {
   byState: Record<string, number>
   aiCalls: number
   unbooked: number
+  /** True when a GATED call was skipped because the prior result is still fresh. */
+  skipped?: boolean
 }
 
 // One reconcile per user at a time. The recompute swap (insert-then-delete on a
@@ -305,21 +363,75 @@ export interface ReconcileResult {
 // multi-dyno future needs a DB-level advisory lock.)
 const inflightReconciles = new Map<string, Promise<ReconcileResult>>()
 
-export function reconcileForUser(userId: string): Promise<ReconcileResult> {
+// Reactive-reconcile debounce: a burst of new-data events (bills forwarded, a 2A/2B
+// sync bringing changes) coalesces into ONE run ~45s after the LAST event, instead
+// of one run per event. Fire-and-forget; the mutex above prevents overlap and the
+// daily gst-reconcile cron is the backstop. In-process (single web dyno); a lost
+// timer (dyno restart) is caught by the next event or the daily cron.
+const reconcileTimers = new Map<string, ReturnType<typeof setTimeout>>()
+const RECONCILE_DEBOUNCE_MS = 45_000
+
+export function scheduleReconcile(userId: string, reason: string): void {
+  const existing = reconcileTimers.get(userId)
+  if (existing) clearTimeout(existing)
+  const t = setTimeout(() => {
+    reconcileTimers.delete(userId)
+    console.log(`[reconcile] reactive run user=${userId} (${reason})`)
+    reconcileForUser(userId).catch((e) =>
+      console.error(`[reconcile] reactive run failed user=${userId}:`, e instanceof Error ? e.message : e))
+  }, RECONCILE_DEBOUNCE_MS)
+  if (typeof t.unref === "function") t.unref() // don't hold the process open for this
+  reconcileTimers.set(userId, t)
+}
+
+// The daily gst-reconcile cron runs at a fixed hour, but the reactive path already
+// re-matches on every bill / 2A / 2B change — so a same-day cron run is usually
+// redundant work (up to 120 AI calls per user). A GATED call skips when the prior
+// result is still fresh: a recent run AND no new bill / 2B since. 2A changes are
+// covered by the reactive trigger (which forces, not gated); the time floor is the
+// backstop if the reactive path went silent (e.g. a lost debounce timer).
+const RECONCILE_FRESH_FLOOR_MS = 23 * 60 * 60 * 1000
+
+async function isReconcileFresh(supabase: ReturnType<typeof createServerClient>, userId: string): Promise<boolean> {
+  const { data: last } = await supabase
+    .from("reconciliation_results").select("created_at")
+    .eq("user_id", userId).order("created_at", { ascending: false }).limit(1).maybeSingle()
+  const lastRun = last?.created_at as string | undefined
+  if (!lastRun) return false // never reconciled → not fresh
+  if (Date.now() - new Date(lastRun).getTime() > RECONCILE_FRESH_FLOOR_MS) return false // time floor → run
+
+  const [bills, twob] = await Promise.all([
+    supabase.from("document_extractions").select("id", { count: "exact", head: true })
+      .eq("user_id", userId).is("deleted_at", null).eq("status", "done").or(`created_at.gt.${lastRun},updated_at.gt.${lastRun}`),
+    supabase.from("gstr2b_snapshots").select("id", { count: "exact", head: true })
+      .eq("user_id", userId).eq("is_current", true).gt("created_at", lastRun),
+  ])
+  return (bills.count ?? 0) === 0 && (twob.count ?? 0) === 0 // no new inputs → fresh → skip
+}
+
+export function reconcileForUser(userId: string, opts?: { gated?: boolean }): Promise<ReconcileResult> {
   const existing = inflightReconciles.get(userId)
   if (existing) {
     console.log(`[reconcile] user=${userId} joining in-flight run`)
     return existing
   }
-  const run = reconcileForUserInner(userId).finally(() => inflightReconciles.delete(userId))
+  const run = reconcileForUserInner(userId, opts?.gated ?? false).finally(() => inflightReconciles.delete(userId))
   inflightReconciles.set(userId, run)
   return run
 }
 
-async function reconcileForUserInner(userId: string): Promise<ReconcileResult> {
+async function reconcileForUserInner(userId: string, gated: boolean): Promise<ReconcileResult> {
   const supabase = createServerClient()
   const tag = `[reconcile] user=${userId}`
   const t0 = Date.now()
+
+  // Freshness gate (daily-cron backstop only): if a recent reactive run already
+  // covered every input, skip the whole cascade — zero AI calls. The reactive path
+  // and agent refresh pass gated=false, so a real change always re-matches.
+  if (gated && await isReconcileFresh(supabase, userId)) {
+    console.log(`${tag} gated — prior result still fresh, skipping`)
+    return { gstin: "", bills: 0, findings: 0, byState: {}, aiCalls: 0, unbooked: 0, skipped: true }
+  }
 
   const { data: cred } = await supabase.from("gst_credentials").select("gstin").eq("user_id", userId).maybeSingle()
   const ownGstin = cred?.gstin ? (normGstin(cred.gstin) ?? cred.gstin) : null
@@ -418,64 +530,45 @@ async function reconcileForUserInner(userId: string): Promise<ReconcileResult> {
     if (c._matched) continue
     if (c._note) continue
     if (c.source === "2b" && c.imsStatus === "rejected") continue
-    findings.push({ bill_id: null, state: "unbooked", tier: "none", match: c, tax_amount: c.tax })
+    const src = c.source === "2b" ? "GSTR-2B" : "GSTR-2A"
+    findings.push({
+      bill_id: null, state: "unbooked", tier: "none", match: c, tax_amount: c.tax,
+      reasoning: `In your ${src} — forward the bill to confirm it's yours.`,
+    })
   }
 
-  // Persist (recompute model). Insert the NEW set FIRST, then delete the prior
-  // set — so a mid-insert failure leaves the previous run intact rather than
-  // emptying the table (a silent "all clean"). The run boundary is the max
-  // `created_at` of the user's existing rows, captured BEFORE any insert; every
-  // new row gets created_at = now() > boundary, so deleting `created_at <= boundary`
-  // can never touch a freshly inserted row. (A fully duplicate-free swap would
-  // need a run_id column — see needsFollowup; this is the safest code-only form.)
-  const { data: prior } = await supabase
-    .from("reconciliation_results")
-    .select("created_at")
-    .eq("user_id", userId)
-    .order("created_at", { ascending: false })
-    .limit(1)
-  const runBoundary: string | null = prior?.[0]?.created_at ?? null
-
-  if (findings.length) {
-    const rows = findings.map((f) => ({
-      user_id: userId,
-      gstin: ownGstin,
-      bill_id: f.bill_id,
-      state: f.state,
-      tier: f.tier,
-      match_source: f.match?.source ?? null,
-      matched_period: f.match?.period ?? null,
-      matched_ref: f.match?.id ?? null,
-      matched_supplier_gstin: f.match?.supplierGstin ?? null,
-      matched_supplier_name: f.match?.supplierName ?? null,
-      matched_inum: f.match?.invoiceNo ?? null,
-      matched_date: f.match?.invoiceDate ?? null,
-      matched_taxable: f.match?.taxable ?? null,
-      matched_tax: f.match?.tax ?? null,
-      tax_amount: r2(f.tax_amount),
-      ai_verdict: f.ai?.verdict ?? null,
-      ai_confidence: f.ai?.confidence ?? null,
-      ai_reasoning: f.ai?.reasoning ?? null,
-      ai_model: f.ai?.model ?? null,
-    }))
-    // chunked insert to stay well under payload limits
-    for (let i = 0; i < rows.length; i += 500) {
-      const { error } = await supabase.from("reconciliation_results").insert(rows.slice(i, i + 500))
-      if (error) throw new Error(`reconciliation_results insert failed: ${error.message}`)
-    }
-    // New set is durably inserted — now drop the prior run.
-    if (runBoundary) {
-      const { error: delErr } = await supabase
-        .from("reconciliation_results")
-        .delete()
-        .eq("user_id", userId)
-        .lte("created_at", runBoundary)
-      if (delErr) console.error(`${tag} prior-run cleanup failed (transient duplicates remain): ${delErr.message}`)
-    }
-  } else {
-    // No findings this run — clear the prior set outright (nothing to preserve).
-    await supabase.from("reconciliation_results").delete().eq("user_id", userId)
-  }
+  // Persist (recompute model) via the reconcile_replace_findings RPC: it deletes
+  // the prior set and inserts the new set in ONE transaction. A mid-swap failure
+  // rolls back, so the table is never transiently emptied (a silent "all clean")
+  // and never carries prior-run duplicates — replacing the code-only insert-then-
+  // delete swap that leaned on a created_at run boundary. An empty findings list
+  // deletes the prior set and inserts nothing (the old no-findings branch).
+  const rows = findings.map((f) => ({
+    bill_id: f.bill_id,
+    state: f.state,
+    tier: f.tier,
+    match_source: f.match?.source ?? null,
+    matched_period: f.match?.period ?? null,
+    matched_ref: f.match?.id ?? null,
+    matched_supplier_gstin: f.match?.supplierGstin ?? null,
+    matched_supplier_name: f.match?.supplierName ?? null,
+    matched_inum: f.match?.invoiceNo ?? null,
+    matched_date: f.match?.invoiceDate ?? null,
+    matched_taxable: f.match?.taxable ?? null,
+    matched_tax: f.match?.tax ?? null,
+    tax_amount: r2(f.tax_amount),
+    ai_verdict: f.ai?.verdict ?? null,
+    ai_confidence: f.ai?.confidence ?? null,
+    // The full "why" for EVERY finding (all tiers), persisted for audit/transparency.
+    ai_reasoning: f.reasoning ?? f.ai?.reasoning ?? null,
+    ai_model: f.ai?.model ?? null,
+  }))
+  const { error: swapErr } = await supabase.rpc("reconcile_replace_findings", {
+    p_user_id: userId,
+    p_gstin: ownGstin,
+    p_rows: rows,
+  })
+  if (swapErr) throw new Error(`reconcile_replace_findings failed: ${swapErr.message}`)
 
   const byState: Record<string, number> = {}
   for (const f of findings) byState[f.state] = (byState[f.state] ?? 0) + 1
@@ -523,7 +616,18 @@ export interface ReconFinding {
   matched: ReconSide | null      // the 2B/2A invoice (null for at-risk/review)
   matchSource: "2b" | "2a" | null
   taxAmount: number
-  aiReasoning: string | null     // internal context for a reviewer — NOT a score
+  /** Plain-English "why" for this finding, with the data points that decided it. */
+  reasoning: string | null
+  /** The concrete signals, for a checklist UI. */
+  signals: MatchSignals
+  aiReasoning: string | null     // alias of reasoning (kept for back-compat)
+}
+
+export interface MatchSignals {
+  invoice: "exact" | "tail" | "partial" | "none" | null   // invoice-number agreement
+  dateDeltaDays: number | null                            // days between bill & matched
+  valueMatch: boolean | null                              // taxable within tolerance
+  source: "2b" | "2a" | null
 }
 export interface ReconView {
   gstin: string | null
@@ -600,11 +704,28 @@ export async function getReconciliation(userId: string): Promise<ReconView> {
       taxable: r.matched_taxable === null ? null : Number(r.matched_taxable),
       tax: r.matched_tax === null ? null : Number(r.matched_tax),
     } : null
+    // Recompute the concrete signals from both sides for a checklist UI.
+    const signals: MatchSignals = (() => {
+      if (!billSide || !matchedSide) return { invoice: null, dateDeltaDays: null, valueMatch: null, source: r.match_source ?? null }
+      const bn = normInum(billSide.invoiceNo), mn = normInum(matchedSide.invoiceNo)
+      const bt = digitTail(billSide.invoiceNo), mt = digitTail(matchedSide.invoiceNo)
+      const invoice: MatchSignals["invoice"] =
+        bn && bn === mn ? "exact"
+        : bt && mt && bt === mt ? "tail"
+        : bn && mn && (bn.includes(mn) || mn.includes(bn)) ? "partial"
+        : "none"
+      const bk = dateKey(billSide.date), mk = dateKey(matchedSide.date)
+      const dateDeltaDays = bk && mk ? daysApart(bk, mk) : null
+      const valueMatch = billSide.taxable != null && matchedSide.taxable != null ? valueClose(billSide.taxable, matchedSide.taxable) : null
+      return { invoice, dateDeltaDays, valueMatch, source: r.match_source ?? null }
+    })()
     return {
       id: r.id, state: r.state, _state: r.state, tier: r.tier,
       bill: billSide, matched: matchedSide,
       matchSource: r.match_source ?? null,
       taxAmount: Number(r.tax_amount ?? 0),
+      reasoning: r.ai_reasoning ?? null,
+      signals,
       aiReasoning: r.ai_reasoning ?? null,
       _blocked: !!b?.itc_blocked,
       _expired: is164Expired(b?.invoice_date, now),

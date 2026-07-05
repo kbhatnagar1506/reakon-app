@@ -3,9 +3,9 @@
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import {
-  RefreshCw, Loader2, ShieldCheck, AlertTriangle, HelpCircle, FileWarning, ChevronDown, Sparkles, CopyCheck, Clock,
+  RefreshCw, Loader2, ShieldCheck, AlertTriangle, HelpCircle, FileWarning, ChevronDown, Sparkles, CopyCheck, Clock, Check, X, Info,
 } from "lucide-react"
-import type { ReconView, ReconFinding, ReconSide } from "@/lib/gst/reconcile"
+import type { ReconView, ReconFinding, ReconSide, MatchSignals } from "@/lib/gst/reconcile"
 import { CARD_SHADOW, CountUp, SectionHead, StatTile } from "@/app/dashboard/_components/ui"
 
 function money(n: number | null): string {
@@ -47,7 +47,7 @@ export default function ReconcileView({ view, demo = false }: { view: ReconView;
   const s = view.summary
   const allClear = s.atRisk === 0 && s.review === 0 && s.needsAttention === 0
   const lastRun = view.lastRun
-    ? new Date(view.lastRun).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })
+    ? new Date(view.lastRun).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })
     : null
   const lastRunAgo = view.lastRun ? relativeTime(view.lastRun) : null
 
@@ -253,6 +253,11 @@ function ExceptionCard({ f, tone, i, rightEmpty, highlightDiff, showReasoning }:
 }) {
   const ring = tone === "red" ? "border-red-100" : "border-amber-100"
   const diffs = highlightDiff && f.bill && f.matched ? fieldDiffs(f.bill, f.matched) : new Set<string>()
+  // Show the reasoning footer only when it adds something the two columns don't:
+  // signal chips to scan, or an AI/review read. A pure at-risk finding (no match,
+  // no signals) is already fully explained by the red "hasn't filed it" column.
+  const hasSignal = f.signals.invoice != null || f.signals.dateDeltaDays != null || f.signals.valueMatch != null
+  const showFooter = (f.reasoning || f.aiReasoning) && (hasSignal || f.tier === "ai")
   return (
     <div
       className={`reveal overflow-hidden rounded-2xl bg-white border ${ring} transition-all duration-200 hover:-translate-y-0.5 shadow-[0_1px_3px_rgba(16,24,40,0.04),0_8px_24px_-12px_rgba(16,24,40,0.10)] hover:shadow-[0_4px_14px_rgba(16,24,40,0.07),0_20px_40px_-14px_rgba(16,24,40,0.18)]`}
@@ -272,12 +277,50 @@ function ExceptionCard({ f, tone, i, rightEmpty, highlightDiff, showReasoning }:
           ? <Column label={f.matchSource === "2a" ? "GST portal · 2A" : "GST portal · 2B"} side={f.matched} diffs={diffs} matchedSide />
           : <EmptyColumn label="GST portal" message={rightEmpty ?? "No match found."} />}
       </div>
-      {showReasoning && f.aiReasoning && (
-        <div className="flex items-start gap-2 border-t border-amber-100 bg-amber-50/40 px-5 py-3">
-          <Sparkles className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-amber-500" />
-          <p className="text-xs leading-relaxed text-amber-800/90">{f.aiReasoning}</p>
+      {showFooter && (
+        <div className="space-y-2 border-t border-gray-100 bg-gray-50/60 px-5 py-3">
+          <SignalChips s={f.signals} />
+          <div className="flex items-start gap-2">
+            {f.tier === "ai"
+              ? <Sparkles className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-amber-500" />
+              : <Info className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-gray-400" />}
+            <p className="text-xs leading-relaxed text-gray-600">{f.reasoning ?? f.aiReasoning}</p>
+          </div>
         </div>
       )}
+    </div>
+  )
+}
+
+/** Compact "data points" chips — the concrete signals behind the reconcile verdict. */
+function SignalChips({ s }: { s: MatchSignals }) {
+  const chips: { label: string; ok: boolean | null }[] = []
+  if (s.invoice != null) {
+    chips.push({
+      label: s.invoice === "exact" ? "Invoice # matches" : s.invoice === "none" ? "Invoice # differs" : `Invoice # ${s.invoice}`,
+      ok: s.invoice === "exact" ? true : s.invoice === "none" ? false : null,
+    })
+  }
+  if (s.dateDeltaDays != null) {
+    chips.push({ label: s.dateDeltaDays === 0 ? "Same date" : `${s.dateDeltaDays}d apart`, ok: s.dateDeltaDays <= 5 ? true : null })
+  }
+  if (s.valueMatch != null) {
+    chips.push({ label: s.valueMatch ? "Value matches" : "Value differs", ok: s.valueMatch })
+  }
+  if (!chips.length) return null
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {chips.map((c, i) => {
+        const cls = c.ok === true ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+          : c.ok === false ? "border-red-200 bg-red-50 text-red-700"
+          : "border-gray-200 bg-white text-gray-500"
+        return (
+          <span key={i} className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${cls}`}>
+            {c.ok === true ? <Check className="h-3 w-3" /> : c.ok === false ? <X className="h-3 w-3" /> : null}
+            {c.label}
+          </span>
+        )
+      })}
     </div>
   )
 }

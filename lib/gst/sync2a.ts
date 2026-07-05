@@ -1,18 +1,23 @@
 // GSTR-2A — the LIVE, during-the-month inward view. Refreshed DAILY (vs 2B which
 // is generated once ~14th and refreshed monthly). Pulls the current + previous
-// period's 2A b2b, rolls it up, and upserts one live row per period.
+// period's 2A b2b + cdn (credit/debit notes), rolls it up, and upserts one live
+// row per period.
 //
 // 2A SHAPE IS UNVERIFIED against production — kept defensive. 2A typically nests
 // per-rate line items under inv.itms[].itm_det (iamt/camt/samt/csamt), unlike 2B's
-// flat inv fields; invoiceTotals() handles both. raw_payload is retained so the
-// supplier drill-down + any extractor correction works without a re-pull.
+// flat inv fields; invoiceTotals() handles both. The cdn section carries the same
+// itm_det shape under nt[] with a typ ('C' credit = signed negative, like 2B's
+// cdnr). raw_payload retains BOTH sections (b2b in the envelope + cdn under `_cdn`)
+// so the supplier drill-down, reconcile candidate pool, and any extractor
+// correction all work without a re-pull.
 
 import { createServerClient } from "@/lib/supabase/server"
 import { getProvider } from "@/lib/gst"
 import { GstError } from "@/lib/gst/errors"
 import { loadContext } from "@/lib/gst/auth"
 import { inWindow } from "@/lib/gst/window"
-import { istPeriod } from "@/lib/gst/ist"
+import { istPeriod } from "@/lib/ist"
+import { scheduleReconcile } from "@/lib/gst/reconcile"
 
 function num(v: unknown): number {
   const n = typeof v === "number" ? v : typeof v === "string" ? Number(v) : 0
@@ -57,6 +62,27 @@ function parse2aB2b(raw: unknown): Supplier[] {
   })
 }
 
+/** Pull the cdn (credit/debit note) supplier array from a /gstr2a/cdn payload
+ *  (raw.data.cdn or raw.cdn). Each supplier carries `nt[]` notes. */
+function parse2aCdn(raw: unknown): Array<Record<string, unknown>> {
+  const root = rec(raw)
+  const data = rec(root?.data) ?? root
+  const arr = data?.cdn
+  if (!Array.isArray(arr)) return []
+  return arr.filter((s): s is Record<string, unknown> => !!rec(s))
+}
+
+/** One 2A credit/debit note's SIGNED totals. A 'C' credit note reduces ITC
+ *  (negative); a 'D' debit note adds it — matching 2B's flattenCdnr sign rule.
+ *  Notes carry the same itm_det rate breakup as invoices, so invoiceTotals reads
+ *  the magnitude and we apply the sign. */
+function noteTotals(nt: unknown): { txval: number; igst: number; cgst: number; sgst: number; cess: number; tax: number } {
+  const o = rec(nt) ?? {}
+  const sign = String(o.typ ?? o.ntty ?? "").toUpperCase() === "C" ? -1 : 1
+  const b = invoiceTotals(nt)
+  return { txval: sign * b.txval, igst: sign * b.igst, cgst: sign * b.cgst, sgst: sign * b.sgst, cess: sign * b.cess, tax: sign * b.tax }
+}
+
 /** One invoice's totals — 2A nests rate-wise items in itms[].itm_det; fall back to flat. */
 function invoiceTotals(inv: unknown): { txval: number; igst: number; cgst: number; sgst: number; cess: number; tax: number } {
   const o = rec(inv) ?? {}
@@ -82,10 +108,16 @@ interface Rollup {
 function emptyRoll(): Rollup {
   return { supplierCount: 0, totalDocs: 0, totalTaxable: 0, totalCgst: 0, totalSgst: 0, totalIgst: 0, totalCess: 0, totalTax: 0 }
 }
-function summarize2a(suppliers: Supplier[]): Rollup {
+/** Roll up b2b invoices + cdn notes into one signed summary. cdn notes net against
+ *  b2b (a credit note carries negative tax) exactly as 2B's cdnr does in
+ *  getCreditData, so the 2A headline reflects NET available ITC. Supplier count is
+ *  deduped by GSTIN across both sections (a supplier appearing in both isn't
+ *  double-counted). */
+function summarize2a(suppliers: Supplier[], cdnSuppliers: Array<Record<string, unknown>> = []): Rollup {
   const r = emptyRoll()
+  const seenCtin = new Set<string>()
   for (const s of suppliers) {
-    if (s.inv.length) r.supplierCount++
+    if (s.inv.length && s.ctin) seenCtin.add(s.ctin)
     for (const inv of s.inv) {
       const t = invoiceTotals(inv)
       r.totalDocs++
@@ -93,18 +125,32 @@ function summarize2a(suppliers: Supplier[]): Rollup {
       r.totalSgst += t.sgst; r.totalCess += t.cess; r.totalTax += t.tax
     }
   }
+  for (const sup of cdnSuppliers) {
+    const ctin = String(sup.ctin ?? "")
+    const notes = Array.isArray(sup.nt) ? sup.nt : []
+    if (notes.length && ctin) seenCtin.add(ctin)
+    for (const nt of notes) {
+      const t = noteTotals(nt)
+      r.totalDocs++
+      r.totalTaxable += t.txval; r.totalIgst += t.igst; r.totalCgst += t.cgst
+      r.totalSgst += t.sgst; r.totalCess += t.cess; r.totalTax += t.tax
+    }
+  }
+  r.supplierCount = seenCtin.size
   for (const k of Object.keys(r) as (keyof Rollup)[]) {
     if (k !== "supplierCount" && k !== "totalDocs") r[k] = r2(r[k])
   }
   return r
 }
 
+/** Returns true when this upsert brought CHANGED data (new period, or the rollup
+ *  moved) — the signal that a vendor filed something new, i.e. worth re-reconciling. */
 async function upsert2a(
   supabase: ReturnType<typeof createServerClient>,
   userId: string, gstin: string, retperiod: string, raw: unknown, roll: Rollup,
-): Promise<void> {
+): Promise<boolean> {
   const { data: existing } = await supabase
-    .from("gstr2a_snapshots").select("id")
+    .from("gstr2a_snapshots").select("id, total_docs, total_tax")
     .eq("user_id", userId).eq("gstin", gstin).eq("retperiod", retperiod).maybeSingle()
   const payload = {
     raw_payload: (raw && typeof raw === "object") ? raw : {},
@@ -114,11 +160,15 @@ async function upsert2a(
     fetched_at: new Date().toISOString(),
   }
   if (existing) {
+    // Changed if the doc count or tax total moved (a new supplier invoice landed).
+    const changed = Number(existing.total_docs ?? 0) !== roll.totalDocs
+      || Math.abs(Number(existing.total_tax ?? 0) - roll.totalTax) > 0.5
     await supabase.from("gstr2a_snapshots").update(payload).eq("id", existing.id)
-  } else {
-    const { error } = await supabase.from("gstr2a_snapshots").insert({ user_id: userId, gstin, retperiod, ...payload })
-    if (error && error.code !== "23505") throw new Error(`gstr2a_snapshots insert failed (${retperiod}): ${error.message}`)
+    return changed
   }
+  const { error } = await supabase.from("gstr2a_snapshots").insert({ user_id: userId, gstin, retperiod, ...payload })
+  if (error && error.code !== "23505") throw new Error(`gstr2a_snapshots insert failed (${retperiod}): ${error.message}`)
+  return roll.totalDocs > 0 // a brand-new period with docs is "changed"
 }
 
 export interface Sync2aResult {
@@ -143,14 +193,32 @@ export async function sync2aForUser(userId: string, opts: { periods?: string[] }
   const periods = opts.periods ?? current2aPeriods()
   const tag = `[2a/sync] user=${userId} gstin=${ctx.gstin}`
   const results: Sync2aResult["periods"] = []
+  let changed = false
 
   for (const retperiod of periods) {
     try {
       const page = await provider.fetch2A(ctx, "b2b", retperiod)
       const suppliers = parse2aB2b(page.raw)
-      const roll = summarize2a(suppliers)
-      await upsert2a(supabase, userId, ctx.gstin, retperiod, page.raw, roll)
-      console.log(`${tag} ${retperiod}: ${roll.supplierCount} suppliers, ${roll.totalDocs} docs, tax=${roll.totalTax}`)
+
+      // Credit/debit notes (cdn) — additive and non-fatal: b2b already succeeded, so
+      // a cdn fetch error/no_data must not fail the period. Stored under `_cdn` so
+      // reconcile can build note candidates and the rollup can net them (signed).
+      let cdnSuppliers: Array<Record<string, unknown>> = []
+      try {
+        const cdnPage = await provider.fetch2A(ctx, "cdn", retperiod)
+        cdnSuppliers = parse2aCdn(cdnPage.raw)
+      } catch (ce) {
+        if (!(ce instanceof GstError && ce.kind === "no_data")) {
+          console.warn(`${tag} ${retperiod}: cdn fetch non-fatal error — ${ce instanceof Error ? ce.message : String(ce)}`)
+        }
+      }
+
+      const roll = summarize2a(suppliers, cdnSuppliers)
+      // Composite payload: preserve the b2b envelope verbatim (so parse2aB2b/getLive2a
+      // behave identically) and attach cdn suppliers under `_cdn`.
+      const stored = { ...(rec(page.raw) ?? {}), _cdn: cdnSuppliers }
+      if (await upsert2a(supabase, userId, ctx.gstin, retperiod, stored, roll)) changed = true
+      console.log(`${tag} ${retperiod}: ${roll.supplierCount} suppliers, ${roll.totalDocs} docs (${cdnSuppliers.length} cdn), tax=${roll.totalTax}`)
       results.push({ retperiod, status: roll.totalDocs > 0 ? "ready" : "no_data", suppliers: roll.supplierCount, docs: roll.totalDocs })
     } catch (e) {
       if (e instanceof GstError && e.kind === "no_data") {
@@ -164,6 +232,11 @@ export async function sync2aForUser(userId: string, opts: { periods?: string[] }
       }
     }
   }
+
+  // A vendor filed something new in 2A → re-match (a previously at-risk bill may
+  // now land). Debounced + mutex-safe; skipped on no-op daily syncs where nothing moved.
+  if (changed) scheduleReconcile(userId, "2A update")
+
   return { gstin: ctx.gstin, periods: results }
 }
 

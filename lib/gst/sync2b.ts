@@ -10,7 +10,8 @@ import { createServerClient } from "@/lib/supabase/server"
 import { getProvider } from "@/lib/gst"
 import { GstError } from "@/lib/gst/errors"
 import { loadContext } from "@/lib/gst/auth"
-import { lastNPeriodsIst } from "@/lib/gst/ist"
+import { lastNPeriodsIst } from "@/lib/ist"
+import { scheduleReconcile } from "@/lib/gst/reconcile"
 
 export type PeriodSyncStatus =
   | "ready"        // pulled + persisted
@@ -216,71 +217,56 @@ async function persistSnapshot(
   page: { chksum: string | null; gendt: string | null; docdata: unknown; raw: unknown; rtnprd: string },
   roll: Rollup,
 ): Promise<"ready" | "unchanged"> {
-  const chksum = page.chksum ?? ""
+  // Atomic demote + upsert via the persist_2b_snapshot RPC. It does the chksum
+  // idempotency check, the demote of the prior current row, and the insert of the
+  // new one in ONE transaction — so the period can never be left currentless, and
+  // it targets the coalesce(chksum,'') EXPRESSION index (which PostgREST on_conflict
+  // could not), promoting a prior crashed run's stranded identity row back to
+  // current instead of stranding the period. Returns 'ready' | 'unchanged'.
+  const { data, error } = await supabase.rpc("persist_2b_snapshot", {
+    p_user_id: userId,
+    p_gstin: gstin,
+    p_rtnprd: rtnprd,
+    p_chksum: page.chksum,
+    p_gendt: page.gendt,
+    p_raw: page.raw ?? {},
+    p_roll: roll,
+  })
+  if (error) throw new Error(`persist_2b_snapshot failed (${rtnprd}): ${error.message}`)
+  return data as "ready" | "unchanged"
+}
 
-  // Existing current snapshot for this period?
+/** Record that a period legitimately has NO 2B (GSTN returned no_data) as a
+ *  status='no_data' current row, so the gst-sync self-gate knows it's been CHECKED
+ *  and won't re-fetch it every day. Reads filter status='ready', so this marker
+ *  never leaks into dashboards; a real 2B (status='ready') always wins over it. */
+async function persistNoData(
+  supabase: ReturnType<typeof createServerClient>,
+  userId: string, gstin: string, rtnprd: string,
+): Promise<void> {
+  // Real data beats a marker — if a ready snapshot is current, leave it untouched.
   const { data: current } = await supabase
-    .from("gstr2b_snapshots")
-    .select("id, chksum")
-    .eq("user_id", userId).eq("gstin", gstin).eq("rtnprd", rtnprd)
-    .eq("is_current", true)
+    .from("gstr2b_snapshots").select("id, status")
+    .eq("user_id", userId).eq("gstin", gstin).eq("rtnprd", rtnprd).eq("is_current", true)
     .maybeSingle()
+  if (current && current.status === "ready") return
 
-  // Identical chksum → idempotent no-op (just refresh fetched_at).
-  if (current && (current.chksum ?? "") === chksum) {
-    await supabase.from("gstr2b_snapshots").update({ fetched_at: new Date().toISOString() }).eq("id", current.id)
-    return "unchanged"
+  const marker = {
+    status: "no_data", is_current: true, fetched_at: new Date().toISOString(),
+    supplier_count: 0, total_docs: 0, total_taxable: 0, total_cgst: 0, total_sgst: 0,
+    total_igst: 0, total_cess: 0, itc_available: 0, itc_unavailable: 0, raw_payload: {},
   }
-
-  // New/changed chksum → demote the old current row, insert the new one.
-  if (current) {
-    await supabase.from("gstr2b_snapshots").update({ is_current: false }).eq("id", current.id)
+  // Reuse the chksum-null slot (matches the identity index) if present, else insert.
+  const { data: slot } = await supabase
+    .from("gstr2b_snapshots").select("id")
+    .eq("user_id", userId).eq("gstin", gstin).eq("rtnprd", rtnprd).is("chksum", null)
+    .maybeSingle()
+  if (slot) {
+    await supabase.from("gstr2b_snapshots").update(marker).eq("id", slot.id)
+  } else {
+    const { error } = await supabase.from("gstr2b_snapshots").insert({ user_id: userId, gstin, rtnprd, chksum: null, ...marker })
+    if (error && error.code !== "23505") console.error(`[2b/sync] persistNoData (${rtnprd}): ${error.message}`)
   }
-
-  const row = {
-    gendt: page.gendt,
-    chksum: page.chksum,
-    raw_payload: page.raw ?? {},
-    supplier_count: roll.supplierCount,
-    total_docs: roll.totalDocs,
-    total_taxable: roll.totalTaxable,
-    total_cgst: roll.totalCgst,
-    total_sgst: roll.totalSgst,
-    total_igst: roll.totalIgst,
-    total_cess: roll.totalCess,
-    itc_available: roll.itcAvailable,
-    itc_unavailable: roll.itcUnavailable,
-    status: "ready",
-    is_current: true,
-    fetched_at: new Date().toISOString(),
-  }
-
-  const { error } = await supabase
-    .from("gstr2b_snapshots")
-    .insert({ user_id: userId, gstin, rtnprd, ...row })
-  if (!error) return "ready"
-
-  // Identity collision (a prior run already inserted this exact chksum but then
-  // crashed before/while flipping is_current, OR the demote above left the period
-  // with zero current rows). A plain re-insert collides with
-  // gstr2b_snapshots_identity_uniq (user_id,gstin,rtnprd,coalesce(chksum,'')) and
-  // would strand the period FOREVER with no current row. The index is on the
-  // coalesce() EXPRESSION, so PostgREST on_conflict can't target it — instead
-  // recover idempotently: promote the pre-existing identity row back to current
-  // and refresh its rollup. This downgrades 2B to the self-healing behavior of
-  // 3B/GSTR-1. (A single atomic demote+upsert RPC is the proper fix — see notes.)
-  if (error.code === "23505") {
-    let q = supabase
-      .from("gstr2b_snapshots")
-      .update(row)
-      .eq("user_id", userId).eq("gstin", gstin).eq("rtnprd", rtnprd)
-    // Match the colliding identity row on chksum (NULL-safe, mirroring the
-    // coalesce(chksum,'') index).
-    q = page.chksum === null ? q.is("chksum", null) : q.eq("chksum", page.chksum)
-    await q
-    return "ready"
-  }
-  throw new Error(`gstr2b_snapshots insert failed (${rtnprd}): ${error.message}`)
 }
 
 /** Resolve a user by GSTIN and sync (ops/diag backfill — diag is CRON_SECRET-gated). */
@@ -318,6 +304,13 @@ export async function sync2bForUser(userId: string, opts: { months?: number } = 
       results.push({ rtnprd, status: outcome, docs: roll.totalDocs, itcAvailable: roll.itcAvailable })
     } catch (e) {
       if (e instanceof GstError) {
+        // A legitimately-empty 2B (no registered purchases) → record a no_data marker
+        // so the gst-sync self-gate treats this period as checked and stops re-fetching
+        // it daily. (generating/error are transient — leave them to retry.)
+        if (e.kind === "no_data") {
+          await persistNoData(supabase, userId, ctx.gstin, rtnprd).catch((err) =>
+            console.error(`[2b/sync] persistNoData ${rtnprd}:`, err instanceof Error ? err.message : err))
+        }
         results.push({ rtnprd, status: statusForGstError(e), kind: e.kind, error: e.message })
       } else {
         results.push({ rtnprd, status: "error", error: e instanceof Error ? e.message : String(e) })
@@ -338,6 +331,11 @@ export async function sync2bForUser(userId: string, opts: { months?: number } = 
       if (filed1) gstr1Count++
     } catch { /* GSTR-1 unavailable for this period — leave outward null */ }
   }
+
+  // A new/changed 2B snapshot changes the reconciliation candidate pool → re-match.
+  // (3B / GSTR-1 changes don't affect recon — they're your own returns, not candidates.)
+  // Debounced + mutex-safe; no-op chksum syncs don't trigger it.
+  if (readyCount > 0) scheduleReconcile(userId, "2B update")
 
   return { gstin: ctx.gstin, periods: results, readyCount, claimedCount, gstr1Count }
 }
@@ -380,22 +378,15 @@ async function persist3bSummary(
     return true
   }
 
-  // Demote any existing current row for this period, then insert the fresh one.
-  await supabase
-    .from("gstr3b_summaries")
-    .update({ is_current: false })
-    .eq("user_id", userId).eq("gstin", ctx.gstin).eq("retperiod", retperiod).eq("is_current", true)
-
-  const { error } = await supabase.from("gstr3b_summaries").insert({
-    user_id: userId,
-    gstin: ctx.gstin,
-    retperiod,
-    ...derived,
-    raw_payload: summary.raw ?? {},
-    is_current: true,
-    fetched_at: new Date().toISOString(),
+  // Atomic demote + insert (history-preserving) in one txn via RPC.
+  const { error } = await supabase.rpc("persist_3b_summary", {
+    p_user_id: userId,
+    p_gstin: ctx.gstin,
+    p_retperiod: retperiod,
+    p_derived: derived,
+    p_raw: summary.raw ?? {},
   })
-  if (error) throw new Error(`gstr3b_summaries insert failed (${retperiod}): ${error.message}`)
+  if (error) throw new Error(`persist_3b_summary failed (${retperiod}): ${error.message}`)
   return true
 }
 
@@ -449,22 +440,15 @@ async function persist1Summary(
     } catch { /* keep summary; invoice detail unavailable this run */ }
   }
 
-  // Demote any existing current row for this period, then insert the fresh one.
-  await supabase
-    .from("gstr1_summaries")
-    .update({ is_current: false })
-    .eq("user_id", userId).eq("gstin", ctx.gstin).eq("retperiod", retperiod).eq("is_current", true)
-
-  const { error } = await supabase.from("gstr1_summaries").insert({
-    user_id: userId,
-    gstin: ctx.gstin,
-    retperiod,
-    ...derived,
-    raw_payload: summary.raw ?? {},
-    b2b_payload: b2bPayload,
-    is_current: true,
-    fetched_at: new Date().toISOString(),
+  // Atomic demote + insert (history-preserving, carries b2b_payload) in one txn via RPC.
+  const { error } = await supabase.rpc("persist_1_summary", {
+    p_user_id: userId,
+    p_gstin: ctx.gstin,
+    p_retperiod: retperiod,
+    p_derived: derived,
+    p_raw: summary.raw ?? {},
+    p_b2b: b2bPayload,
   })
-  if (error) throw new Error(`gstr1_summaries insert failed (${retperiod}): ${error.message}`)
+  if (error) throw new Error(`persist_1_summary failed (${retperiod}): ${error.message}`)
   return true
 }
