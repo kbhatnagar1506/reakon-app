@@ -3,6 +3,7 @@ export const runtime = "nodejs"
 import { NextRequest, NextResponse } from "next/server"
 import { issueOtp, updateSendLogTwilioSid } from "@/lib/otp"
 import { sendOtpTemplate } from "@/lib/whatsapp"
+import { createServerClient } from "@/lib/supabase/server"
 
 export async function POST(req: NextRequest) {
   try {
@@ -15,6 +16,27 @@ export async function POST(req: NextRequest) {
     const cleaned = phone.replace(/\s/g, "")
     const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || null
     const ua = req.headers.get("user-agent") ?? null
+
+    // LOGIN gate: only send a WhatsApp OTP to a number that actually has an account.
+    // Without this, every sign-in attempt with any number burns a real WhatsApp
+    // template send (cost + an OTP-bombing surface) and the "no account" message
+    // only surfaces one step later at verify. This mirrors the verify-time 404 so
+    // the flow tells the user up-front. (Registration intentionally still sends to
+    // new numbers — that's the point of signup.)
+    if (purpose === "login") {
+      const supabase = createServerClient()
+      const { data: existing } = await supabase
+        .from("users")
+        .select("id")
+        .eq("phone", cleaned)
+        .maybeSingle()
+      if (!existing) {
+        return NextResponse.json(
+          { error: "No account found for this number. Please sign up first.", action: "register" },
+          { status: 404 },
+        )
+      }
+    }
 
     const result = await issueOtp({ phone: cleaned, purpose, role, ip, userAgent: ua })
 

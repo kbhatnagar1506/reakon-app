@@ -47,6 +47,7 @@ export default function LoginPage() {
   const [otpLoading, setOtpLoading] = useState(false)
   const [otpError, setOtpError] = useState("")
   const [showLoginLink, setShowLoginLink] = useState(false)
+  const [showRegisterLink, setShowRegisterLink] = useState(false)
 
   const allConsentsChecked = consents.terms && consents.gst && consents.whatsapp
 
@@ -82,6 +83,7 @@ export default function LoginPage() {
   async function handlePhoneOtpSend() {
     setOtpLoading(true)
     setOtpError("")
+    setShowRegisterLink(false)
     try {
       const res = await fetch("/api/otp/send", {
         method: "POST",
@@ -89,7 +91,11 @@ export default function LoginPage() {
         body: JSON.stringify({ phone: loginPhone, purpose: "login" }),
       })
       const data = await res.json()
-      if (!res.ok) throw new Error(data.error || "Failed to send OTP.")
+      if (!res.ok) {
+        // No account for this number → nudge to sign up instead of a dead-end error.
+        if (data.action === "register") setShowRegisterLink(true)
+        throw new Error(data.error || "Failed to send OTP.")
+      }
       setOtpSent(true)
     } catch (e: unknown) {
       setOtpError(e instanceof Error ? e.message : "Something went wrong.")
@@ -380,7 +386,19 @@ export default function LoginPage() {
                     </div>
                   )}
 
-                  {otpError && <p className="text-sm text-red-500">{otpError}</p>}
+                  {otpError && (
+                    <div className="space-y-1">
+                      <p className="text-sm text-red-500">{otpError}</p>
+                      {showRegisterLink && (
+                        <button
+                          className="text-sm font-medium text-black underline cursor-pointer hover:opacity-70"
+                          onClick={() => { setCurrentView("credentials"); setOtpError(""); setShowRegisterLink(false) }}
+                        >
+                          Create an account →
+                        </button>
+                      )}
+                    </div>
+                  )}
 
                   <Button
                     className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-lg shadow-none cursor-pointer bg-black disabled:opacity-50 disabled:cursor-not-allowed"
