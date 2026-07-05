@@ -97,8 +97,10 @@ const readDecls: FunctionDeclaration[] = [
   {
     name: "get_deadlines",
     description:
-      "Upcoming GST deadlines for this user: Section 16(4) claim cut-off (days left), IMS 14th deemed-acceptance, " +
-      "and 180-day payment reversals. Use for 'deadline', 'when', '16(4)', 'due', 'last date'.",
+      "ALL of this user's upcoming/overdue GST deadlines, classified by date: GSTR-1 (11th) and GSTR-3B (20th) " +
+      "filings, IMS 14th deemed-acceptance, Section 16(4) ITC claim cut-off, and 180-day payment reversals — with " +
+      "the single next one and counts of overdue / due-this-week. Use for 'deadline', 'when', 'due', 'last date', " +
+      "'what's coming up', 'am I late on anything'.",
     parameters: { type: Type.OBJECT, properties: {} },
   },
   {

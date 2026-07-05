@@ -4,10 +4,11 @@ import Link from "next/link"
 import Image from "next/image"
 import { usePathname, useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
-import { LayoutDashboard, FileText, Plus, LogOut, ShieldCheck, Landmark, Inbox, Radar, GitCompareArrows, Store, Settings, Menu, X } from "lucide-react"
+import { LayoutDashboard, FileText, Plus, LogOut, ShieldCheck, Landmark, Inbox, Radar, GitCompareArrows, Store, Settings, Menu, X, CalendarClock } from "lucide-react"
 
 const NAV = [
   { suffix: "",            label: "Overview",       icon: LayoutDashboard },
+  { suffix: "/deadlines",  label: "Deadlines",      icon: CalendarClock },
   { suffix: "/gst",        label: "My GST",         icon: Landmark },
   { suffix: "/ims",        label: "IMS",            icon: Inbox },
   { suffix: "/2a",         label: "2A Live",        icon: Radar },

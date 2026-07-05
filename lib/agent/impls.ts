@@ -19,8 +19,7 @@ import { getReconciliation, reconcileForUser } from "@/lib/gst/reconcile"
 import { getVendors } from "@/lib/gst/vendors"
 import { getImsInbox, stageImsActions, actionableImsItems, type ImsInboxItem } from "@/lib/gst/ims"
 import { getUnclaimedItc } from "@/lib/gst/unclaimed"
-import { getCreditHistory } from "@/lib/gst/credit-history"
-import { get180DayWatch } from "@/lib/gst/reversal"
+import { getDeadlines } from "@/lib/gst/deadlines"
 import { getUserDocuments } from "@/lib/documents"
 import { getConnectionView } from "@/lib/gst/auth"
 import { setPendingAction, AGENT_CONFIRM_TTL_MS } from "@/lib/followups/state"
@@ -208,17 +207,22 @@ export const toolImpls: Record<string, Impl> = {
   },
 
   async get_deadlines(_args, userId) {
-    const [ch, inbox, watch] = await Promise.all([
-      getCreditHistory(userId).catch(() => null),
-      getImsInbox(userId).catch(() => null),
-      get180DayWatch(userId).catch(() => null),
-    ])
+    // The unified engine — same source as the dashboard Deadlines page, so the
+    // WhatsApp answer and the UI can never disagree. Covers GSTR-1/3B filings,
+    // IMS 14th, Section 16(4), and 180-day reversals, classified by date.
+    const view = await getDeadlines(userId)
     return {
       output: {
-        section16_4: (ch?.deadlines ?? []).filter((d) => !d.passed).slice(0, 3).map((d) => ({ fy: d.fy, deadline: d.date, daysLeft: d.daysLeft, atRisk: r0(d.unclaimed) })),
-        imsNextDeadline: inbox?.counts.nextDeadline ?? null,
-        imsAwaiting: awaitingImsItems(inbox?.items ?? []).length,
-        reversal180: watch ? { overdue: watch.overdue.length, dueSoon: watch.dueSoon.length, totalAtRisk: r0(watch.totalAtRisk) } : null,
+        overdueCount: view.counts.overdue,
+        dueThisWeekCount: view.counts.dueSoon,
+        totalAtStake: view.totalAtStake,
+        next: view.next
+          ? { title: view.next.title, dueDate: view.next.dueDate, daysLeft: view.next.daysLeft, amount: view.next.amount }
+          : null,
+        // Up to 8 soonest deadlines so the model can answer "what's coming up".
+        upcoming: view.items.slice(0, 8).map((i) => ({
+          kind: i.kind, title: i.title, dueDate: i.dueDate, daysLeft: i.daysLeft, urgency: i.urgency, amount: i.amount,
+        })),
       },
     }
   },
