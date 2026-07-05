@@ -83,7 +83,7 @@ export default function ImsView({ inbox, demo = false }: { inbox: ImsInbox; demo
   // period); format client-side to avoid locale hydration drift.
   useEffect(() => {
     const nd = inbox.counts.nextDeadline
-    setDeadline(nd ? new Date(nd).toLocaleDateString("en-IN", { day: "numeric", month: "short" }) : "")
+    setDeadline(nd ? new Date(nd).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short" }) : "")
   }, [inbox.counts.nextDeadline])
 
   const sections = useMemo(() => {
@@ -217,7 +217,7 @@ export default function ImsView({ inbox, demo = false }: { inbox: ImsInbox; demo
 
   const c = inbox.counts
   const lastSynced = inbox.syncedAt
-    ? new Date(inbox.syncedAt).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })
+    ? new Date(inbox.syncedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })
     : null
 
   // The hero figure: ITC at risk when something's awaiting, else credit in the inbox.

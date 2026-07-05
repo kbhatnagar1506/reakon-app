@@ -29,7 +29,7 @@ export default function Gstr2aView({ data, demo = false }: { data: Live2a; demo?
   }
 
   const refreshed = data.lastRefreshed
-    ? new Date(data.lastRefreshed).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })
+    ? new Date(data.lastRefreshed).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })
     : null
 
   const t = data.totals

@@ -106,9 +106,9 @@ const ITC_FILTERS: Record<string, (e: DocExtraction | null) => boolean> = {
 const money = (n: number | null | undefined) =>
   n == null ? "—" : `₹${Number(n).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 const fmtDate = (iso: string | null) =>
-  !iso ? "—" : new Date(iso).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })
+  !iso ? "—" : new Date(iso).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric" })
 const monthLabel = (iso: string | null) =>
-  !iso ? "this period" : new Date(iso).toLocaleDateString("en-IN", { month: "long", year: "numeric" })
+  !iso ? "this period" : new Date(iso).toLocaleDateString("en-IN", { timeZone: "Asia/Kolkata", month: "long", year: "numeric" })
 function bytes(n: number) {
   if (n < 1024) return `${n} B`
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`

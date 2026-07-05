@@ -24,6 +24,7 @@ type Step = "status" | "form" | "otp"
 function fmtTime(iso: string | null): string {
   if (!iso) return "—"
   return new Date(iso).toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
     day: "numeric", month: "short", year: "numeric",
     hour: "2-digit", minute: "2-digit"
   })

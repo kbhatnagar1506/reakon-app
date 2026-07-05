@@ -687,7 +687,11 @@ export const demoReconcile: ReconView = {
   summary: { totalBills: 14, matched: 12, needsAttention: 0, atRisk: 1, atRiskTax: 14400, review: 1, unbooked: 2, duplicates: 1, reconciledPct: 86 },
   atRisk: [
     {
-      id: "rec-atrisk-1", state: "missing_in_2b", tier: "none", matchSource: null, taxAmount: 14400, aiReasoning: null,
+      id: "rec-atrisk-1", state: "missing_in_2b", tier: "none", matchSource: null,
+      taxAmount: 14400,
+      reasoning: "Not in your 2B/2A yet — the vendor likely hasn't filed it.",
+      aiReasoning: "Not in your 2B/2A yet — the vendor likely hasn't filed it.",
+      signals: { invoice: null, dateDeltaDays: null, valueMatch: null, source: null },
       bill: { name: "Skyline Hardware Pvt Ltd", gstin: "27AAFCS4521P1Z9", invoiceNo: "SKY/26-27/0442", date: "2026-05-22", taxable: 80000, tax: 14400 },
       matched: null,
     },
@@ -695,21 +699,29 @@ export const demoReconcile: ReconView = {
   review: [
     {
       id: "rec-review-1", state: "needs_review", tier: "ai", matchSource: null, taxAmount: 9180,
-      aiReasoning: "Invoice number and amount are close to a Tata Steel invoice in your 2B, but the date is 9 days apart — likely a different invoice. Worth a quick check.",
+      reasoning: "Close to a Tata Steel 2B invoice, but 9 days apart — likely different.",
+      aiReasoning: "Close to a Tata Steel 2B invoice, but 9 days apart — likely different.",
+      signals: { invoice: "partial", dateDeltaDays: 9, valueMatch: false, source: "2b" },
       bill: { name: "Tata Steel Ltd", gstin: "27AAACT2727Q1ZW", invoiceNo: "TS-2026-5510", date: "2026-05-28", taxable: 51000, tax: 9180 },
       matched: null,
     },
   ],
   attention: [],
   duplicates: [
-    { id: "rec-dup-1", state: "duplicate", tier: "none", matchSource: null, taxAmount: 540, aiReasoning: null,
+    { id: "rec-dup-1", state: "duplicate", tier: "none", matchSource: null, taxAmount: 540,
+      reasoning: "Already on file — not double-counted.",
+      aiReasoning: null, signals: { invoice: null, dateDeltaDays: null, valueMatch: null, source: null },
       bill: { name: "Hotel Sunshine Residency", gstin: "27AAFCH8821R1Z4", invoiceNo: "HSR/2026/8810", date: "2026-05-19", taxable: 3000, tax: 540 },
       matched: null },
   ],
   unbooked: [
-    { id: "rec-unb-1", state: "unbooked", tier: "none", matchSource: "2b", taxAmount: 7785, bill: null, aiReasoning: null,
+    { id: "rec-unb-1", state: "unbooked", tier: "none", matchSource: "2b", taxAmount: 7785, bill: null,
+      reasoning: "In your GSTR-2B — forward the bill to confirm it's yours.",
+      aiReasoning: null, signals: { invoice: null, dateDeltaDays: null, valueMatch: null, source: "2b" },
       matched: { name: "Reliance Digital Retail", gstin: "27AABCR1234K1Z9", invoiceNo: "RDR-99214", date: "28-05-2026", taxable: 43250, tax: 7785 } },
-    { id: "rec-unb-2", state: "unbooked", tier: "none", matchSource: "2b", taxAmount: 4779, bill: null, aiReasoning: null,
+    { id: "rec-unb-2", state: "unbooked", tier: "none", matchSource: "2b", taxAmount: 4779, bill: null,
+      reasoning: "In your GSTR-2B — forward the bill to confirm it's yours.",
+      aiReasoning: null, signals: { invoice: null, dateDeltaDays: null, valueMatch: null, source: "2b" },
       matched: { name: "Pidilite Industries", gstin: "27AAACP9090R1Z7", invoiceNo: "PID/2026/662", date: "27-05-2026", taxable: 26550, tax: 4779 } },
   ],
   lastRun: DEMO_SYNCED,
@@ -776,4 +788,49 @@ export const demoOverviewVerdict: OverviewVerdict = {
   latestPeriodLabel: RAW[0].label,
   fy: "2025-26",
   allClear: false,
+}
+
+// ── Deadlines (demo) ─────────────────────────────────────────────────────────
+import type { DeadlineItem, DeadlinesView } from "@/lib/gst/deadlines"
+
+// Static, illustrative dates — demo-world "now" is early July 2026, so June is the
+// live filing cycle (a good filer hasn't hit its Jul 11 / Jul 20 deadlines yet).
+const DEMO_DL_BASE = new Date("2026-07-08T18:29:59Z").getTime()
+const demoDue = (days: number) => new Date(DEMO_DL_BASE + days * 86_400_000).toISOString()
+
+const demoDeadlineItems: DeadlineItem[] = [
+  { id: "rev180:overdue", kind: "reversal_180", period: null, title: "Pay Berger Logistics to keep ₹18,000 ITC",
+    subtitle: "Invoice BL/2026/338 — unpaid past 180 days reverses this ITC.",
+    dueDate: demoDue(-3), daysLeft: -3, urgency: "overdue", amount: 18000, ctaLabel: "Overview", ctaHref: "/demo" },
+  { id: "gstr1:062026", kind: "gstr1", period: "062026", title: "File GSTR-1 for Jun 2026",
+    subtitle: "Outward supplies — late filing hits your buyers' 2B + late fees.",
+    dueDate: demoDue(3), daysLeft: 3, urgency: "due_soon", amount: null, ctaLabel: "My GST", ctaHref: "/demo/gst" },
+  { id: "ims:next", kind: "ims", period: null, title: "Act on 6 IMS invoices before deemed acceptance",
+    subtitle: "Accept / reject by the 14th, or they auto-enter your 2B.",
+    dueDate: demoDue(6), daysLeft: 6, urgency: "due_soon", amount: 41200, ctaLabel: "Review in IMS", ctaHref: "/demo/ims" },
+  { id: "gstr3b:062026", kind: "gstr3b", period: "062026", title: "File GSTR-3B for Jun 2026",
+    subtitle: "Summary + tax payment. Pending 3B pauses your later 2B.",
+    dueDate: demoDue(12), daysLeft: 12, urgency: "upcoming", amount: null, ctaLabel: "ITC Tracking", ctaHref: "/demo/credit" },
+  { id: "rev180:soon", kind: "reversal_180", period: null, title: "Pay Havells India to keep ₹7,500 ITC",
+    subtitle: "Invoice HAV/26/1180 — unpaid past 180 days reverses this ITC.",
+    dueDate: demoDue(20), daysLeft: 20, urgency: "upcoming", amount: 7500, ctaLabel: "Overview", ctaHref: "/demo" },
+  { id: "itc164:2025-26", kind: "itc_164", period: null, title: "Claim FY 2025-26 ITC before it's lost",
+    subtitle: "Section 16(4) — unclaimed credit forfeits after this date.",
+    dueDate: demoDue(145), daysLeft: 145, urgency: "later", amount: 55400, ctaLabel: "ITC Tracking", ctaHref: "/demo/credit" },
+]
+
+const demoBuckets = {
+  overdue:  demoDeadlineItems.filter((i) => i.urgency === "overdue"),
+  dueSoon:  demoDeadlineItems.filter((i) => i.urgency === "due_soon"),
+  upcoming: demoDeadlineItems.filter((i) => i.urgency === "upcoming"),
+  later:    demoDeadlineItems.filter((i) => i.urgency === "later"),
+}
+
+export const demoDeadlines: DeadlinesView = {
+  items: demoDeadlineItems,
+  buckets: demoBuckets,
+  next: demoDeadlineItems.find((i) => i.urgency !== "overdue") ?? null,
+  counts: { overdue: demoBuckets.overdue.length, dueSoon: demoBuckets.dueSoon.length, total: demoDeadlineItems.length },
+  totalAtStake: [...demoBuckets.overdue, ...demoBuckets.dueSoon].reduce((s, i) => s + (i.amount ?? 0), 0),
+  asOf: demoDue(0),
 }

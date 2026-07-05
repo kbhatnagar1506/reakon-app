@@ -27,6 +27,7 @@ import { getItcOverview, periodLabel } from "@/lib/gst/overview"
 import { getUserDocuments } from "@/lib/documents"
 import { getReconciliation } from "@/lib/gst/reconcile"
 import { inr } from "@/lib/format"
+import { fmtIstDate, istDaysUntil } from "@/lib/ist"
 
 function r2(n: number): number {
   return Math.round(n * 100) / 100
@@ -111,20 +112,12 @@ function next164Deadline(now: Date): { fy: string; iso: string } {
   }
 }
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+/** "30 Nov 2026" in IST from an ISO date string. */
+const humanDate = (iso: string): string => fmtIstDate(iso)
 
-/** "30 Nov 2026" from an ISO date string. */
-function humanDate(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return iso
-  return `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`
-}
-
-/** Whole days from now until an ISO date (clamped ≥ 0). */
+/** Whole IST-calendar days from now until an ISO date (clamped ≥ 0). */
 function daysUntil(iso: string, now: Date): number {
-  const d = new Date(iso).getTime()
-  if (Number.isNaN(d)) return 0
-  return Math.max(0, Math.ceil((d - now.getTime()) / 86_400_000))
+  return Math.max(0, istDaysUntil(iso, now))
 }
 
 // ── Aggregator ───────────────────────────────────────────────────────────────
@@ -234,7 +227,7 @@ export async function getOverviewVerdict(userId: string): Promise<OverviewVerdic
       tone: "info",
       icon: "Inbox",
       title: `${inr(pastCutoffTax)} of supplier-filed credit is stuck`,
-      body: `Your vendors filed ${pastCutoffCount} invoices, but they can't enter your 2B while your GSTR-3B is pending. Clear the backlog to pull them in.`,
+      body: `${pastCutoffCount} invoices stuck behind your pending 3B.`,
       ctaLabel: "Review in IMS →",
       ctaHref: "/dashboard/ims",
       amount: pastCutoffTax,
@@ -248,7 +241,7 @@ export async function getOverviewVerdict(userId: string): Promise<OverviewVerdic
       tone: "success",
       icon: "MessageCircle",
       title: `${inr(unbookedInWindow)} is in your 2B but we don't have the bill`,
-      body: "Forward those bills on WhatsApp so we can confirm the credit is yours to claim.",
+      body: "Forward the bills to confirm the credit is yours.",
       ctaLabel: "Forward & reconcile →",
       ctaHref: "/dashboard/reconcile",
       amount: unbookedInWindow,
@@ -257,16 +250,16 @@ export async function getOverviewVerdict(userId: string): Promise<OverviewVerdic
 
   // (3) at-risk vendor
   if (atRiskTax > 0) {
-    const title =
-      atRiskVendors <= 1
-        ? `${inr(atRiskTax)} at risk — ${topVendorName ?? "a vendor"} hasn't filed`
-        : `${inr(atRiskTax)} at risk across ${atRiskVendors} vendors`
+    const single = atRiskVendors <= 1
+    const title = single
+      ? `${inr(atRiskTax)} at risk — ${topVendorName ?? "a vendor"} hasn't filed`
+      : `${inr(atRiskTax)} at risk across ${atRiskVendors} vendors`
     needsYou.push({
       id: "at-risk-vendor",
       tone: "warning",
       icon: "Store",
       title,
-      body: "Your bill is booked, but the vendor hasn't filed their GSTR-1, so it isn't in your 2B yet. Nudge them on WhatsApp.",
+      body: single ? "A nudge usually gets it filed." : "Nudge the biggest one first.",
       ctaLabel: "Nudge vendor →",
       ctaHref: "/dashboard/vendors",
       amount: atRiskTax,
@@ -280,7 +273,7 @@ export async function getOverviewVerdict(userId: string): Promise<OverviewVerdic
       tone: "warning",
       icon: "CalendarClock",
       title: `${inr(bucketA)} unclaimed for FY ${fy164}`,
-      body: `Still claimable, but the Section 16(4) window closes ${deadline164Label}.`,
+      body: `Claimable until ${deadline164Label}, then lost.`,
       ctaLabel: "See ITC tracking →",
       ctaHref: "/dashboard/credit",
       amount: bucketA,
@@ -294,7 +287,7 @@ export async function getOverviewVerdict(userId: string): Promise<OverviewVerdic
       tone: "gray",
       icon: "Eye",
       title: `${reconReview} bills need a second look`,
-      body: "Open the reconcile queue to confirm these matches.",
+      body: "Quick confirm on each.",
       ctaLabel: "Review queue →",
       ctaHref: "/dashboard/reconcile",
       amount: reconReview,
@@ -308,7 +301,7 @@ export async function getOverviewVerdict(userId: string): Promise<OverviewVerdic
       tone: "gray",
       icon: "CopyCheck",
       title: `${reconDuplicates} bill sent twice — counted once, nothing to do`,
-      body: "We spotted a duplicate and kept the credit counted only once.",
+      body: "No action needed.",
       ctaLabel: "View in reconcile →",
       ctaHref: "/dashboard/reconcile",
       amount: reconDuplicates,
