@@ -7,6 +7,7 @@ import { createSession } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
 import { phoneToUserId, emailToUserId } from "@/lib/user-id"
 import { hashPassword } from "@/lib/argon2"
+import { isPilotApproved, SALES_CAL_URL } from "@/lib/pilot"
 
 export async function POST(req: NextRequest) {
   try {
@@ -37,6 +38,15 @@ export async function POST(req: NextRequest) {
 
     // Server-side DPDP gate for registration
     if (result.purpose === "register") {
+      // PILOT gate (defense in depth — the number was checked at send time too):
+      // never create an account for an unapproved number, even if someone crafts
+      // the request directly.
+      if (!isPilotApproved(cleaned)) {
+        return NextResponse.json(
+          { error: "Reakon is invite-only during our pilot. Book a call and we'll set you up.", action: "contact_sales", salesUrl: SALES_CAL_URL },
+          { status: 403 },
+        )
+      }
       const allConsented = consents?.terms && consents?.gst && consents?.whatsapp
       if (!allConsented) {
         return NextResponse.json({ error: "All three consents are required to create an account." }, { status: 400 })

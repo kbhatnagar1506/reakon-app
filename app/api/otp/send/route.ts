@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { issueOtp, updateSendLogTwilioSid } from "@/lib/otp"
 import { sendOtpTemplate } from "@/lib/whatsapp"
 import { createServerClient } from "@/lib/supabase/server"
+import { isPilotApproved, SALES_CAL_URL } from "@/lib/pilot"
 
 export async function POST(req: NextRequest) {
   try {
@@ -16,6 +17,16 @@ export async function POST(req: NextRequest) {
     const cleaned = phone.replace(/\s/g, "")
     const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || null
     const ua = req.headers.get("user-agent") ?? null
+
+    // PILOT gate: signup is invite-only. Don't issue/send a registration OTP to a
+    // number that hasn't been approved — route them to book a sales call instead.
+    // (Enforced again at verify; this also stops OTP sends to non-approved numbers.)
+    if (purpose === "register" && !isPilotApproved(cleaned)) {
+      return NextResponse.json(
+        { error: "Reakon is invite-only during our pilot. Book a call and we'll set you up.", action: "contact_sales", salesUrl: SALES_CAL_URL },
+        { status: 403 },
+      )
+    }
 
     // LOGIN gate: only send a WhatsApp OTP to a number that actually has an account.
     // Without this, every sign-in attempt with any number burns a real WhatsApp

@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { ArrowLeft, Building2, Briefcase, Mail, Phone, Eye, EyeOff } from "lucide-react"
 
-type View = "login" | "login-mfa" | "credentials" | "role-select" | "ca-contact" | "phone-otp"
+type View = "login" | "login-mfa" | "pilot-gate" | "credentials" | "role-select" | "ca-contact" | "phone-otp"
 type LoginMode = "email" | "phone"
 
 export default function LoginPage() {
@@ -48,6 +48,11 @@ export default function LoginPage() {
   const [otpError, setOtpError] = useState("")
   const [showLoginLink, setShowLoginLink] = useState(false)
   const [showRegisterLink, setShowRegisterLink] = useState(false)
+  // Pilot gate (invite-only signup)
+  const [gateLoading, setGateLoading] = useState(false)
+  const [gateError, setGateError] = useState("")
+  const [gateDenied, setGateDenied] = useState(false)
+  const SALES_CAL_URL = "https://cal.com/reakon.in/45min"
 
   const allConsentsChecked = consents.terms && consents.gst && consents.whatsapp
 
@@ -159,6 +164,36 @@ export default function LoginPage() {
       setOtpError(e instanceof Error ? e.message : "Failed to resend OTP.")
     } finally {
       setOtpLoading(false)
+    }
+  }
+
+  // ── Pilot gate (invite-only signup) ─────────────────────
+  function goToPilotGate() {
+    setGateError("")
+    setGateDenied(false)
+    setOtpError("")
+    setShowRegisterLink(false)
+    setCurrentView("pilot-gate")
+  }
+
+  async function handlePilotGate() {
+    setGateError("")
+    setGateDenied(false)
+    if (!/^\d{10}$/.test(phone)) { setGateError("Enter a valid 10-digit WhatsApp number."); return }
+    setGateLoading(true)
+    try {
+      const res = await fetch("/api/auth/pilot-check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ phone }),
+      })
+      const data = await res.json()
+      if (data.approved) setCurrentView("credentials")   // phone carries over, locked
+      else setGateDenied(true)
+    } catch {
+      setGateError("Something went wrong. Please try again.")
+    } finally {
+      setGateLoading(false)
     }
   }
 
@@ -392,7 +427,7 @@ export default function LoginPage() {
                       {showRegisterLink && (
                         <button
                           className="text-sm font-medium text-black underline cursor-pointer hover:opacity-70"
-                          onClick={() => { setCurrentView("credentials"); setOtpError(""); setShowRegisterLink(false) }}
+                          onClick={goToPilotGate}
                         >
                           Create an account →
                         </button>
@@ -421,7 +456,7 @@ export default function LoginPage() {
 
               <p className="text-center text-sm text-muted-foreground">
                 New to Reakon?{" "}
-                <Button variant="link" className="p-0 h-auto text-sm font-medium cursor-pointer text-black hover:opacity-70" onClick={() => setCurrentView("credentials")}>
+                <Button variant="link" className="p-0 h-auto text-sm font-medium cursor-pointer text-black hover:opacity-70" onClick={goToPilotGate}>
                   Create account
                 </Button>
               </p>
@@ -496,10 +531,86 @@ export default function LoginPage() {
           )}
 
           {/* CREDENTIALS — registration step 1 */}
-          {currentView === "credentials" && (
+          {/* PILOT GATE — invite-only signup */}
+          {currentView === "pilot-gate" && (
             <div className="space-y-5">
               <button
                 onClick={() => setCurrentView("login")}
+                className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+              >
+                <ArrowLeft className="h-4 w-4" /> Back
+              </button>
+
+              <div className="space-y-1">
+                <h2 className="text-3xl font-semibold text-foreground">Create account</h2>
+                <p className="text-muted-foreground">Enter your WhatsApp number to get started.</p>
+              </div>
+
+              {!gateDenied ? (
+                <div className="space-y-3">
+                  <div className="space-y-2">
+                    <Label htmlFor="gate-phone" className="text-sm font-medium text-foreground">WhatsApp number</Label>
+                    <div className="flex h-12 rounded-lg border border-gray-200 overflow-hidden focus-within:border-black transition-colors">
+                      <div className="flex items-center px-4 bg-gray-50 border-r border-gray-200 text-sm font-medium text-foreground select-none">+91</div>
+                      <Input
+                        id="gate-phone"
+                        type="tel"
+                        inputMode="numeric"
+                        maxLength={10}
+                        placeholder="98765 43210"
+                        value={phone}
+                        onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
+                        onKeyDown={(e) => e.key === "Enter" && handlePilotGate()}
+                        className="h-full border-0 rounded-none shadow-none focus:ring-0 bg-white focus-visible:ring-0 focus-visible:ring-offset-0"
+                      />
+                    </div>
+                  </div>
+
+                  {gateError && <p className="text-sm text-red-500">{gateError}</p>}
+
+                  <Button
+                    className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-lg shadow-none cursor-pointer bg-black disabled:opacity-50 disabled:cursor-not-allowed"
+                    disabled={gateLoading || phone.length !== 10}
+                    onClick={handlePilotGate}
+                  >
+                    {gateLoading ? "Checking…" : "Continue"}
+                  </Button>
+                </div>
+              ) : (
+                <div className="space-y-4 rounded-lg border border-gray-200 bg-gray-50 p-5">
+                  <div className="space-y-1">
+                    <p className="text-sm font-semibold text-foreground">Reakon is invite-only right now.</p>
+                    <p className="text-sm text-muted-foreground">
+                      We're onboarding pilot users by hand. Book a 45-minute call and we'll get you set up.
+                    </p>
+                  </div>
+                  <a href={SALES_CAL_URL} target="_blank" rel="noopener noreferrer" className="block">
+                    <Button className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-lg shadow-none cursor-pointer bg-black">
+                      Book a call with sales
+                    </Button>
+                  </a>
+                  <button
+                    className="text-sm text-muted-foreground underline cursor-pointer hover:text-foreground"
+                    onClick={() => { setGateDenied(false); setPhone("") }}
+                  >
+                    Try a different number
+                  </button>
+                </div>
+              )}
+
+              <p className="text-center text-sm text-muted-foreground">
+                Already have an account?{" "}
+                <Button variant="link" className="p-0 h-auto text-sm font-medium cursor-pointer text-black hover:opacity-70" onClick={() => setCurrentView("login")}>
+                  Sign in
+                </Button>
+              </p>
+            </div>
+          )}
+
+          {currentView === "credentials" && (
+            <div className="space-y-5">
+              <button
+                onClick={() => setCurrentView("pilot-gate")}
                 className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
               >
                 <ArrowLeft className="h-4 w-4" /> Back
@@ -539,19 +650,17 @@ export default function LoginPage() {
 
                 <div className="space-y-2">
                   <Label htmlFor="reg-phone" className="text-sm font-medium text-foreground">WhatsApp number</Label>
-                  <div className="flex h-12 rounded-lg border border-gray-200 overflow-hidden focus-within:border-black transition-colors">
-                    <div className="flex items-center px-4 bg-gray-50 border-r border-gray-200 text-sm font-medium text-foreground select-none">+91</div>
+                  <div className="flex h-12 rounded-lg border border-gray-200 overflow-hidden bg-gray-50">
+                    <div className="flex items-center px-4 bg-gray-100 border-r border-gray-200 text-sm font-medium text-foreground select-none">+91</div>
                     <Input
                       id="reg-phone"
                       type="tel"
-                      inputMode="numeric"
-                      maxLength={10}
-                      placeholder="98765 43210"
+                      readOnly
                       value={phone}
-                      onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
-                      className="h-full border-0 rounded-none shadow-none focus:ring-0 bg-white focus-visible:ring-0 focus-visible:ring-offset-0"
+                      className="h-full border-0 rounded-none shadow-none bg-gray-50 text-muted-foreground focus-visible:ring-0 focus-visible:ring-offset-0 cursor-not-allowed"
                     />
                   </div>
+                  <p className="text-xs text-muted-foreground">Approved for the pilot. To use a different number, go back.</p>
                 </div>
 
                 <div className="space-y-2">
