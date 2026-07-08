@@ -30,3 +30,6 @@ reakon-vertex.json
 
 # Local DB data export — sensitive (PII, encrypted creds); never commit
 db-export/
+
+# Local editor / preview config (machine-specific hardcoded paths)
+.claude/launch.json
