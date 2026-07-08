@@ -18,28 +18,37 @@ export async function POST(req: NextRequest) {
     const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || null
     const ua = req.headers.get("user-agent") ?? null
 
-    // PILOT gate: signup is invite-only. Don't issue/send a registration OTP to a
-    // number that hasn't been approved — route them to book a sales call instead.
-    // (Enforced again at verify; this also stops OTP sends to non-approved numbers.)
-    if (purpose === "register" && !isPilotApproved(cleaned)) {
-      return NextResponse.json(
-        { error: "Reakon is invite-only during our pilot. Book a call and we'll set you up.", action: "contact_sales", salesUrl: SALES_CAL_URL },
-        { status: 403 },
-      )
+    const supabase = createServerClient()
+
+    if (purpose === "register") {
+      // DELETED-ACCOUNT guard: a deleted account lingers soft-deleted (deleted_at set)
+      // until the purge cron removes it. Don't send a re-registration OTP to it — it's
+      // blocked at verify too, and sending would look like the account isn't deleted.
+      const { data: prior } = await supabase
+        .from("users").select("id").eq("phone", cleaned).not("deleted_at", "is", null).maybeSingle()
+      if (prior) {
+        return NextResponse.json({ error: "This account was deleted and can't be re-registered." }, { status: 409 })
+      }
+      // PILOT gate: signup is invite-only. Don't issue/send a registration OTP to a
+      // number that hasn't been approved — route them to book a sales call instead.
+      if (!isPilotApproved(cleaned)) {
+        return NextResponse.json(
+          { error: "Reakon is invite-only during our pilot. Book a call and we'll set you up.", action: "contact_sales", salesUrl: SALES_CAL_URL },
+          { status: 403 },
+        )
+      }
     }
 
-    // LOGIN gate: only send a WhatsApp OTP to a number that actually has an account.
-    // Without this, every sign-in attempt with any number burns a real WhatsApp
-    // template send (cost + an OTP-bombing surface) and the "no account" message
-    // only surfaces one step later at verify. This mirrors the verify-time 404 so
-    // the flow tells the user up-front. (Registration intentionally still sends to
-    // new numbers — that's the point of signup.)
+    // LOGIN gate: only send a WhatsApp OTP to a number that has a LIVE account. The
+    // deleted_at filter is what makes a deleted account stop receiving login OTPs while
+    // its soft-deleted row still exists (pre-purge). Also avoids burning a WhatsApp
+    // send / OTP-bombing on unregistered numbers.
     if (purpose === "login") {
-      const supabase = createServerClient()
       const { data: existing } = await supabase
         .from("users")
         .select("id")
         .eq("phone", cleaned)
+        .is("deleted_at", null)
         .maybeSingle()
       if (!existing) {
         return NextResponse.json(
