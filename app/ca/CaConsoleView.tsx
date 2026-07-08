@@ -15,6 +15,7 @@ import {
   ArrowUp, ArrowDown, Gift, FileSpreadsheet,
 } from "lucide-react"
 import { buildTallyPurchaseXml, type TallyPurchaseVoucher } from "@/lib/tally/export"
+import AssistantDock from "@/app/_components/AssistantDock"
 import type { CaClientRow, CaInfo, CaPendingRequest } from "@/lib/ca/portal"
 
 // ── types ────────────────────────────────────────────────────────────────────
@@ -195,8 +196,8 @@ export default function CaConsoleView({ clients, ca, isDemo, pending = [] }: { c
       <header className="sticky top-0 z-30 border-b border-gray-200/70 bg-white/80 backdrop-blur">
         <div className="mx-auto flex max-w-[1400px] items-center gap-4 px-5 py-3">
           <div className="flex items-center gap-2">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gray-900 text-[13px] font-bold text-white">R</div>
-            <span className="text-sm font-semibold tracking-tight">Reakon</span>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/reakon-logo-black.png" alt="Reakon" className="h-4 w-auto" />
             <span className="ml-1 rounded-md bg-gray-100 px-1.5 py-0.5 text-[11px] font-medium text-gray-500">CA Console</span>
           </div>
           <div className="ml-auto flex items-center gap-3">
@@ -351,7 +352,14 @@ export default function CaConsoleView({ clients, ca, isDemo, pending = [] }: { c
                 {rows.map((c) => {
                   const h = HEALTH_TONE[c.health]
                   return (
-                    <tr key={c.id} onClick={() => setSelected(c)} className="group cursor-pointer border-b border-gray-100 last:border-0 hover:bg-gray-50/70">
+                    <tr
+                      key={c.id}
+                      onClick={() => setSelected(c)}
+                      data-ai-ref={`health ${c.score}/100 (${c.health}), claimable ${inrCompact(c.claimable)}, at-risk ${c.atRisk > 0 ? inrCompact(c.atRisk) : "nil"}, unclaimed ${c.unclaimed > 0 ? inrCompact(c.unclaimed) : "nil"}, next deadline ${c.deadlineLabel} ${deadlineText(c.deadlineDays)}, ${c.ims} IMS pending, ${c.reconExceptions} recon exceptions`}
+                      data-ai-client={c.id}
+                      data-ai-client-name={c.name}
+                      className="group cursor-pointer border-b border-gray-100 last:border-0 hover:bg-gray-50/70"
+                    >
                       <td className="sticky left-0 z-[1] bg-white pl-4 pr-3 py-2.5 group-hover:bg-gray-50/70">
                         <div className="flex items-center gap-2.5">
                           <span className={`h-2 w-2 flex-shrink-0 rounded-full ${h.dot}`} />
@@ -414,6 +422,9 @@ export default function CaConsoleView({ clients, ca, isDemo, pending = [] }: { c
       </main>
 
       {selected && <DrillDrawer client={selected} onClose={() => setSelected(null)} />}
+
+      {/* Reakon AI — click any client row, then ask about them */}
+      <AssistantDock mode="ca" demo={isDemo} />
     </div>
   )
 }
@@ -421,7 +432,7 @@ export default function CaConsoleView({ clients, ca, isDemo, pending = [] }: { c
 function Tile({ label, value, sub, icon, tone = "gray" }: { label: string; value: string; sub?: string; icon?: React.ReactNode; tone?: "gray" | "emerald" | "red" | "amber" | "blue" }) {
   const toneCls = { gray: "text-gray-900", emerald: "text-emerald-700", red: "text-red-700", amber: "text-amber-700", blue: "text-blue-700" }[tone]
   return (
-    <div className="rounded-2xl border border-gray-100 bg-white px-4 py-3.5" style={{ boxShadow: "0 1px 3px rgba(16,24,40,0.05),0 10px 28px -10px rgba(16,24,40,0.10)" }}>
+    <div className="cursor-pointer rounded-2xl border border-gray-100 bg-white px-4 py-3.5" style={{ boxShadow: "0 1px 3px rgba(16,24,40,0.05),0 10px 28px -10px rgba(16,24,40,0.10)" }} data-ai-ref={`Across the book — ${label}: ${value}${sub ? ` (${sub})` : ""}`} title="Click to reference in Reakon AI">
       <div className="flex items-center justify-between">
         <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{label}</p>
         {icon}

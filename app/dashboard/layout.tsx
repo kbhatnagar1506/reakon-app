@@ -6,6 +6,7 @@ import { getSession } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
 import Sidebar from "./Sidebar"
 import { ToastProvider } from "./_components/Toast"
+import AssistantDock from "@/app/_components/AssistantDock"
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const cookieStore = await cookies()
@@ -37,6 +38,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
         >
           {children}
         </div>
+        {/* Reakon AI — footer assistant; any [data-ai-ref] element (e.g. stat tiles)
+            becomes a click-to-reference context chip. Read-only agent. */}
+        <AssistantDock mode="owner" />
       </div>
     </ToastProvider>
   )

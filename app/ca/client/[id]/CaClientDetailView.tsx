@@ -9,6 +9,7 @@ import { useMemo, useState } from "react"
 import { ArrowLeft, Search, Download, AlertTriangle, Clock, ShieldCheck, Inbox, GitCompareArrows, X } from "lucide-react"
 import Link from "next/link"
 import type { CaClientDetail, CaClientInvoiceRow, CaDeadlineRow, CaImsRow, CaRegisterRow } from "@/lib/ca/portal"
+import AssistantDock from "@/app/_components/AssistantDock"
 
 function inr(n: number | null | undefined): string { return "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN") }
 function inrC(n: number): string {
@@ -36,8 +37,9 @@ interface Col<T> { label: string; align?: Align; w?: string; render: (r: T) => R
 const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("")
 
 // One spreadsheet grid: column letters + header labels + numbered rows + gridlines +
-// blank filler rows so it reads like a real sheet.
-function Grid<T>({ columns, rows, minRows = 16 }: { columns: Col<T>[]; rows: T[]; minRows?: number }) {
+// blank filler rows so it reads like a real sheet. `rowRef` makes each row clickable
+// as a Reakon-AI reference (via data-ai-ref, captured by the AssistantDock).
+function Grid<T>({ columns, rows, minRows = 16, rowRef }: { columns: Col<T>[]; rows: T[]; minRows?: number; rowRef?: (r: T) => string }) {
   const pad = Math.max(0, minRows - rows.length)
   const cellBase = "border border-gray-200 px-2.5 py-[5px] whitespace-nowrap text-[12.5px] text-gray-800 group-hover:bg-[#f3f9f4]"
   const gutter = "sticky left-0 z-10 w-9 min-w-9 border border-gray-300 bg-[#f7f7f7] text-center text-[11px] leading-5 text-gray-400 tabular-nums group-hover:bg-[#eaf3ea]"
@@ -61,7 +63,11 @@ function Grid<T>({ columns, rows, minRows = 16 }: { columns: Col<T>[]; rows: T[]
         </thead>
         <tbody>
           {rows.map((r, ri) => (
-            <tr key={ri} className="group">
+            <tr
+              key={ri}
+              className={`group ${rowRef ? "cursor-pointer" : ""}`}
+              {...(rowRef ? { "data-ai-ref": rowRef(r), title: "Click to reference this row in Reakon AI" } : {})}
+            >
               <td className={gutter}>{ri + 1}</td>
               {columns.map((c, ci) => <td key={ci} className={`${cellBase} ${alignCls(c.align)}`} style={{ minWidth: c.w }}>{c.render(r)}</td>)}
             </tr>
@@ -151,6 +157,9 @@ export default function CaClientDetailView({ detail, isDemo }: { detail: CaClien
     <div className="flex min-h-screen flex-col font-sans text-gray-900" style={{ background: "#f3f4f6" }}>
       {/* app bar */}
       <header className="flex items-center gap-4 border-b border-gray-300 bg-white px-5 py-2.5">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/reakon-logo-black.png" alt="Reakon" className="h-4 w-auto" />
+        <span className="h-4 w-px bg-gray-200" />
         <Link href="/ca" className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900"><ArrowLeft className="h-4 w-4" /> Book</Link>
         <span className="text-gray-300">/</span>
         <span className="flex h-7 w-7 items-center justify-center rounded-md bg-gray-900 text-[11px] font-semibold text-white">{initials}</span>
@@ -184,12 +193,12 @@ export default function CaClientDetailView({ detail, isDemo }: { detail: CaClien
         </div>
       </div>
 
-      {/* the sheet */}
+      {/* the sheet — every row is click-to-reference for Reakon AI */}
       <div className="flex-1 bg-white">
-        {tab === "exceptions" && <Grid columns={exCols} rows={exRows} />}
-        {tab === "deadlines" && <Grid columns={dlCols} rows={dlRows} />}
-        {tab === "ims" && <Grid columns={imsCols} rows={imsRows} />}
-        {tab === "register" && <Grid columns={regCols} rows={regRows} />}
+        {tab === "exceptions" && <Grid columns={exCols} rows={exRows} rowRef={(r) => `${r.statusLabel}: ${r.vendor} (${r.gstin}) invoice ${r.invoiceNo} dated ${fmtDate(r.date)}, tax at stake ${inr(r.tax)}${r.taxable != null ? `, taxable ${inr(r.taxable)}` : ""} — ${r.reasoning}`} />}
+        {tab === "deadlines" && <Grid columns={dlCols} rows={dlRows} rowRef={(r) => `Deadline: ${r.title} — due ${fmtDate(r.due)} (${daysText(r.daysLeft)})${r.amount ? `, ${inr(r.amount)} at stake` : ""}`} />}
+        {tab === "ims" && <Grid columns={imsCols} rows={imsRows} rowRef={(r) => `IMS invoice ${r.docNumber} from ${r.supplier} (${r.gstin}), tax ${inr(r.tax)}, ${r.pastCutoff ? "PAST the deemed-acceptance cutoff" : `cutoff ${fmtDate(r.deadline)}`}`} />}
+        {tab === "register" && <Grid columns={regCols} rows={regRows} rowRef={(r) => `2B invoice ${r.invoiceNo} from ${r.supplier} (${r.gstin}), ${r.period}, taxable ${inr(r.taxable)}, tax ${inr(r.tax)}, ITC ${r.itcAvailable ? "available" : "blocked"}`} />}
       </div>
 
       {/* worksheet tabs (Excel-style, bottom) */}
@@ -205,13 +214,16 @@ export default function CaClientDetailView({ detail, isDemo }: { detail: CaClien
         })}
         {detail.lastRun && <span className="ml-auto px-2 py-1.5 text-[11px] text-gray-400">reconciled {fmtDate(detail.lastRun)}</span>}
       </div>
+
+      {/* Reakon AI — footer dock; every sheet row + KPI is click-to-reference */}
+      <AssistantDock mode="ca" clientId={c.id} clientName={c.name} demo={isDemo} bottomOffset="3.4rem" />
     </div>
   )
 }
 
 function Kpi({ label, value, sub, tone, icon }: { label: string; value: string; sub?: string; tone: string; icon: React.ReactNode }) {
   return (
-    <div className="bg-white px-4 py-2.5">
+    <div className="cursor-pointer bg-white px-4 py-2.5" data-ai-ref={`${label}: ${value}${sub ? ` (${sub})` : ""}`} title="Click to reference in Reakon AI">
       <div className="flex items-center justify-between"><p className="text-[10px] font-semibold uppercase tracking-wide text-gray-500">{label}</p>{icon}</div>
       <p className={`mt-0.5 text-lg font-semibold tabular-nums ${tone}`}>{value}</p>
       {sub && <p className="text-[11px] text-gray-400">{sub}</p>}

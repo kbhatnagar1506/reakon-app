@@ -127,10 +127,17 @@ export function StatTile({
   icon?: LucideIcon
   tone?: Tone
 }) {
+  // Click-to-reference for the Reakon AI dock: when the value is plain text, the
+  // whole tile becomes a data point the assistant can be asked about.
+  const aiRef =
+    typeof value === "string" || typeof value === "number"
+      ? `${label}: ${value}${typeof sub === "string" ? ` (${sub})` : ""}`
+      : undefined
   return (
     <div
       className="rounded-2xl bg-white border border-gray-100 px-4 py-4 sm:px-5"
       style={{ boxShadow: CARD_SHADOW }}
+      {...(aiRef ? { "data-ai-ref": aiRef, title: "Click to reference in Reakon AI" } : {})}
     >
       <div className="flex items-center justify-between gap-2">
         <p className="text-xs font-medium uppercase tracking-wide text-gray-500">{label}</p>
