@@ -23,7 +23,8 @@ export async function POST(req: NextRequest) {
       .from("users")
       .select("id, email, name, role, status, password_hash, phone")
       .eq("email", email.toLowerCase().trim())
-      .single()
+      .is("deleted_at", null)   // a deleted account can't log back in
+      .maybeSingle()
 
     const INVALID = "Incorrect email or password."
     if (!user || !user.password_hash) {

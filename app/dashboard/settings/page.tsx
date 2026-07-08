@@ -9,6 +9,7 @@ import { getConnectionView } from "@/lib/gst/auth"
 import { getClientCa } from "@/lib/ca/portal"
 import LogoutButton from "../LogoutButton"
 import AddCaCode from "../_components/AddCaCode"
+import DeleteAccount from "../_components/DeleteAccount"
 import { Card, Reveal, SectionHead, Pill, GradientPanel } from "../_components/ui"
 
 function Row({ icon: Icon, label, value }: { icon: typeof Phone; label: string; value: string }) {
@@ -177,6 +178,12 @@ export default async function SettingsPage() {
           </div>
           <LogoutButton />
         </Card>
+      </Reveal>
+
+      {/* Danger zone */}
+      <Reveal delay={300} className="mt-6">
+        <SectionHead title="Danger zone" subtitle="Irreversible account actions." />
+        <DeleteAccount />
       </Reveal>
     </div>
   )

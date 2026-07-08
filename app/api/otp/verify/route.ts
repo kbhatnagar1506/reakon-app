@@ -38,6 +38,14 @@ export async function POST(req: NextRequest) {
 
     // Server-side DPDP gate for registration
     if (result.purpose === "register") {
+      // DELETED-ACCOUNT guard: a phone whose account was deleted must not be revived
+      // by re-registering (the legacy phone-only upsert branch would otherwise flip a
+      // soft-deleted row back to active). Refuse until it's physically purged.
+      const { data: prior } = await supabase
+        .from("users").select("id").eq("phone", cleaned).not("deleted_at", "is", null).maybeSingle()
+      if (prior) {
+        return NextResponse.json({ error: "This account was deleted and can't be re-registered." }, { status: 409 })
+      }
       // PILOT gate (defense in depth — the number was checked at send time too):
       // never create an account for an unapproved number, even if someone crafts
       // the request directly.
@@ -62,6 +70,7 @@ export async function POST(req: NextRequest) {
         .from("users")
         .update({ last_login_at: new Date().toISOString(), phone_verified: true })
         .eq("phone", cleaned)
+        .is("deleted_at", null)   // a deleted account can't be revived by logging back in
         .select("id, phone, role, status, created_at")
         .single()
       user = data

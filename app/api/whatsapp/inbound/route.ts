@@ -187,7 +187,8 @@ export async function POST(req: NextRequest) {
       .from("users")
       .select("id, status, phone_verified, gstin")
       .eq("phone", localPhone)
-      .single()
+      .is("deleted_at", null)   // a deleted account must not keep processing WhatsApp bills
+      .maybeSingle()
 
     if (!user || user.status !== "active" || !user.phone_verified) {
       // Not a registered user — but it may be a VENDOR replying to a filing
