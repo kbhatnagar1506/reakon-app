@@ -56,6 +56,12 @@ export async function getSession(token: string) {
 
   if (error || !data) return null
 
+  // Fail CLOSED: a deleted account has no valid session, even if a session row lingers
+  // or one got minted for it. One indexed PK lookup; enforces deletion everywhere
+  // getSession is used, not just the paths that separately re-check deleted_at.
+  const { data: u } = await supabase.from("users").select("deleted_at").eq("id", data.user_id).maybeSingle()
+  if (!u || u.deleted_at) return null
+
   // Bump last_used_at — non-fatal if it fails
   await supabase.from("sessions").update({ last_used_at: new Date().toISOString() }).eq("token_hash", hash)
 

@@ -233,7 +233,14 @@ export async function deleteDocumentObject(documentId: string): Promise<void> {
   if (doc.storage_deleted_at) return // already deleted
 
   const { error: removeError } = await supabase.storage.from(BUCKET).remove([doc.storage_path])
-  if (removeError) throw new Error(`Storage remove failed: ${removeError.message}`)
+  // Supabase remove() succeeds (null error) even when the object is already absent, so
+  // a null error means the bytes are gone. Only a GENUINE error should abort — but if
+  // the error just says the object isn't there, treat it as gone too. Otherwise one
+  // missing/renamed object could wedge a whole account's erasure forever: the purge
+  // cron's hard_delete_user aborts while any of the user's docs is not storage-clean.
+  if (removeError && !/not[\s.-]?found|does not exist|no such|404/i.test(removeError.message)) {
+    throw new Error(`Storage remove failed: ${removeError.message}`)
+  }
 
   await supabase
     .from("documents")
