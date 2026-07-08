@@ -4,10 +4,12 @@
 // their account (and the 20% incentive) to that CA. POSTs /api/ca/link.
 
 import { useState } from "react"
-import { Gift, Check, X, Loader2 } from "lucide-react"
+import { Gift, Check, X, Loader2, Clock } from "lucide-react"
 
-export default function AddCaCode({ initialCa }: { initialCa: { firm: string; code: string } | null }) {
-  const [linked, setLinked] = useState(initialCa)
+type Linked = { firm: string; code: string; status: "active" | "pending" }
+
+export default function AddCaCode({ initialCa }: { initialCa: Linked | null }) {
+  const [linked, setLinked] = useState<Linked | null>(initialCa)
   const [editing, setEditing] = useState(false)
   const [code, setCode] = useState("")
   const [busy, setBusy] = useState(false)
@@ -24,7 +26,7 @@ export default function AddCaCode({ initialCa }: { initialCa: { firm: string; co
       })
       const data = await res.json()
       if (!res.ok) { setError(data.error || "Couldn't link."); return }
-      setLinked({ firm: data.caFirm || "your CA", code: c })
+      setLinked({ firm: data.caFirm || "your CA", code: c, status: data.status || "pending" })
       setEditing(false); setCode("")
     } catch {
       setError("Something went wrong. Please try again.")
@@ -34,16 +36,17 @@ export default function AddCaCode({ initialCa }: { initialCa: { firm: string; co
   }
 
   if (linked && !editing) {
+    const pending = linked.status === "pending"
     return (
-      <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-100 bg-emerald-50/60 px-4 py-3">
+      <div className={`flex items-center justify-between gap-3 rounded-xl border px-4 py-3 ${pending ? "border-amber-100 bg-amber-50/60" : "border-emerald-100 bg-emerald-50/60"}`}>
         <div className="flex items-center gap-2.5">
-          <Gift className="h-4 w-4 flex-shrink-0 text-emerald-600" />
+          {pending ? <Clock className="h-4 w-4 flex-shrink-0 text-amber-600" /> : <Gift className="h-4 w-4 flex-shrink-0 text-emerald-600" />}
           <div className="leading-tight">
-            <p className="text-sm font-medium text-emerald-900">Linked to {linked.firm}</p>
-            <p className="font-mono text-xs text-emerald-700/70">{linked.code}</p>
+            <p className={`text-sm font-medium ${pending ? "text-amber-900" : "text-emerald-900"}`}>{pending ? `Request sent to ${linked.firm}` : `Linked to ${linked.firm}`}</p>
+            <p className={`font-mono text-xs ${pending ? "text-amber-700/70" : "text-emerald-700/70"}`}>{pending ? "Awaiting their approval" : linked.code}</p>
           </div>
         </div>
-        <button onClick={() => { setEditing(true); setError("") }} className="text-xs font-medium text-emerald-700 underline hover:opacity-70">Change</button>
+        <button onClick={() => { setEditing(true); setError("") }} className={`text-xs font-medium underline hover:opacity-70 ${pending ? "text-amber-700" : "text-emerald-700"}`}>Change</button>
       </div>
     )
   }

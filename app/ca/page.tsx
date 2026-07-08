@@ -5,7 +5,7 @@
 import { cookies } from "next/headers"
 import { getSession } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
-import { getOrCreateCaProfile, getCaPortfolio, type CaInfo } from "@/lib/ca/portal"
+import { getOrCreateCaProfile, getCaPortfolio, getCaPendingRequests, type CaInfo } from "@/lib/ca/portal"
 import CaConsoleView from "./CaConsoleView"
 import { DEMO_CA, DEMO_CLIENTS } from "./demo-data"
 
@@ -21,15 +21,16 @@ export default async function CaPage() {
         .from("users").select("role, name, legal_name").eq("id", session.user_id).maybeSingle()
       if (user?.role === "ca") {
         const name = (user.name as string) || (user.legal_name as string) || ""
-        const [profile, clients] = await Promise.all([
+        const [profile, clients, pending] = await Promise.all([
           getOrCreateCaProfile(session.user_id, name || undefined),
           getCaPortfolio(session.user_id),
+          getCaPendingRequests(session.user_id),
         ])
         const ca: CaInfo = profile ?? { firm: name || "Your firm", name, code: "—" }
-        return <CaConsoleView clients={clients} ca={ca} isDemo={false} />
+        return <CaConsoleView clients={clients} ca={ca} isDemo={false} pending={pending} />
       }
     }
   }
   // Public sales demo (not a signed-in CA).
-  return <CaConsoleView clients={DEMO_CLIENTS} ca={DEMO_CA} isDemo />
+  return <CaConsoleView clients={DEMO_CLIENTS} ca={DEMO_CA} isDemo pending={[]} />
 }

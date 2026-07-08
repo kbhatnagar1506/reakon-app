@@ -90,12 +90,14 @@ export async function getOrCreateCaProfile(userId: string, fallbackName?: string
   }
 }
 
-// ── attribution (owner links to a CA) ──────────────────────────────────
+// ── attribution (owner REQUESTS a CA; CA approves) ─────────────────────
 export type LinkResult =
-  | { ok: true; caFirm: string }
+  | { ok: true; status: "pending" | "active"; caFirm: string }
   | { ok: false; error: "invalid_code" | "self" | "unprovisioned" | "failed" }
 
-export async function linkClientToCa(clientUserId: string, rawCode: string): Promise<LinkResult> {
+/** Owner submits a CA's referral code → creates a PENDING link (the CA must approve
+ *  it before it grants portfolio access / payout). Idempotent. */
+export async function requestCaLink(clientUserId: string, rawCode: string): Promise<LinkResult> {
   const supabase = createServerClient()
   const code = (rawCode ?? "").trim().toUpperCase()
   if (!code) return { ok: false, error: "invalid_code" }
@@ -108,38 +110,97 @@ export async function linkClientToCa(clientUserId: string, rawCode: string): Pro
     const caUserId = ca.user_id as string
     if (caUserId === clientUserId) return { ok: false, error: "self" }
 
-    // Atomic revoke-old + insert-new (idempotent on same CA) — one transaction in the
-    // DB, so a crash can't leave the client with no active CA (lost payout). See the
-    // link_client_to_ca function in 20260706_ca_portal.sql.
-    const { error: rpcErr } = await supabase.rpc("link_client_to_ca", { p_client: clientUserId, p_ca: caUserId, p_code: code })
+    // request_ca_link → 'pending' | 'already_pending' | 'already_active' | 'self'.
+    const { data: res, error: rpcErr } = await supabase.rpc("request_ca_link", { p_client: clientUserId, p_ca: caUserId, p_code: code })
     if (rpcErr) {
-      // Function not created yet (migration not applied) → treat as unprovisioned.
       if (isMissingTable(rpcErr) || rpcErr.code === "PGRST202") return { ok: false, error: "unprovisioned" }
       throw rpcErr
     }
-    return { ok: true, caFirm: (ca.firm_name as string) || "your CA" }
+    if (res === "self") return { ok: false, error: "self" }
+    return { ok: true, status: res === "already_active" ? "active" : "pending", caFirm: (ca.firm_name as string) || "your CA" }
   } catch (e) {
     if (isMissingTable(e)) return { ok: false, error: "unprovisioned" }
-    console.error("[ca/portal] linkClientToCa failed:", e instanceof Error ? e.message : e)
+    console.error("[ca/portal] requestCaLink failed:", e instanceof Error ? e.message : e)
     return { ok: false, error: "failed" }
   }
 }
 
-/** The CA a client is currently linked to (for the owner-side "Your CA" card). */
-export async function getClientCa(clientUserId: string): Promise<{ firm: string; code: string } | null> {
+/** The CA a client is linked to OR has a pending request with (owner-side card). */
+export async function getClientCa(clientUserId: string): Promise<{ firm: string; code: string; status: "active" | "pending" } | null> {
   const supabase = createServerClient()
   try {
-    const { data: link, error } = await supabase
-      .from("ca_client_links").select("ca_user_id, referral_code").eq("client_user_id", clientUserId).eq("status", "active").maybeSingle()
+    const { data: links, error } = await supabase
+      .from("ca_client_links").select("ca_user_id, referral_code, status")
+      .eq("client_user_id", clientUserId).in("status", ["active", "pending"])
     if (error && isMissingTable(error)) return null
     if (error) throw error
-    if (!link) return null
+    if (!links?.length) return null
+    const link = links.find((l) => l.status === "active") ?? links[0]
     const { data: prof } = await supabase.from("ca_profiles").select("firm_name").eq("user_id", link.ca_user_id).maybeSingle()
-    return { firm: (prof?.firm_name as string) || "Your CA", code: link.referral_code as string }
+    return { firm: (prof?.firm_name as string) || "Your CA", code: link.referral_code as string, status: link.status as "active" | "pending" }
   } catch (e) {
     if (isMissingTable(e)) return null
     console.error("[ca/portal] getClientCa failed:", e instanceof Error ? e.message : e)
     return null
+  }
+}
+
+// ── CA-side approval (pending requests) ────────────────────────────────
+export interface CaPendingRequest { linkId: string; clientName: string; clientGstin: string | null; code: string; requestedAt: string | null }
+
+/** Pending link requests awaiting this CA's approval. */
+export async function getCaPendingRequests(caUserId: string): Promise<CaPendingRequest[]> {
+  const supabase = createServerClient()
+  try {
+    const { data: links, error } = await supabase
+      .from("ca_client_links").select("id, client_user_id, referral_code, created_at")
+      .eq("ca_user_id", caUserId).eq("status", "pending").order("created_at", { ascending: true })
+    if (error) { if (isMissingTable(error)) return []; throw error }
+    if (!links?.length) return []
+    return await Promise.all(links.map(async (l) => {
+      const [{ data: user }, { data: cred }] = await Promise.all([
+        supabase.from("users").select("name").eq("id", l.client_user_id).maybeSingle(),
+        supabase.from("gst_credentials").select("gstin").eq("user_id", l.client_user_id).maybeSingle(),
+      ])
+      return {
+        linkId: l.id as string,
+        clientName: (user?.name as string) || "A business",
+        clientGstin: (cred?.gstin as string) ?? null,
+        code: l.referral_code as string,
+        requestedAt: (l.created_at as string) ?? null,
+      }
+    }))
+  } catch (e) {
+    if (isMissingTable(e)) return []
+    console.error("[ca/portal] getCaPendingRequests failed:", e instanceof Error ? e.message : e)
+    return []
+  }
+}
+
+/** CA approves a pending link (atomic: revokes the client's prior active CA + activates
+ *  this one). The RPC filters on ca_user_id, so a CA can only approve their OWN requests. */
+export async function approveCaLink(caUserId: string, linkId: string): Promise<{ ok: boolean }> {
+  const supabase = createServerClient()
+  try {
+    const { data, error } = await supabase.rpc("approve_ca_link", { p_link: linkId, p_ca: caUserId })
+    if (error) throw error
+    return { ok: data === "active" }
+  } catch (e) {
+    console.error("[ca/portal] approveCaLink failed:", e instanceof Error ? e.message : e)
+    return { ok: false }
+  }
+}
+
+/** CA rejects a pending link. Ownership enforced in the RPC. */
+export async function rejectCaLink(caUserId: string, linkId: string): Promise<{ ok: boolean }> {
+  const supabase = createServerClient()
+  try {
+    const { data, error } = await supabase.rpc("reject_ca_link", { p_link: linkId, p_ca: caUserId })
+    if (error) throw error
+    return { ok: data === "rejected" }
+  } catch (e) {
+    console.error("[ca/portal] rejectCaLink failed:", e instanceof Error ? e.message : e)
+    return { ok: false }
   }
 }
 

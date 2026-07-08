@@ -15,7 +15,7 @@ import {
   ArrowUp, ArrowDown, Gift, FileSpreadsheet,
 } from "lucide-react"
 import { buildTallyPurchaseXml, type TallyPurchaseVoucher } from "@/lib/tally/export"
-import type { CaClientRow, CaInfo } from "@/lib/ca/portal"
+import type { CaClientRow, CaInfo, CaPendingRequest } from "@/lib/ca/portal"
 
 // ── types ────────────────────────────────────────────────────────────────────
 type Health = "healthy" | "watch" | "at_risk"
@@ -103,8 +103,9 @@ function Sparkline({ data, tone }: { data: number[]; tone: string }) {
   )
 }
 
-export default function CaConsoleView({ clients, ca, isDemo }: { clients: CaClientRow[]; ca: CaInfo; isDemo: boolean }) {
+export default function CaConsoleView({ clients, ca, isDemo, pending = [] }: { clients: CaClientRow[]; ca: CaInfo; isDemo: boolean; pending?: CaPendingRequest[] }) {
   const [query, setQuery] = useState("")
+  const [reqs, setReqs] = useState<CaPendingRequest[]>(pending)
   const [quick, setQuick] = useState<string | null>(null)
   const [sort, setSort] = useState<{ key: SortKey; dir: "asc" | "desc" }>({ key: "atRisk", dir: "desc" })
   const [cols, setCols] = useState<Record<ColKey, boolean>>(
@@ -167,6 +168,13 @@ export default function CaConsoleView({ clients, ca, isDemo }: { clients: CaClie
   }
   function copyCode() {
     navigator.clipboard?.writeText(ca.code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1600) })
+  }
+  async function actOnRequest(linkId: string, action: "approve" | "reject") {
+    setReqs((r) => r.filter((x) => x.linkId !== linkId)) // optimistic
+    try {
+      await fetch("/api/ca/requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ linkId, action }) })
+      if (action === "approve") location.reload() // pull the newly-linked client into the book
+    } catch { /* left removed optimistically; a refresh re-syncs */ }
   }
   function exportCsv() {
     const head = ["Client", "GSTIN", "State", "Health", "Score", "Claimable", "AtRisk", "Unclaimed", "NextDeadline", "DeadlineDays", "IMS", "ReconExceptions"]
@@ -238,6 +246,29 @@ export default function CaConsoleView({ clients, ca, isDemo }: { clients: CaClie
           <Tile label="Deadlines ≤ 7d" value={String(totals.dueSoon)} icon={<Clock className="h-4 w-4 text-amber-500" />} tone="amber" />
           <Tile label="IMS to action" value={String(totals.ims)} icon={<FileSpreadsheet className="h-4 w-4 text-blue-500" />} tone="blue" />
         </div>
+
+        {/* pending link requests (CA approval handshake) */}
+        {reqs.length > 0 && (
+          <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50/60 p-4">
+            <p className="mb-2.5 flex items-center gap-1.5 text-sm font-semibold text-amber-900">
+              <Clock className="h-4 w-4" /> {reqs.length} client{reqs.length === 1 ? "" : "s"} asked to link you
+            </p>
+            <div className="space-y-2">
+              {reqs.map((r) => (
+                <div key={r.linkId} className="flex items-center justify-between gap-3 rounded-lg border border-amber-100 bg-white px-3 py-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-gray-900">{r.clientName}</p>
+                    {r.clientGstin && <p className="truncate font-mono text-[11px] text-gray-400">{r.clientGstin}</p>}
+                  </div>
+                  <div className="flex flex-shrink-0 gap-2">
+                    <button onClick={() => actOnRequest(r.linkId, "approve")} className="inline-flex items-center gap-1 rounded-lg bg-gray-900 px-3 py-1.5 text-xs font-medium text-white hover:opacity-90"><Check className="h-3 w-3" /> Approve</button>
+                    <button onClick={() => actOnRequest(r.linkId, "reject")} className="inline-flex items-center gap-1 rounded-lg border border-gray-200 px-3 py-1.5 text-xs font-medium text-gray-600 hover:bg-gray-50"><X className="h-3 w-3" /> Decline</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* AI insight */}
         <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-emerald-100 bg-emerald-50/60 px-4 py-2.5">
