@@ -528,8 +528,8 @@ function DrillDrawer({ client: c, onClose }: { client: Client; onClose: () => vo
             </div>
           </div>
 
-          <a href="/demo" className="flex items-center justify-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50">
-            Open {c.name.split(" ")[0]}'s full Reakon dashboard <ExternalLink className="h-3.5 w-3.5" />
+          <a href={`/ca/client/${c.id}`} className="flex items-center justify-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50">
+            Open {c.name.split(" ")[0]}'s full workspace <ExternalLink className="h-3.5 w-3.5" />
           </a>
         </div>
       </div>

@@ -8,6 +8,9 @@
 import { createServerClient } from "@/lib/supabase/server"
 import { getOverviewVerdict } from "@/lib/gst/overview-verdict"
 import { getImsInbox, actionableImsItems } from "@/lib/gst/ims"
+import { getReconciliation, type ReconFinding } from "@/lib/gst/reconcile"
+import { getDeadlines } from "@/lib/gst/deadlines"
+import { getCreditData } from "@/lib/gst/invoices"
 import crypto from "crypto"
 
 export interface CaInfo {
@@ -287,4 +290,134 @@ export async function getCaPortfolio(caUserId: string): Promise<CaClientRow[]> {
     }
   }))
   return rows.filter((r): r is CaClientRow => r !== null)
+}
+
+// ── one client's full detail (the CA drill-through "Excel sheet") ───────
+export interface CaClientInvoiceRow {
+  id: string
+  bucket: "at_risk" | "attention" | "review" | "unbooked" | "duplicate"
+  statusLabel: string
+  vendor: string
+  gstin: string
+  invoiceNo: string
+  date: string
+  taxable: number | null
+  tax: number
+  source: "2B" | "2A" | "—"
+  reasoning: string
+}
+export interface CaDeadlineRow { kind: string; title: string; subtitle: string; due: string; daysLeft: number; amount: number | null; urgency: string }
+export interface CaImsRow { supplier: string; gstin: string; docNumber: string; date: string; tax: number; section: string; deadline: string | null; pastCutoff: boolean }
+export interface CaRegisterRow { supplier: string; gstin: string; invoiceNo: string; date: string; period: string; taxable: number; tax: number; itcAvailable: boolean }
+
+export interface CaClientDetail {
+  client: { id: string; name: string; gstin: string; state: string }
+  summary: {
+    claimable: number; atRisk: number; unclaimed: number
+    matched: number; needsAttention: number; review: number; unbooked: number
+    reconciledPct: number; nextDeadline: string; nextDeadlineDays: number
+  }
+  rows: CaClientInvoiceRow[]      // reconciliation exceptions register
+  deadlines: CaDeadlineRow[]      // filing / 16(4) / 180-day / IMS
+  ims: CaImsRow[]                 // pending IMS invoices
+  register: CaRegisterRow[]       // the 2B purchase register (all invoices)
+  lastRun: string | null
+}
+
+const STATUS_LABEL: Record<string, string> = {
+  missing_in_2b: "At risk", value_mismatch: "Value mismatch", ims_rejected: "IMS rejected",
+  needs_review: "Needs review", unbooked: "Unbooked", duplicate: "Duplicate",
+}
+
+function toInvoiceRow(f: ReconFinding, bucket: CaClientInvoiceRow["bucket"]): CaClientInvoiceRow {
+  const side = f.bill ?? f.matched     // unbooked has no bill → use the portal side
+  return {
+    id: f.id,
+    bucket,
+    statusLabel: STATUS_LABEL[f.state] ?? f.state,
+    vendor: side?.name || side?.gstin || "Unknown vendor",
+    gstin: side?.gstin || "—",
+    invoiceNo: side?.invoiceNo || "—",
+    date: side?.date || "—",
+    taxable: side?.taxable ?? null,
+    tax: Math.round(f.taxAmount || 0),
+    source: f.matchSource === "2b" ? "2B" : f.matchSource === "2a" ? "2A" : "—",
+    reasoning: f.reasoning || f.aiReasoning || "",
+  }
+}
+
+/**
+ * One linked client's full reconciliation register for the CA drill-through.
+ * AUTHORIZATION: returns null unless caUserId has an ACTIVE link to clientUserId —
+ * a CA can only ever open their own clients. caUserId MUST come from the session.
+ */
+export async function getCaClientDetail(caUserId: string, clientUserId: string): Promise<CaClientDetail | null> {
+  const supabase = createServerClient()
+  try {
+    const { data: link, error } = await supabase
+      .from("ca_client_links").select("id")
+      .eq("ca_user_id", caUserId).eq("client_user_id", clientUserId).eq("status", "active").maybeSingle()
+    if (error) { if (isMissingTable(error)) return null; throw error }
+    if (!link) return null   // not this CA's client → 403/404
+
+    const [{ data: user }, { data: cred }, recon, verdict, dl, ims, credit] = await Promise.all([
+      supabase.from("users").select("name").eq("id", clientUserId).maybeSingle(),
+      supabase.from("gst_credentials").select("gstin").eq("user_id", clientUserId).maybeSingle(),
+      getReconciliation(clientUserId).catch(() => null),
+      getOverviewVerdict(clientUserId).catch(() => null),
+      getDeadlines(clientUserId).catch(() => null),
+      getImsInbox(clientUserId).catch(() => null),
+      getCreditData(clientUserId).catch(() => null),
+    ])
+    const gstin = (cred?.gstin as string) || (recon?.gstin as string) || ""
+
+    const rows: CaClientInvoiceRow[] = recon ? [
+      ...recon.atRisk.map((f) => toInvoiceRow(f, "at_risk")),
+      ...recon.attention.map((f) => toInvoiceRow(f, "attention")),
+      ...recon.review.map((f) => toInvoiceRow(f, "review")),
+      ...recon.unbooked.map((f) => toInvoiceRow(f, "unbooked")),
+      ...recon.duplicates.map((f) => toInvoiceRow(f, "duplicate")),
+    ] : []
+
+    const deadlines: CaDeadlineRow[] = (dl?.items ?? []).map((d) => ({
+      kind: d.kind, title: d.title, subtitle: d.subtitle, due: d.dueDate, daysLeft: d.daysLeft, amount: d.amount, urgency: d.urgency,
+    }))
+
+    const imsRows: CaImsRow[] = ims ? actionableImsItems(ims.items).map((it) => ({
+      supplier: it.supplierName || it.supplierGstin || "Unknown", gstin: it.supplierGstin || "—",
+      docNumber: it.docNumber || "—", date: it.docDate || "—", tax: Math.round(it.tax || 0),
+      section: it.section, deadline: it.deadline ?? null, pastCutoff: !!it.pastCutoff,
+    })) : []
+
+    const register: CaRegisterRow[] = (credit?.invoices ?? []).map((i) => ({
+      supplier: i.supplierName || i.supplierGstin || "Unknown", gstin: i.supplierGstin || "—",
+      invoiceNo: i.invoiceNo || "—", date: i.invoiceDate || "—", period: i.periodLabel || "",
+      taxable: Math.round(i.taxable || 0), tax: Math.round(i.totalTax || 0), itcAvailable: !!i.itcAvailable,
+    }))
+
+    return {
+      client: { id: clientUserId, name: (user?.name as string) || gstin || "Client", gstin: gstin || "—", state: stateFromGstin(gstin) },
+      summary: {
+        claimable: Math.round(verdict?.eligible ?? 0),
+        atRisk: Math.round(verdict?.atRiskOutside ?? 0),
+        unclaimed: Math.round(verdict?.recoverableNow ?? 0),
+        matched: recon?.summary.matched ?? 0,
+        needsAttention: recon?.summary.needsAttention ?? 0,
+        review: recon?.summary.review ?? 0,
+        unbooked: recon?.summary.unbooked ?? 0,
+        reconciledPct: recon?.summary.reconciledPct ?? 0,
+        nextDeadline: verdict?.nearestDeadline?.label ?? "—",
+        nextDeadlineDays: verdict?.nearestDeadline?.daysLeft ?? 999,
+      },
+      rows,
+      deadlines,
+      ims: imsRows,
+      register,
+      lastRun: recon?.lastRun ?? null,
+    }
+  } catch (e) {
+    if (isMissingTable(e)) return null
+    console.error("[ca/portal] getCaClientDetail failed:", e instanceof Error ? e.message : e)
+    return null
+  }
 }
