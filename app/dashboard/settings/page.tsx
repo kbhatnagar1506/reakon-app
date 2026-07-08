@@ -6,7 +6,9 @@ import { Phone, Mail, Briefcase, Landmark, ShieldCheck, ShieldAlert, Plug, UserC
 import { getSession } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
 import { getConnectionView } from "@/lib/gst/auth"
+import { getClientCa } from "@/lib/ca/portal"
 import LogoutButton from "../LogoutButton"
+import AddCaCode from "../_components/AddCaCode"
 import { Card, Reveal, SectionHead, Pill, GradientPanel } from "../_components/ui"
 
 function Row({ icon: Icon, label, value }: { icon: typeof Phone; label: string; value: string }) {
@@ -25,9 +27,10 @@ export default async function SettingsPage() {
   if (!session) redirect("/")
 
   const supabase = createServerClient()
-  const [{ data: user }, conn] = await Promise.all([
+  const [{ data: user }, conn, clientCa] = await Promise.all([
     supabase.from("users").select("name, phone, email, role").eq("id", session.user_id).single(),
     getConnectionView(session.user_id).catch(() => null),
+    getClientCa(session.user_id).catch(() => null),
   ])
 
   const name = (user?.name as string) || "Your account"
@@ -87,6 +90,14 @@ export default async function SettingsPage() {
             </div>
           </div>
         </GradientPanel>
+      </Reveal>
+
+      {/* Your CA — referral attribution */}
+      <Reveal delay={90}>
+        <div className="mb-6">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Your accountant</p>
+          <AddCaCode initialCa={clientCa} />
+        </div>
       </Reveal>
 
       {/* Profile */}

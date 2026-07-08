@@ -24,6 +24,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   if (!user) redirect("/")
 
+  // A CA belongs in the CA console, not the business-owner dashboard.
+  if (user.role === "ca") redirect("/ca")
+
   return (
     <ToastProvider>
       <div className="flex min-h-screen font-sans" style={{ backgroundColor: "#fafafa" }}>

@@ -1,0 +1,229 @@
+// CA portal data layer — referral codes, CA↔client attribution, and the portfolio
+// (each client's real GST snapshot, composed from the existing Overview engine).
+//
+// Tables: ca_profiles, ca_client_links (see 20260706_ca_portal.sql). Every read is
+// tolerant of the tables NOT existing yet ("relation does not exist" → treated as
+// unprovisioned/empty) so the app can deploy before the migration is applied.
+
+import { createServerClient } from "@/lib/supabase/server"
+import { getOverviewVerdict } from "@/lib/gst/overview-verdict"
+import { getImsInbox, actionableImsItems } from "@/lib/gst/ims"
+import crypto from "crypto"
+
+export interface CaInfo {
+  firm: string
+  name: string
+  code: string
+}
+
+export interface CaClientRow {
+  id: string
+  name: string
+  gstin: string
+  state: string
+  health: "healthy" | "watch" | "at_risk"
+  score: number
+  claimable: number
+  atRisk: number
+  unclaimed: number
+  deadlineLabel: string
+  deadlineDays: number
+  ims: number
+  reconExceptions: number
+  lastSync: string
+  filingBehind: boolean
+  viaReferral: boolean
+  trend: number[]
+}
+
+/** A missing table (migration not applied yet) must not crash the app. */
+function isMissingTable(err: unknown): boolean {
+  const e = err as { code?: string; message?: string } | null
+  return !!e && (e.code === "42P01" || e.code === "PGRST205" || /relation .* does not exist/i.test(e.message ?? ""))
+}
+
+// ── referral code ──────────────────────────────────────────────────────
+const CODE_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789" // no I/L/O/0/1 (unambiguous)
+function genCode(): string {
+  // crypto.randomInt is unbiased (rejection-sampled) — plain byte % 31 over-weights
+  // the first 8 chars (256 % 31 = 8), which matters because the code doubles as a
+  // bearer credential that grants a CA read access + payout attribution.
+  let s = ""
+  for (let i = 0; i < 5; i++) s += CODE_ALPHABET[crypto.randomInt(0, CODE_ALPHABET.length)]
+  return `RKN-CA-${s}`
+}
+
+/** Ensure a CA has a profile + referral code; returns their CaInfo (null if the CA
+ *  portal tables aren't provisioned yet). */
+export async function getOrCreateCaProfile(userId: string, fallbackName?: string): Promise<CaInfo | null> {
+  const supabase = createServerClient()
+  try {
+    const { data: existing, error } = await supabase
+      .from("ca_profiles").select("firm_name, referral_code").eq("user_id", userId).maybeSingle()
+    if (error && !isMissingTable(error)) throw error
+    if (error && isMissingTable(error)) return null
+    if (existing) {
+      return { firm: (existing.firm_name as string) || fallbackName || "Your firm", name: fallbackName || "", code: existing.referral_code as string }
+    }
+    // Create — retry a few times on the (astronomically unlikely) code collision.
+    for (let attempt = 0; attempt < 6; attempt++) {
+      const code = genCode()
+      const { error: insErr } = await supabase.from("ca_profiles").insert({ user_id: userId, firm_name: fallbackName ?? null, referral_code: code })
+      if (!insErr) return { firm: fallbackName || "Your firm", name: fallbackName || "", code }
+      if (isMissingTable(insErr)) return null
+      if (insErr.code === "23505") {
+        // 23505 is EITHER a user_id PK race (a concurrent tab already made the
+        // profile) OR a referral_code collision. Re-read by user_id: if a row now
+        // exists it's the PK race → honour get-or-create; else it's a real code
+        // clash → loop with a fresh code.
+        const { data: row } = await supabase.from("ca_profiles").select("firm_name, referral_code").eq("user_id", userId).maybeSingle()
+        if (row) return { firm: (row.firm_name as string) || fallbackName || "Your firm", name: fallbackName || "", code: row.referral_code as string }
+        continue
+      }
+      throw insErr // not a unique violation → real error
+    }
+    throw new Error("Could not allocate a unique CA referral code.")
+  } catch (e) {
+    if (isMissingTable(e)) return null
+    console.error("[ca/portal] getOrCreateCaProfile failed:", e instanceof Error ? e.message : e)
+    return null
+  }
+}
+
+// ── attribution (owner links to a CA) ──────────────────────────────────
+export type LinkResult =
+  | { ok: true; caFirm: string }
+  | { ok: false; error: "invalid_code" | "self" | "unprovisioned" | "failed" }
+
+export async function linkClientToCa(clientUserId: string, rawCode: string): Promise<LinkResult> {
+  const supabase = createServerClient()
+  const code = (rawCode ?? "").trim().toUpperCase()
+  if (!code) return { ok: false, error: "invalid_code" }
+  try {
+    const { data: ca, error } = await supabase
+      .from("ca_profiles").select("user_id, firm_name").eq("referral_code", code).maybeSingle()
+    if (error && isMissingTable(error)) return { ok: false, error: "unprovisioned" }
+    if (error) throw error
+    if (!ca) return { ok: false, error: "invalid_code" }
+    const caUserId = ca.user_id as string
+    if (caUserId === clientUserId) return { ok: false, error: "self" }
+
+    // Atomic revoke-old + insert-new (idempotent on same CA) — one transaction in the
+    // DB, so a crash can't leave the client with no active CA (lost payout). See the
+    // link_client_to_ca function in 20260706_ca_portal.sql.
+    const { error: rpcErr } = await supabase.rpc("link_client_to_ca", { p_client: clientUserId, p_ca: caUserId, p_code: code })
+    if (rpcErr) {
+      // Function not created yet (migration not applied) → treat as unprovisioned.
+      if (isMissingTable(rpcErr) || rpcErr.code === "PGRST202") return { ok: false, error: "unprovisioned" }
+      throw rpcErr
+    }
+    return { ok: true, caFirm: (ca.firm_name as string) || "your CA" }
+  } catch (e) {
+    if (isMissingTable(e)) return { ok: false, error: "unprovisioned" }
+    console.error("[ca/portal] linkClientToCa failed:", e instanceof Error ? e.message : e)
+    return { ok: false, error: "failed" }
+  }
+}
+
+/** The CA a client is currently linked to (for the owner-side "Your CA" card). */
+export async function getClientCa(clientUserId: string): Promise<{ firm: string; code: string } | null> {
+  const supabase = createServerClient()
+  try {
+    const { data: link, error } = await supabase
+      .from("ca_client_links").select("ca_user_id, referral_code").eq("client_user_id", clientUserId).eq("status", "active").maybeSingle()
+    if (error && isMissingTable(error)) return null
+    if (error) throw error
+    if (!link) return null
+    const { data: prof } = await supabase.from("ca_profiles").select("firm_name").eq("user_id", link.ca_user_id).maybeSingle()
+    return { firm: (prof?.firm_name as string) || "Your CA", code: link.referral_code as string }
+  } catch (e) {
+    if (isMissingTable(e)) return null
+    console.error("[ca/portal] getClientCa failed:", e instanceof Error ? e.message : e)
+    return null
+  }
+}
+
+// ── portfolio (each client's real snapshot) ────────────────────────────
+const STATE_BY_CODE: Record<string, string> = {
+  "01": "Jammu & Kashmir", "02": "Himachal Pradesh", "03": "Punjab", "04": "Chandigarh", "05": "Uttarakhand",
+  "06": "Haryana", "07": "Delhi", "08": "Rajasthan", "09": "Uttar Pradesh", "10": "Bihar", "19": "West Bengal",
+  "21": "Odisha", "22": "Chhattisgarh", "23": "Madhya Pradesh", "24": "Gujarat", "27": "Maharashtra",
+  "29": "Karnataka", "32": "Kerala", "33": "Tamil Nadu", "36": "Telangana", "37": "Andhra Pradesh",
+}
+function stateFromGstin(gstin: string | null): string {
+  if (!gstin || gstin.length < 2) return "—"
+  return STATE_BY_CODE[gstin.slice(0, 2)] ?? `State ${gstin.slice(0, 2)}`
+}
+function relTime(iso: string | null): string {
+  if (!iso) return "—"
+  const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000))
+  if (mins < 60) return `${mins}m ago`
+  const hrs = Math.round(mins / 60)
+  if (hrs < 24) return `${hrs}h ago`
+  return `${Math.round(hrs / 24)}d ago`
+}
+function health(claimable: number, atRisk: number, filingBehind: boolean, needsYou: number): { health: CaClientRow["health"]; score: number } {
+  let score = 92
+  if (claimable > 0) score -= Math.min(45, (atRisk / claimable) * 100)
+  else if (atRisk > 0) score -= 40
+  if (filingBehind) score -= 15
+  score -= Math.min(15, needsYou * 3)
+  score = Math.max(20, Math.min(98, Math.round(score)))
+  return { health: score >= 80 ? "healthy" : score >= 55 ? "watch" : "at_risk", score }
+}
+
+/** The CA's whole book: one real snapshot per linked, active client. */
+export async function getCaPortfolio(caUserId: string): Promise<CaClientRow[]> {
+  const supabase = createServerClient()
+  let links: { client_user_id: string }[] = []
+  try {
+    const { data, error } = await supabase
+      .from("ca_client_links").select("client_user_id").eq("ca_user_id", caUserId).eq("status", "active")
+    if (error) { if (isMissingTable(error)) return []; throw error }
+    links = (data ?? []) as { client_user_id: string }[]
+  } catch (e) {
+    if (isMissingTable(e)) return []
+    console.error("[ca/portal] getCaPortfolio links failed:", e instanceof Error ? e.message : e)
+    return []
+  }
+  if (!links.length) return []
+
+  const rows = await Promise.all(links.map(async ({ client_user_id: id }): Promise<CaClientRow | null> => {
+    try {
+      const [{ data: user }, { data: cred }, verdict, ims] = await Promise.all([
+        supabase.from("users").select("name").eq("id", id).maybeSingle(),
+        supabase.from("gst_credentials").select("gstin").eq("user_id", id).maybeSingle(),
+        getOverviewVerdict(id).catch(() => null),
+        getImsInbox(id).catch(() => null),
+      ])
+      const gstin = (cred?.gstin as string) ?? ""
+      const claimable = Math.round(verdict?.eligible ?? 0)
+      const atRisk = Math.round(verdict?.atRiskOutside ?? 0)
+      const unclaimed = Math.round(verdict?.recoverableNow ?? 0)
+      const filingBehind = !!verdict?.backlog
+      const needsYou = verdict?.needsYouCount ?? 0
+      const imsCount = ims ? actionableImsItems(ims.items).length : 0
+      const { health: h, score } = health(claimable, atRisk, filingBehind, needsYou)
+      return {
+        id,
+        name: (user?.name as string) || gstin || "Client",
+        gstin: gstin || "—",
+        state: stateFromGstin(gstin),
+        health: h, score,
+        claimable, atRisk, unclaimed,
+        deadlineLabel: verdict?.nearestDeadline?.label ?? "—",
+        deadlineDays: verdict?.nearestDeadline?.daysLeft ?? 999,
+        ims: imsCount,
+        reconExceptions: needsYou,
+        lastSync: relTime(verdict?.watching?.updatedAt ?? null),
+        filingBehind,
+        viaReferral: true,
+        trend: [],
+      }
+    } catch (e) {
+      console.error(`[ca/portal] snapshot failed for client ${id}:`, e instanceof Error ? e.message : e)
+      return null
+    }
+  }))
+  return rows.filter((r): r is CaClientRow => r !== null)
+}
