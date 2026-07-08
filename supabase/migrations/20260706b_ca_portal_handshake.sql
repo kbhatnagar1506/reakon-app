@@ -11,8 +11,12 @@
 -- portfolio / count for payout). Supersedes link_client_to_ca with request/approve.
 -- ─────────────────────────────────────────────────────────────────────────────
 
--- Allow the new 'pending' state.
+-- Allow the new 'pending' state. The original migration created the status check as
+-- an inline column constraint, which Postgres auto-named ca_client_links_status_check
+-- (not ..._chk), so drop BOTH names to be safe — otherwise the old check survives and
+-- keeps rejecting 'pending'.
 alter table public.ca_client_links drop constraint if exists ca_client_links_status_chk;
+alter table public.ca_client_links drop constraint if exists ca_client_links_status_check;
 alter table public.ca_client_links add constraint ca_client_links_status_chk
   check (status in ('pending', 'active', 'revoked'));
 
