@@ -259,7 +259,7 @@ export default function LoginPage() {
         }
         throw new Error(data.error || "Verification failed.")
       }
-      router.push("/dashboard")
+      router.push(role === "ca" ? "/ca" : "/dashboard")
     } catch (e: unknown) {
       setOtpError(e instanceof Error ? e.message : "Something went wrong.")
     } finally {
@@ -757,7 +757,7 @@ export default function LoginPage() {
                 </button>
 
                 <button
-                  onClick={() => setCurrentView("ca-contact")}
+                  onClick={() => goToPhoneOtp("ca")}
                   className="group flex flex-col items-center gap-4 border-2 border-gray-200 rounded-2xl p-8 hover:border-black hover:bg-gray-50 transition-all duration-200 cursor-pointer text-center"
                 >
                   <div className="w-14 h-14 rounded-2xl bg-gray-100 group-hover:bg-black flex items-center justify-center transition-colors duration-200">
