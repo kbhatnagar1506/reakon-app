@@ -142,9 +142,20 @@ export async function getDeadlines(userId: string, now: Date = new Date()): Prom
   //    completed period. Built into a separate list so the overdue BACKLOG can be
   //    grouped (a 6-month-behind user shouldn't see 12 red rows) while the live
   //    current-cycle filing stays as its own actionable item.
+  //
+  //    Only a period AFTER the last filed return of its type is genuinely overdue:
+  //    GST filing is portal-enforced sequential (you can't file a later 3B while an
+  //    earlier one is pending), so an "unfiled" flag on a period BEFORE the last
+  //    filed one is always a stale/partial-sync artifact — not a real liability.
+  //    Without this guard a single ancient synced period with no filed record shows
+  //    as e.g. "5 overdue · 425d" and contradicts the "pending since <month>" card.
+  const periodKey = (p: string) => Number(p.slice(2) + p.slice(0, 2)) // YYYYMM, sortable
+  const fp = filing?.periods ?? []
+  const lastFiled1 = fp.filter((p) => p.gstr1Filed).reduce((m, p) => Math.max(m, periodKey(p.period)), 0)
+  const lastFiled3b = fp.filter((p) => p.threebFiled).reduce((m, p) => Math.max(m, periodKey(p.period)), 0)
   const filingItems: DeadlineItem[] = []
-  for (const p of filing?.periods ?? []) {
-    if (!p.gstr1Filed) {
+  for (const p of fp) {
+    if (!p.gstr1Filed && periodKey(p.period) > lastFiled1) {
       const due = dueDateForPeriod(p.period, FILING_DUE_DAY.gstr1)
       if (due) filingItems.push(mkItem({
         id: `gstr1:${p.period}`, kind: "gstr1", period: p.period,
@@ -154,7 +165,7 @@ export async function getDeadlines(userId: string, now: Date = new Date()): Prom
         ctaLabel: "My GST", ctaHref: "/dashboard/gst",
       }, now))
     }
-    if (!p.threebFiled) {
+    if (!p.threebFiled && periodKey(p.period) > lastFiled3b) {
       const due = dueDateForPeriod(p.period, FILING_DUE_DAY.gstr3b)
       if (due) filingItems.push(mkItem({
         id: `gstr3b:${p.period}`, kind: "gstr3b", period: p.period,
