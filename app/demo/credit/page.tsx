@@ -4,6 +4,8 @@ import ComplianceBanner from "../../dashboard/_components/ComplianceBanner"
 import UnclaimedItcSection from "../../dashboard/_components/UnclaimedItcSection"
 import { demoCreditData, demoCreditHistory, demoGstin, demoFilingStatus, demoUnclaimed } from "@/lib/demo/data"
 
+export const metadata = { title: "ITC Tracking (Demo)" }
+
 export default function DemoCreditPage() {
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-6xl">

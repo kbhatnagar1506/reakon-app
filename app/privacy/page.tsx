@@ -3,7 +3,7 @@ import Image from "next/image"
 import { ArrowLeft } from "lucide-react"
 
 export const metadata = {
-  title: "Privacy Policy — Reakon",
+  title: "Privacy Policy",
   description: "Reakon Privacy Policy — DPDP Act 2023 Compliant",
 }
 

@@ -22,6 +22,8 @@ function Row({ icon: Icon, label, value }: { icon: typeof Phone; label: string; 
   )
 }
 
+export const metadata = { title: "Settings" }
+
 export default async function SettingsPage() {
   const token = (await cookies()).get("reakon_session")?.value
   const session = token ? await getSession(token) : null

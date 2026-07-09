@@ -5,6 +5,8 @@ import { getSession } from "@/lib/session"
 import { getUserDocuments } from "@/lib/documents"
 import DocumentsView from "./DocumentsView"
 
+export const metadata = { title: "Documents" }
+
 export default async function DocumentsPage() {
   const cookieStore = await cookies()
   const token = cookieStore.get("reakon_session")?.value!

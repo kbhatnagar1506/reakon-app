@@ -3,6 +3,8 @@ import { ShieldCheck, Landmark, MessageCircle, Plug } from "lucide-react"
 import { demoGstin, demoLegalName } from "@/lib/demo/data"
 import { Reveal, Card, SectionHead, GradientPanel, Pill } from "../../dashboard/_components/ui"
 
+export const metadata = { title: "Connectors (Demo)" }
+
 export default function DemoConnectorsPage() {
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-2xl">

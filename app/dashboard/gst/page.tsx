@@ -12,6 +12,8 @@ import ComplianceBanner from "../_components/ComplianceBanner"
 import IncompletePeriods from "../_components/IncompletePeriods"
 import { Reveal, CARD_SHADOW } from "../_components/ui"
 
+export const metadata = { title: "My GST" }
+
 export default async function GstPage() {
   const cookieStore = await cookies()
   const token = cookieStore.get("reakon_session")?.value!

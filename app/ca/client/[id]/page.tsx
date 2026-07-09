@@ -12,6 +12,8 @@ import { DEMO_CLIENT_DETAIL } from "./demo-detail"
 
 export const dynamic = "force-dynamic"
 
+export const metadata = { title: "Client Workspace" }
+
 export default async function CaClientPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   const token = (await cookies()).get("reakon_session")?.value

@@ -8,6 +8,8 @@ import { getDeadlines } from "@/lib/gst/deadlines"
 import { GradientPanel, Pill, Reveal } from "@/app/dashboard/_components/ui"
 import DeadlinesView from "./DeadlinesView"
 
+export const metadata = { title: "Deadlines" }
+
 export default async function DeadlinesPage() {
   const cookieStore = await cookies()
   const token = cookieStore.get("reakon_session")?.value!

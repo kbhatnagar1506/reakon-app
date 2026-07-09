@@ -3,6 +3,8 @@ import DeadlinesView from "../../dashboard/deadlines/DeadlinesView"
 import { demoDeadlines } from "@/lib/demo/data"
 import { Reveal } from "@/app/dashboard/_components/ui"
 
+export const metadata = { title: "Deadlines (Demo)" }
+
 export default function DemoDeadlinesPage() {
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-4xl">

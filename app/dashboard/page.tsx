@@ -24,6 +24,8 @@ const CARD_SHADOW = {
   boxShadow: "0 1px 2px rgba(16,24,40,0.04), 0 1px 3px rgba(16,24,40,0.06)",
 } as const
 
+export const metadata = { title: "Overview" }
+
 export default async function DashboardPage() {
   const cookieStore = await cookies()
   const token = cookieStore.get("reakon_session")?.value!

@@ -8,6 +8,8 @@ import { getImsInbox } from "@/lib/gst/ims"
 import { Reveal, GradientPanel, Pill } from "@/app/dashboard/_components/ui"
 import ImsView from "./ImsView"
 
+export const metadata = { title: "IMS" }
+
 export default async function ImsPage() {
   const cookieStore = await cookies()
   const token = cookieStore.get("reakon_session")?.value!

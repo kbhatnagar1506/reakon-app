@@ -13,6 +13,8 @@ import ComplianceBanner from "../_components/ComplianceBanner"
 import UnclaimedItcSection from "../_components/UnclaimedItcSection"
 import { GradientPanel, Pill, Reveal } from "../_components/ui"
 
+export const metadata = { title: "ITC Tracking" }
+
 export default async function CreditPage() {
   const cookieStore = await cookies()
   const token = cookieStore.get("reakon_session")?.value!

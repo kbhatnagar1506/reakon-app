@@ -8,6 +8,8 @@ import { getLive2a } from "@/lib/gst/sync2a"
 import { Reveal, GradientPanel, Pill } from "@/app/dashboard/_components/ui"
 import Gstr2aView from "./Gstr2aView"
 
+export const metadata = { title: "2A Live" }
+
 export default async function TwoAPage() {
   const cookieStore = await cookies()
   const token = cookieStore.get("reakon_session")?.value!

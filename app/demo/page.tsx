@@ -31,6 +31,8 @@ const demoLatestBills: LatestBill[] = demoDocs.slice(0, 4).map((d) => ({
 const verdict = demoOverviewVerdict
 const filing = { periods: [], incomplete: [], backlog: verdict.backlog, hasGaps: verdict.backlog != null }
 
+export const metadata = { title: "Product Demo" }
+
 export default function DemoOverviewPage() {
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-6xl">

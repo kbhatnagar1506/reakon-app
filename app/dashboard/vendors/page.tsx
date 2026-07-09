@@ -8,6 +8,8 @@ import { getVendors } from "@/lib/gst/vendors"
 import { Reveal, GradientPanel, Pill } from "@/app/dashboard/_components/ui"
 import VendorsView from "./VendorsView"
 
+export const metadata = { title: "Vendors" }
+
 export default async function VendorsPage() {
   const cookieStore = await cookies()
   const token = cookieStore.get("reakon_session")?.value!

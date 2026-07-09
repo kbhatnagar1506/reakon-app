@@ -10,6 +10,7 @@ import CaConsoleView from "./CaConsoleView"
 import { DEMO_CA, DEMO_CLIENTS } from "./demo-data"
 
 export const dynamic = "force-dynamic"
+export const metadata = { title: "CA Portal" }
 
 export default async function CaPage() {
   const token = (await cookies()).get("reakon_session")?.value

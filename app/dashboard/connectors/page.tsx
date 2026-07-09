@@ -10,6 +10,8 @@ const PERKS = [
   { icon: Zap, label: "Vendor alerts on WhatsApp" },
 ]
 
+export const metadata = { title: "Connectors" }
+
 export default function ConnectorsPage() {
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-2xl">

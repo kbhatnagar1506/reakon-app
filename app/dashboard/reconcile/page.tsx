@@ -8,6 +8,8 @@ import { getReconciliation } from "@/lib/gst/reconcile"
 import { GradientPanel, Pill, Reveal } from "@/app/dashboard/_components/ui"
 import ReconcileView from "./ReconcileView"
 
+export const metadata = { title: "Reconciliation" }
+
 export default async function ReconcilePage() {
   const cookieStore = await cookies()
   const token = cookieStore.get("reakon_session")?.value!

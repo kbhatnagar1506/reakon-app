@@ -10,9 +10,12 @@ const inter = Inter({
 })
 
 export const metadata: Metadata = {
-  title: "v0 App",
-  description: "Created with v0",
-  generator: "v0.app",
+  title: {
+    default: "Reakon — Protect your GST credit",
+    template: "%s · Reakon",
+  },
+  description: "Reakon protects your GST input tax credit — reconciliation, IMS, deadlines and vendor recovery, right from WhatsApp.",
+  applicationName: "Reakon",
 }
 
 export default function RootLayout({

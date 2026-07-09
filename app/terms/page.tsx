@@ -3,7 +3,7 @@ import Image from "next/image"
 import { ArrowLeft } from "lucide-react"
 
 export const metadata = {
-  title: "Terms of Service — Reakon",
+  title: "Terms of Service",
   description: "Reakon Terms of Service",
 }
 

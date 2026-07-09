@@ -14,13 +14,23 @@
 // that client. Backed by /api/assistant (read-only GST superagent).
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { X, ArrowUp, Trash2 } from "lucide-react"
 
 interface Ref { label: string; clientId?: string; clientName?: string }
 interface Msg { role: "user" | "assistant"; body: string }
 
 const GRADIENT = "linear-gradient(100deg,#f59e0b,#ef4444,#ec4899,#8b5cf6,#3b82f6,#10b981,#f59e0b)"
+
+// Render the model's light markdown (**bold** / *bold*, "* " bullets) as JSX so raw
+// asterisks never leak into the chat. Newlines are kept by the bubble's pre-wrap.
+function renderRich(text: string): ReactNode {
+  const bulleted = text.replace(/^[ \t]*[*-][ \t]+/gm, "• ")
+  return bulleted.split(/(\*\*[^*]+\*\*|\*[^*\n]+\*)/g).map((p, i) => {
+    const b = /^\*\*([^*]+)\*\*$/.exec(p) ?? /^\*([^*\n]+)\*$/.exec(p)
+    return b ? <strong key={i} className="font-semibold">{b[1]}</strong> : <span key={i}>{p}</span>
+  })
+}
 
 export default function AssistantDock({
   mode,
@@ -185,8 +195,7 @@ export default function AssistantDock({
           {/* top bar */}
           <div className="flex items-center gap-3 px-6 py-4">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/reakon-logo-black.png" alt="Reakon" className="h-4 w-auto" />
-            <span className="rounded-md bg-gray-900 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">AI</span>
+            <img src="/reakon-ai-mark.png" alt="Reakon AI" className="h-8 w-8 flex-shrink-0 object-contain" />
             {(scopeName || demo) && (
               <span className="text-sm text-gray-400">{demo ? "demo mode" : `about ${scopeName}`}</span>
             )}
@@ -228,24 +237,24 @@ export default function AssistantDock({
                   {msgs.map((m, i) => (
                     <div key={i} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
                       {m.role === "assistant" && (
-                        <span className="mr-2.5 mt-1 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-lg" style={{ background: GRADIENT, backgroundSize: "300% 100%" }}>
-                          <span className="flex h-[21px] w-[21px] items-center justify-center rounded-[6px] bg-white"><img src="/reakon-ai-mark.png" alt="" className="h-3 w-3 object-contain" /></span>
+                        <span className="mr-3 mt-0.5 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full" style={{ background: GRADIENT, backgroundSize: "300% 100%", animation: "reakon-border 4s linear infinite", boxShadow: "0 6px 18px -6px rgba(139,92,246,0.45)" }}>
+                          <span className="flex h-[30px] w-[30px] items-center justify-center rounded-full bg-white"><img src="/reakon-ai-mark.png" alt="" className="h-[18px] w-[18px] object-contain" /></span>
                         </span>
                       )}
                       <div className={`max-w-[78%] whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-[14px] leading-relaxed ${m.role === "user" ? "rounded-br-md bg-gray-900 text-white" : "rounded-bl-md border border-gray-100 bg-white text-gray-800 shadow-sm"}`}>
-                        {m.body}
+                        {m.role === "assistant" ? renderRich(m.body) : m.body}
                       </div>
                     </div>
                   ))}
                   {busy && (
                     <div className="flex items-center gap-2.5">
-                      <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-lg" style={{ background: GRADIENT, backgroundSize: "300% 100%", animation: "reakon-border 2.5s linear infinite" }}>
-                        <span className="flex h-[21px] w-[21px] items-center justify-center rounded-[6px] bg-white"><img src="/reakon-ai-mark.png" alt="" className="h-3 w-3 object-contain" /></span>
+                      <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full" style={{ background: GRADIENT, backgroundSize: "300% 100%", animation: "reakon-border 2.5s linear infinite", boxShadow: "0 6px 18px -6px rgba(139,92,246,0.45)" }}>
+                        <span className="flex h-[30px] w-[30px] items-center justify-center rounded-full bg-white"><img src="/reakon-ai-mark.png" alt="" className="h-[18px] w-[18px] object-contain" /></span>
                       </span>
                       <div className="flex items-center gap-1.5 rounded-2xl rounded-bl-md border border-gray-100 bg-white px-4 py-3 shadow-sm">
-                        <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-violet-400 [animation-delay:0ms]" />
-                        <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-pink-400 [animation-delay:150ms]" />
-                        <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-amber-400 [animation-delay:300ms]" />
+                        <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-gray-900 [animation-delay:0ms]" />
+                        <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-gray-900 [animation-delay:150ms]" />
+                        <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-gray-900 [animation-delay:300ms]" />
                       </div>
                     </div>
                   )}
