@@ -13,7 +13,8 @@ import { getDeadlines } from "@/lib/gst/deadlines"
 import { getCreditData } from "@/lib/gst/invoices"
 import { getVendors } from "@/lib/gst/vendors"
 import { getUnclaimedItc } from "@/lib/gst/unclaimed"
-import { getGstr1Invoices } from "@/lib/gst/returns"
+import { getGstr1Invoices, getGstReturns } from "@/lib/gst/returns"
+import { getLive2a } from "@/lib/gst/sync2a"
 import { getUserDocuments } from "@/lib/documents"
 import crypto from "crypto"
 
@@ -339,6 +340,17 @@ export interface CaSalesRow {
   buyerGstin: string; invoiceNo: string; date: string; period: string; placeOfSupply: string
   taxable: number; igst: number; cgst: number; sgst: number; tax: number; invoiceValue: number
 }
+// My GST — per-period filing status + amounts (GSTR-1 / 3B / 2B)
+export interface CaReturnRow {
+  period: string; fy: string
+  gstr1Filed: boolean; outwardTaxable: number; outputTax: number
+  gstr3bFiled: boolean; claimedItc: number
+  itcAvailable: number; docs: number
+}
+// 2A Live — current-window GSTR-2A supplier rollup (updates before 2B locks)
+export interface Ca2aRow {
+  supplier: string; gstin: string; invoices: number; taxable: number; tax: number; lastFiled: string
+}
 
 export interface CaClientDetail {
   client: { id: string; name: string; gstin: string; state: string }
@@ -350,12 +362,14 @@ export interface CaClientDetail {
   rows: CaClientInvoiceRow[]      // 1. Reconciliation — what needs attention
   vendors: CaVendorRow[]          // 2. Vendors — who's causing it
   itcSummary: CaItcRow[]          // 3. ITC Summary — what to claim
-  register: CaRegisterRow[]       // 4. 2B Register — the GST-portal side of truth
-  purchaseRegister: CaPurchaseRow[] // 5. Purchase Register — the taxpayer's books side
-  ims: CaImsRow[]                 // 6. IMS — mandatory actions
-  deadlines: CaDeadlineRow[]      // 7. Deadlines — time pressure
-  documents: CaDocumentRow[]      // 8. Documents — reference (uploaded source files)
-  salesInvoices: CaSalesRow[]     // 9. Output Invoices — the client's output tax invoices (GSTR-1 outward B2B)
+  returns: CaReturnRow[]          // 4. Returns (My GST) — per-period filing overview
+  register: CaRegisterRow[]       // 5. 2B Register — the GST-portal side of truth
+  live2a: Ca2aRow[]               // 6. 2A Live — current-window 2A suppliers
+  purchaseRegister: CaPurchaseRow[] // 7. Purchase Register — the taxpayer's books side
+  ims: CaImsRow[]                 // 8. IMS — mandatory actions
+  deadlines: CaDeadlineRow[]      // 9. Deadlines — time pressure
+  documents: CaDocumentRow[]      // 10. Documents — reference (uploaded source files)
+  salesInvoices: CaSalesRow[]     // 11. Output Invoices — the client's output tax invoices (GSTR-1 outward B2B)
   lastRun: string | null
 }
 
@@ -387,7 +401,7 @@ function toInvoiceRow(f: ReconFinding, bucket: CaClientInvoiceRow["bucket"]): Ca
 async function buildWorkspaceDetail(userId: string): Promise<CaClientDetail | null> {
   const supabase = createServerClient()
   try {
-    const [{ data: user }, { data: cred }, recon, verdict, dl, ims, credit, vendorsView, unclaimed, docs, salesRaw] = await Promise.all([
+    const [{ data: user }, { data: cred }, recon, verdict, dl, ims, credit, vendorsView, unclaimed, docs, salesRaw, gstReturns, live] = await Promise.all([
       supabase.from("users").select("name").eq("id", userId).maybeSingle(),
       supabase.from("gst_credentials").select("gstin").eq("user_id", userId).maybeSingle(),
       getReconciliation(userId).catch(() => null),
@@ -399,6 +413,8 @@ async function buildWorkspaceDetail(userId: string): Promise<CaClientDetail | nu
       getUnclaimedItc(userId).catch(() => null),
       getUserDocuments(userId).catch(() => []),
       getGstr1Invoices(userId).catch(() => []),
+      getGstReturns(userId).catch(() => null),
+      getLive2a(userId).catch(() => null),
     ])
     const gstin = (cred?.gstin as string) || (recon?.gstin as string) || ""
 
@@ -485,6 +501,20 @@ async function buildWorkspaceDetail(userId: string): Promise<CaClientDetail | nu
       tax: Math.round(s.totalTax), invoiceValue: Math.round(s.invoiceValue),
     }))
 
+    // 4. Returns (My GST) — per-period GSTR-1 / 3B / 2B filing status + amounts.
+    const returns: CaReturnRow[] = (gstReturns?.months ?? []).map((m) => ({
+      period: m.label, fy: m.fy,
+      gstr1Filed: !!m.sales?.filed, outwardTaxable: Math.round(m.sales?.taxable ?? 0), outputTax: Math.round(m.sales?.tax ?? 0),
+      gstr3bFiled: !!m.return3b?.filed, claimedItc: Math.round(m.return3b?.claimedItc ?? 0),
+      itcAvailable: Math.round(m.purchases?.itcAvailable ?? 0), docs: m.purchases?.docs ?? 0,
+    }))
+
+    // 6. 2A Live — current-window GSTR-2A supplier rollup.
+    const live2a: Ca2aRow[] = (live?.suppliers ?? []).map((s) => ({
+      supplier: s.name || s.gstin || "Unknown", gstin: s.gstin || "—", invoices: s.invoiceCount,
+      taxable: Math.round(s.taxable), tax: Math.round(s.tax), lastFiled: s.lastFiled || "—",
+    }))
+
     return {
       client: { id: userId, name: (user?.name as string) || gstin || "Client", gstin: gstin || "—", state: stateFromGstin(gstin) },
       summary: {
@@ -502,7 +532,9 @@ async function buildWorkspaceDetail(userId: string): Promise<CaClientDetail | nu
       rows,
       vendors,
       itcSummary,
+      returns,
       register,
+      live2a,
       purchaseRegister,
       ims: imsRows,
       deadlines,

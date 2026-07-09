@@ -11,7 +11,7 @@
 import { useMemo, useState } from "react"
 import { ArrowLeft, Search, Download, AlertTriangle, Clock, ShieldCheck, Inbox, GitCompareArrows, X } from "lucide-react"
 import Link from "next/link"
-import type { CaClientDetail, CaClientInvoiceRow, CaDeadlineRow, CaImsRow, CaRegisterRow, CaVendorRow, CaItcRow, CaPurchaseRow, CaDocumentRow, CaSalesRow } from "@/lib/ca/portal"
+import type { CaClientDetail, CaClientInvoiceRow, CaDeadlineRow, CaImsRow, CaRegisterRow, CaVendorRow, CaItcRow, CaPurchaseRow, CaDocumentRow, CaSalesRow, CaReturnRow, Ca2aRow } from "@/lib/ca/portal"
 import AssistantDock from "@/app/_components/AssistantDock"
 import SpreadsheetGrid, { type SheetColumn } from "./SpreadsheetGrid"
 
@@ -47,9 +47,12 @@ const SCENARIO_LABEL: Record<string, string> = {
   blocked: "Blocked — 17(5)", ineligible: "Ineligible", pending: "Pending review",
 }
 function scenarioLabel(s: string): string { return SCENARIO_LABEL[s] ?? s.replace(/_/g, " ") }
+function FiledChip({ on }: { on: boolean }) {
+  return <span className={`inline-flex rounded px-1.5 py-0.5 text-[10.5px] font-medium ${on ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700"}`}>{on ? "Filed" : "Pending"}</span>
+}
 
-type TabKey = "exceptions" | "vendors" | "itc" | "register" | "purchase" | "ims" | "deadlines" | "documents" | "sales"
-export default function CaClientDetailView({ detail, isDemo, backHref = "/ca", backLabel = "Book", showAssistant = true }: { detail: CaClientDetail; isDemo: boolean; backHref?: string; backLabel?: string; showAssistant?: boolean }) {
+type TabKey = "exceptions" | "vendors" | "itc" | "returns" | "register" | "live2a" | "purchase" | "ims" | "deadlines" | "documents" | "sales"
+export default function CaClientDetailView({ detail, isDemo, backHref = "/ca", backLabel = "Book", showAssistant = true, assistantMode = "ca" }: { detail: CaClientDetail; isDemo: boolean; backHref?: string; backLabel?: string; showAssistant?: boolean; assistantMode?: "ca" | "owner" }) {
   const [tab, setTab] = useState<TabKey>("exceptions")
   const [q, setQ] = useState("")
   const c = detail.client
@@ -62,7 +65,9 @@ export default function CaClientDetailView({ detail, isDemo, backHref = "/ca", b
     { key: "exceptions", label: "Reconciliation", count: detail.rows.length },
     { key: "vendors", label: "Vendors", count: detail.vendors.length },
     { key: "itc", label: "ITC Summary", count: detail.itcSummary.length },
+    { key: "returns", label: "Returns", count: detail.returns.length },
     { key: "register", label: "2B Register", count: detail.register.length },
+    { key: "live2a", label: "2A Live", count: detail.live2a.length },
     { key: "purchase", label: "Purchase Register", count: detail.purchaseRegister.length },
     { key: "ims", label: "IMS", count: detail.ims.length },
     { key: "deadlines", label: "Deadlines", count: detail.deadlines.length },
@@ -79,6 +84,8 @@ export default function CaClientDetailView({ detail, isDemo, backHref = "/ca", b
   const purRows = useMemo(() => detail.purchaseRegister.filter((r) => !q || t(r.vendor + r.gstin + r.invoiceNo + r.docType)), [detail.purchaseRegister, q]) // eslint-disable-line
   const docRows = useMemo(() => detail.documents.filter((r) => !q || t(r.fileName + r.party + r.invoiceNo + r.docType + r.direction)), [detail.documents, q]) // eslint-disable-line
   const salesRows = useMemo(() => detail.salesInvoices.filter((r) => !q || t(r.buyerGstin + r.invoiceNo + r.period + r.placeOfSupply)), [detail.salesInvoices, q]) // eslint-disable-line
+  const retRows = useMemo(() => detail.returns.filter((r) => !q || t(r.period + r.fy)), [detail.returns, q]) // eslint-disable-line
+  const a2Rows = useMemo(() => detail.live2a.filter((r) => !q || t(r.supplier + r.gstin)), [detail.live2a, q]) // eslint-disable-line
 
   const exCols: SheetColumn<CaClientInvoiceRow>[] = [
     { key: "status", label: "Status", width: 112, freeze: true, get: (r) => r.statusLabel, render: (r) => <span className={`inline-flex rounded px-1.5 py-0.5 text-[11px] font-medium ${BUCKET[r.bucket] ?? BUCKET.review}`}>{r.statusLabel}</span> },
@@ -165,6 +172,24 @@ export default function CaClientDetailView({ detail, isDemo, backHref = "/ca", b
     { key: "tax", label: "Total tax", align: "right", width: 116, num: true, get: (r) => r.tax, render: (r) => <span className="font-medium text-gray-900">{inr(r.tax)}</span> },
     { key: "value", label: "Invoice value", align: "right", width: 128, num: true, get: (r) => r.invoiceValue, render: (r) => inr(r.invoiceValue) },
   ]
+  const retCols: SheetColumn<CaReturnRow>[] = [
+    { key: "period", label: "Period", width: 108, freeze: true, get: (r) => r.period, render: (r) => <span className="font-medium text-gray-800">{r.period}</span> },
+    { key: "fy", label: "FY", width: 90, get: (r) => r.fy, render: (r) => <span className="text-gray-500">{r.fy}</span> },
+    { key: "g1", label: "GSTR-1", align: "center", width: 100, get: (r) => (r.gstr1Filed ? "filed" : "pending"), render: (r) => <FiledChip on={r.gstr1Filed} /> },
+    { key: "outtaxable", label: "Outward taxable", align: "right", width: 138, num: true, get: (r) => r.outwardTaxable, render: (r) => inr(r.outwardTaxable) },
+    { key: "otax", label: "Output tax", align: "right", width: 118, num: true, get: (r) => r.outputTax, render: (r) => inr(r.outputTax) },
+    { key: "g3b", label: "GSTR-3B", align: "center", width: 100, get: (r) => (r.gstr3bFiled ? "filed" : "pending"), render: (r) => <FiledChip on={r.gstr3bFiled} /> },
+    { key: "claimed", label: "ITC claimed", align: "right", width: 122, num: true, get: (r) => r.claimedItc, render: (r) => inr(r.claimedItc) },
+    { key: "avail", label: "2B ITC available", align: "right", width: 138, num: true, get: (r) => r.itcAvailable, render: (r) => inr(r.itcAvailable) },
+    { key: "docs", label: "Docs", align: "center", width: 74, num: true, get: (r) => r.docs, render: (r) => r.docs || "—" },
+  ]
+  const a2Cols: SheetColumn<Ca2aRow>[] = [
+    { key: "supplier", label: "Supplier", width: 220, freeze: true, get: (r) => r.supplier, render: (r) => <div className="leading-tight"><div className="truncate font-medium text-gray-900">{r.supplier}</div><div className="truncate font-mono text-[10px] text-gray-400">{r.gstin}</div></div> },
+    { key: "invoices", label: "Invoices", align: "right", width: 96, num: true, get: (r) => r.invoices, render: (r) => r.invoices },
+    { key: "taxable", label: "Taxable", align: "right", width: 122, num: true, get: (r) => r.taxable, render: (r) => inr(r.taxable) },
+    { key: "tax", label: "Tax", align: "right", width: 118, num: true, get: (r) => r.tax, render: (r) => <span className="font-medium text-gray-900">{inr(r.tax)}</span> },
+    { key: "lastfiled", label: "Last filed", width: 120, get: (r) => r.lastFiled, render: (r) => <span className="text-gray-500">{fmtDate(r.lastFiled)}</span> },
+  ]
   function exportCsv() {
     const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`
     let head: string[] = [], lines: string[] = []
@@ -176,13 +201,15 @@ export default function CaClientDetailView({ detail, isDemo, backHref = "/ca", b
     else if (tab === "purchase") { head = ["Vendor", "GSTIN", "Invoice", "Date", "Type", "Taxable", "Tax", "ITC claimable", "ITC status"]; lines = purRows.map((r) => [r.vendor, r.gstin, r.invoiceNo, r.date, r.docType, r.taxable, r.tax, r.itcAmount, scenarioLabel(r.itcScenario)].map(esc).join(",")) }
     else if (tab === "documents") { head = ["File", "Type", "Direction", "Party", "Invoice", "Date", "Amount", "Source", "Status", "Uploaded"]; lines = docRows.map((r) => [r.fileName, r.docType, r.direction, r.party, r.invoiceNo, r.date, r.amount, r.source, r.status, r.uploaded].map(esc).join(",")) }
     else if (tab === "sales") { head = ["Invoice", "Buyer GSTIN", "Date", "Period", "Place of supply", "Taxable", "IGST", "CGST", "SGST", "Total tax", "Invoice value"]; lines = salesRows.map((r) => [r.invoiceNo, r.buyerGstin, r.date, r.period, r.placeOfSupply, r.taxable, r.igst, r.cgst, r.sgst, r.tax, r.invoiceValue].map(esc).join(",")) }
+    else if (tab === "returns") { head = ["Period", "FY", "GSTR-1", "Outward taxable", "Output tax", "GSTR-3B", "ITC claimed", "2B ITC available", "Docs"]; lines = retRows.map((r) => [r.period, r.fy, r.gstr1Filed ? "Filed" : "Pending", r.outwardTaxable, r.outputTax, r.gstr3bFiled ? "Filed" : "Pending", r.claimedItc, r.itcAvailable, r.docs].map(esc).join(",")) }
+    else if (tab === "live2a") { head = ["Supplier", "GSTIN", "Invoices", "Taxable", "Tax", "Last filed"]; lines = a2Rows.map((r) => [r.supplier, r.gstin, r.invoices, r.taxable, r.tax, r.lastFiled].map(esc).join(",")) }
     else { head = ["Supplier", "GSTIN", "Invoice", "Date", "Period", "Taxable", "Tax", "ITC"]; lines = regRows.map((r) => [r.supplier, r.gstin, r.invoiceNo, r.date, r.period, r.taxable, r.tax, r.itcAvailable ? "available" : "blocked"].map(esc).join(",")) }
     const blob = new Blob([[head.join(","), ...lines].join("\n")], { type: "text/csv" })
     const url = URL.createObjectURL(blob); const a = document.createElement("a")
     a.href = url; a.download = `reakon-${c.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${tab}.csv`; a.click(); URL.revokeObjectURL(url)
   }
   const active = TABS.find((x) => x.key === tab)!
-  const COUNTS: Record<TabKey, number> = { exceptions: exRows.length, vendors: vendRows.length, itc: itcRows.length, register: regRows.length, purchase: purRows.length, ims: imsRows.length, deadlines: dlRows.length, documents: docRows.length, sales: salesRows.length }
+  const COUNTS: Record<TabKey, number> = { exceptions: exRows.length, vendors: vendRows.length, itc: itcRows.length, returns: retRows.length, register: regRows.length, live2a: a2Rows.length, purchase: purRows.length, ims: imsRows.length, deadlines: dlRows.length, documents: docRows.length, sales: salesRows.length }
   const shown = COUNTS[tab]
 
   return (
@@ -230,7 +257,9 @@ export default function CaClientDetailView({ detail, isDemo, backHref = "/ca", b
         {tab === "exceptions" && <SpreadsheetGrid columns={exCols} rows={exRows} rowAttrs={(r) => ({ "data-ai-ref": `${r.statusLabel}: ${r.vendor} (${r.gstin}) invoice ${r.invoiceNo} dated ${fmtDate(r.date)}, tax at stake ${inr(r.tax)}${r.taxable != null ? `, taxable ${inr(r.taxable)}` : ""} — ${r.reasoning}`, "data-ai-client": c.id, "data-ai-client-name": c.name })} />}
         {tab === "vendors" && <SpreadsheetGrid columns={vendCols} rows={vendRows} rowAttrs={(r) => ({ "data-ai-ref": `Vendor ${r.name} (${r.gstin}) — ${r.statusLabel}: ${r.invoices} invoices, total tax ${inr(r.totalTax)}${r.atRiskTax > 0 ? `, ${inr(r.atRiskTax)} at risk` : ""}${r.blockedTax > 0 ? `, ${inr(r.blockedTax)} blocked` : ""}`, "data-ai-client": c.id, "data-ai-client-name": c.name })} />}
         {tab === "itc" && <SpreadsheetGrid columns={itcCols} rows={itcRows} rowAttrs={(r) => ({ "data-ai-ref": `ITC — ${r.category}: ${r.amount < 0 ? "(" + inr(Math.abs(r.amount)) + ")" : inr(r.amount)}${r.count != null ? ` across ${r.count}` : ""}. ${r.note}`, "data-ai-client": c.id, "data-ai-client-name": c.name })} />}
+        {tab === "returns" && <SpreadsheetGrid columns={retCols} rows={retRows} rowAttrs={(r) => ({ "data-ai-ref": `${r.period} filing — GSTR-1 ${r.gstr1Filed ? "filed" : "PENDING"}, GSTR-3B ${r.gstr3bFiled ? "filed" : "PENDING"}; outward taxable ${inr(r.outwardTaxable)}, output tax ${inr(r.outputTax)}, ITC claimed ${inr(r.claimedItc)}, 2B ITC available ${inr(r.itcAvailable)}`, "data-ai-client": c.id, "data-ai-client-name": c.name })} />}
         {tab === "register" && <SpreadsheetGrid columns={regCols} rows={regRows} rowAttrs={(r) => ({ "data-ai-ref": `2B invoice ${r.invoiceNo} from ${r.supplier} (${r.gstin}), ${r.period}, taxable ${inr(r.taxable)}, tax ${inr(r.tax)}, ITC ${r.itcAvailable ? "available" : "blocked"}`, "data-ai-client": c.id, "data-ai-client-name": c.name })} />}
+        {tab === "live2a" && <SpreadsheetGrid columns={a2Cols} rows={a2Rows} rowAttrs={(r) => ({ "data-ai-ref": `2A Live supplier ${r.supplier} (${r.gstin}) — ${r.invoices} invoices, taxable ${inr(r.taxable)}, tax ${inr(r.tax)}, last filed ${fmtDate(r.lastFiled)}`, "data-ai-client": c.id, "data-ai-client-name": c.name })} />}
         {tab === "purchase" && <SpreadsheetGrid columns={purCols} rows={purRows} rowAttrs={(r) => ({ "data-ai-ref": `Purchase bill ${r.invoiceNo} from ${r.vendor} (${r.gstin}) dated ${fmtDate(r.date)}, taxable ${inr(r.taxable)}, tax ${inr(r.tax)}, ITC ${scenarioLabel(r.itcScenario)}`, "data-ai-client": c.id, "data-ai-client-name": c.name })} />}
         {tab === "ims" && <SpreadsheetGrid columns={imsCols} rows={imsRows} rowAttrs={(r) => ({ "data-ai-ref": `IMS invoice ${r.docNumber} from ${r.supplier} (${r.gstin}), tax ${inr(r.tax)}, ${r.pastCutoff ? "PAST the deemed-acceptance cutoff" : `cutoff ${fmtDate(r.deadline)}`}`, "data-ai-client": c.id, "data-ai-client-name": c.name })} />}
         {tab === "deadlines" && <SpreadsheetGrid columns={dlCols} rows={dlRows} rowAttrs={(r) => ({ "data-ai-ref": `Deadline: ${r.title} — due ${fmtDate(r.due)} (${daysText(r.daysLeft)})${r.amount ? `, ${inr(r.amount)} at stake` : ""}`, "data-ai-client": c.id, "data-ai-client-name": c.name })} />}
@@ -255,7 +284,9 @@ export default function CaClientDetailView({ detail, isDemo, backHref = "/ca", b
       </div>
 
       {/* Reakon AI — footer dock; every sheet row + KPI is click-to-reference */}
-      {showAssistant && <AssistantDock mode="ca" clientId={c.id} clientName={c.name} demo={isDemo} bottomOffset="3.4rem" />}
+      {showAssistant && (assistantMode === "owner"
+        ? <AssistantDock mode="owner" demo={isDemo} bottomOffset="3.4rem" />
+        : <AssistantDock mode="ca" clientId={c.id} clientName={c.name} demo={isDemo} bottomOffset="3.4rem" />)}
     </div>
   )
 }

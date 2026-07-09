@@ -107,17 +107,29 @@ export default function SpreadsheetGrid<T>({
     try { await navigator.clipboard.writeText(lines.join("\n")); setCopied(stats.count); setTimeout(() => setCopied(0), 1500) } catch { /* clipboard blocked */ }
   }, [r0, r1, c0, c1, rows, columns, nRows, stats.count])
 
+  // Excel / Tally-style keyboard model. (Tally's data-ENTRY chords — Alt+C create,
+  // Ctrl+A accept — don't map to a read-only grid; its navigation is Excel's, below.)
+  const PAGE = 15
   const onKeyDown = (e: React.KeyboardEvent) => {
     const meta = e.ctrlKey || e.metaKey
-    if (meta && (e.key === "c" || e.key === "C")) { e.preventDefault(); copySelection(); return }
+    const k = e.key
+    // ── block-selection + clipboard shortcuts ──
+    if (meta && (k === "c" || k === "C")) { e.preventDefault(); copySelection(); return }
+    if (meta && (k === "a" || k === "A")) { e.preventDefault(); setAnchor({ r: 0, c: 0 }); setActive({ r: nRows - 1, c: nCols - 1 }); return } // select all
+    if (k === "Escape") { e.preventDefault(); setAnchor({ ...active }); return }                                                                 // collapse to active cell
+    if (k === " " && e.shiftKey && !meta) { e.preventDefault(); setAnchor({ r: r0, c: 0 }); setActive({ r: r1, c: nCols - 1 }); return }          // Shift+Space → select row(s)
+    if (k === " " && meta) { e.preventDefault(); setAnchor({ r: 0, c: c0 }); setActive({ r: nRows - 1, c: c1 }); return }                         // Ctrl+Space → select column(s)
+    // ── navigation (Shift extends the selection) ──
     let { r, c } = active
-    switch (e.key) {
+    switch (k) {
       case "ArrowUp": r = meta ? 0 : r - 1; break
       case "ArrowDown": r = meta ? nRows - 1 : r + 1; break
       case "ArrowLeft": c = meta ? 0 : c - 1; break
       case "ArrowRight": c = meta ? nCols - 1 : c + 1; break
-      case "Home": c = 0; if (meta) r = 0; break
-      case "End": c = nCols - 1; if (meta) r = nRows - 1; break
+      case "PageUp": r = Math.max(0, r - PAGE); break
+      case "PageDown": r = Math.min(nRows - 1, r + PAGE); break
+      case "Home": c = 0; if (meta) r = 0; break            // Ctrl+Home → A1
+      case "End": c = nCols - 1; if (meta) r = nRows - 1; break // Ctrl+End → last cell
       case "Tab": { e.preventDefault(); c += e.shiftKey ? -1 : 1; if (c < 0) { c = nCols - 1; r-- } if (c >= nCols) { c = 0; r++ } select(r, c, false); return }
       case "Enter": { e.preventDefault(); r += e.shiftKey ? -1 : 1; select(r, c, false); return }
       default: return
@@ -221,7 +233,7 @@ export default function SpreadsheetGrid<T>({
         {copied > 0 ? (
           <span className="flex items-center gap-1 font-medium text-emerald-700"><Check className="h-3 w-3" /> Copied {copied} cell{copied === 1 ? "" : "s"}</span>
         ) : (
-          <span className="text-gray-400">Click a cell · drag or Shift-click to select · ⌘/Ctrl+C to copy</span>
+          <span className="truncate text-gray-400">Arrows move · Shift+arrows / drag select · ⌘/Ctrl+A all · Shift+Space row · ⌘/Ctrl+Space col · ⌘/Ctrl+C copy · sort/filter on headers</span>
         )}
         <div className="ml-auto flex items-center gap-4 tabular-nums">
           <span>Count: <b className="font-semibold text-gray-700">{stats.count}</b></span>

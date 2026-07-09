@@ -80,5 +80,20 @@ export const DEMO_CLIENT_DETAIL: CaClientDetail = {
     { buyerGstin: "07AAECS3311M1Z4", invoiceNo: "VS/9820", date: "22-04-2026", period: "Apr 2026", placeOfSupply: "Delhi", taxable: 512000, igst: 92160, cgst: 0, sgst: 0, tax: 92160, invoiceValue: 604160 },
     { buyerGstin: "33AAKCR8899L1Z0", invoiceNo: "VS/9805", date: "16-04-2026", period: "Apr 2026", placeOfSupply: "Tamil Nadu", taxable: 205000, igst: 36900, cgst: 0, sgst: 0, tax: 36900, invoiceValue: 241900 },
   ],
+  returns: [
+    { period: "May 2026", fy: "2026-27", gstr1Filed: false, outwardTaxable: 1240000, outputTax: 223200, gstr3bFiled: false, claimedItc: 0, itcAvailable: 178000, docs: 42 },
+    { period: "Apr 2026", fy: "2026-27", gstr1Filed: true, outwardTaxable: 1180000, outputTax: 212400, gstr3bFiled: false, claimedItc: 0, itcAvailable: 165000, docs: 39 },
+    { period: "Mar 2026", fy: "2025-26", gstr1Filed: true, outwardTaxable: 1320000, outputTax: 237600, gstr3bFiled: true, claimedItc: 198000, itcAvailable: 201000, docs: 45 },
+    { period: "Feb 2026", fy: "2025-26", gstr1Filed: true, outwardTaxable: 1090000, outputTax: 196200, gstr3bFiled: true, claimedItc: 176000, itcAvailable: 176000, docs: 37 },
+    { period: "Jan 2026", fy: "2025-26", gstr1Filed: true, outwardTaxable: 1420000, outputTax: 255600, gstr3bFiled: true, claimedItc: 214000, itcAvailable: 214000, docs: 48 },
+    { period: "Dec 2025", fy: "2025-26", gstr1Filed: true, outwardTaxable: 1260000, outputTax: 226800, gstr3bFiled: true, claimedItc: 189000, itcAvailable: 189000, docs: 41 },
+  ],
+  live2a: [
+    { supplier: "Ashok Industrials", gstin: "27AAACA9981J1Z1", invoices: 5, taxable: 210000, tax: 37800, lastFiled: "12-06-2026" },
+    { supplier: "Everest Chemicals", gstin: "27AABCE7781M1Z0", invoices: 3, taxable: 118000, tax: 21240, lastFiled: "11-06-2026" },
+    { supplier: "Pioneer Rubber", gstin: "27AADCP4456K1Z7", invoices: 2, taxable: 88000, tax: 15840, lastFiled: "10-06-2026" },
+    { supplier: "Meghna Papers", gstin: "19AAECM3312F1ZD", invoices: 1, taxable: 54000, tax: 9720, lastFiled: "09-06-2026" },
+    { supplier: "Sunrise Metals Pvt Ltd", gstin: "27AAECS4471K1Z2", invoices: 2, taxable: 156000, tax: 28080, lastFiled: "08-06-2026" },
+  ],
   lastRun: "2026-06-18T03:12:00Z",
 }

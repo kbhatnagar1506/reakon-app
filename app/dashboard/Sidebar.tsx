@@ -148,10 +148,10 @@ export default function Sidebar({ user, basePath = "/dashboard", demo = false }:
             <div className="px-3 pb-1">
               <Link
                 href="/workspace"
-                className="flex items-center justify-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2.5 text-sm font-semibold text-emerald-300 transition-all hover:bg-emerald-500/20 hover:text-emerald-100"
+                className="flex items-center justify-center gap-2 rounded-xl border border-white/25 bg-white/5 px-3 py-2.5 text-sm font-semibold text-white transition-all hover:bg-white/10 hover:border-white/40"
               >
                 <Table2 className="h-4 w-4 flex-shrink-0" />
-                Switch to Excel view
+                Reakon Sheets
               </Link>
             </div>
           )}

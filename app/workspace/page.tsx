@@ -4,7 +4,7 @@
 
 export const runtime = "nodejs"
 export const dynamic = "force-dynamic"
-export const metadata = { title: "Excel View" }
+export const metadata = { title: "Reakon Sheets" }
 
 import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
@@ -27,6 +27,6 @@ export default async function WorkspacePage() {
   const detail = await getOwnerWorkspace(session.user_id)
   if (!detail) redirect("/dashboard")
 
-  // Owner variant: back to the dashboard, no CA assistant dock.
-  return <CaClientDetailView detail={detail} isDemo={false} backHref="/dashboard" backLabel="Dashboard" showAssistant={false} />
+  // Owner variant: back to the dashboard, Reakon AI answers about the owner's own data.
+  return <CaClientDetailView detail={detail} isDemo={false} backHref="/dashboard" backLabel="Dashboard" assistantMode="owner" />
 }
