@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useState } from "react"
-import { FileText, Image, X, Loader2, Download, Sparkles } from "lucide-react"
+import { FileText, Image, X, Loader2, Download } from "lucide-react"
 
 type Doc = {
   id: string
@@ -160,7 +160,7 @@ export default function DocumentsSection() {
                   title="Extract content"
                   className="text-xs text-gray-500 hover:text-gray-900 px-2 py-1 rounded-md hover:bg-gray-100 transition-colors flex items-center gap-1 cursor-pointer"
                 >
-                  <Sparkles className="w-3.5 h-3.5" />
+                  <img src="/reakon-ai-mark.png" alt="" className="w-3.5 h-3.5 object-contain" />
                   Extract
                 </button>
               </div>

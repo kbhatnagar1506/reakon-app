@@ -10,7 +10,7 @@
 
 import { useMemo, useState } from "react"
 import {
-  Sparkles, Search, Copy, Check, X, ExternalLink, Download, SlidersHorizontal,
+  Search, Copy, Check, X, ExternalLink, Download, SlidersHorizontal,
   AlertTriangle, CheckCircle2, Clock, Users, ShieldCheck, ChevronRight, ArrowUpDown,
   ArrowUp, ArrowDown, Gift, FileSpreadsheet,
 } from "lucide-react"
@@ -273,14 +273,14 @@ export default function CaConsoleView({ clients, ca, isDemo, pending = [] }: { c
 
         {/* AI insight */}
         <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-emerald-100 bg-emerald-50/60 px-4 py-2.5">
-          <Sparkles className="mt-0.5 h-4 w-4 flex-shrink-0 text-emerald-600" />
+          <img src="/reakon-ai-mark.png" alt="" className="mt-0.5 h-4 w-4 flex-shrink-0 object-contain" />
           <p className="text-sm text-emerald-900">{insight}</p>
         </div>
 
         {/* command bar */}
         <div className="mb-3 flex flex-col gap-2.5">
           <div className="flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-3.5 py-2.5 shadow-sm focus-within:border-gray-400">
-            <Sparkles className="h-4 w-4 flex-shrink-0 text-emerald-500" />
+            <img src="/reakon-ai-mark.png" alt="" className="h-4 w-4 flex-shrink-0 object-contain" />
             <input
               value={query}
               onChange={(e) => { setQuery(e.target.value); setQuick(null) }}

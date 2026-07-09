@@ -11,6 +11,10 @@ import { getImsInbox, actionableImsItems } from "@/lib/gst/ims"
 import { getReconciliation, type ReconFinding } from "@/lib/gst/reconcile"
 import { getDeadlines } from "@/lib/gst/deadlines"
 import { getCreditData } from "@/lib/gst/invoices"
+import { getVendors } from "@/lib/gst/vendors"
+import { getUnclaimedItc } from "@/lib/gst/unclaimed"
+import { getGstr1Invoices } from "@/lib/gst/returns"
+import { getUserDocuments } from "@/lib/documents"
 import crypto from "crypto"
 
 export interface CaInfo {
@@ -309,6 +313,32 @@ export interface CaClientInvoiceRow {
 export interface CaDeadlineRow { kind: string; title: string; subtitle: string; due: string; daysLeft: number; amount: number | null; urgency: string }
 export interface CaImsRow { supplier: string; gstin: string; docNumber: string; date: string; tax: number; section: string; deadline: string | null; pastCutoff: boolean }
 export interface CaRegisterRow { supplier: string; gstin: string; invoiceNo: string; date: string; period: string; taxable: number; tax: number; itcAvailable: boolean }
+// who's causing the exceptions — supplier rollup
+export interface CaVendorRow {
+  name: string; gstin: string; invoices: number; totalTax: number
+  atRiskTax: number; blockedTax: number; unbooked: number; matched: number
+  status: "at_risk" | "blocked" | "unbooked_only" | "ok"; statusLabel: string; lastActivity: string
+}
+// what to claim — the ITC ledger, one line per bucket
+export interface CaItcRow {
+  category: string; amount: number; count: number | null; note: string
+  tone: "claimable" | "recoverable" | "at_risk" | "blocked" | "lost" | "neutral"
+}
+// the taxpayer's own books (purchase side of the two-sided truth)
+export interface CaPurchaseRow {
+  vendor: string; gstin: string; invoiceNo: string; date: string; docType: string
+  taxable: number; tax: number; itcScenario: string; itcAmount: number
+}
+// reference — every source document / invoice on file
+export interface CaDocumentRow {
+  fileName: string; docType: string; direction: string; party: string
+  invoiceNo: string; date: string; amount: number; source: string; status: string; uploaded: string
+}
+// reference — the client's output tax invoices (GSTR-1 outward B2B sales)
+export interface CaSalesRow {
+  buyerGstin: string; invoiceNo: string; date: string; period: string; placeOfSupply: string
+  taxable: number; igst: number; cgst: number; sgst: number; tax: number; invoiceValue: number
+}
 
 export interface CaClientDetail {
   client: { id: string; name: string; gstin: string; state: string }
@@ -317,10 +347,15 @@ export interface CaClientDetail {
     matched: number; needsAttention: number; review: number; unbooked: number
     reconciledPct: number; nextDeadline: string; nextDeadlineDays: number
   }
-  rows: CaClientInvoiceRow[]      // reconciliation exceptions register
-  deadlines: CaDeadlineRow[]      // filing / 16(4) / 180-day / IMS
-  ims: CaImsRow[]                 // pending IMS invoices
-  register: CaRegisterRow[]       // the 2B purchase register (all invoices)
+  rows: CaClientInvoiceRow[]      // 1. Reconciliation — what needs attention
+  vendors: CaVendorRow[]          // 2. Vendors — who's causing it
+  itcSummary: CaItcRow[]          // 3. ITC Summary — what to claim
+  register: CaRegisterRow[]       // 4. 2B Register — the GST-portal side of truth
+  purchaseRegister: CaPurchaseRow[] // 5. Purchase Register — the taxpayer's books side
+  ims: CaImsRow[]                 // 6. IMS — mandatory actions
+  deadlines: CaDeadlineRow[]      // 7. Deadlines — time pressure
+  documents: CaDocumentRow[]      // 8. Documents — reference (uploaded source files)
+  salesInvoices: CaSalesRow[]     // 9. Output Invoices — the client's output tax invoices (GSTR-1 outward B2B)
   lastRun: string | null
 }
 
@@ -360,7 +395,7 @@ export async function getCaClientDetail(caUserId: string, clientUserId: string):
     if (error) { if (isMissingTable(error)) return null; throw error }
     if (!link) return null   // not this CA's client → 403/404
 
-    const [{ data: user }, { data: cred }, recon, verdict, dl, ims, credit] = await Promise.all([
+    const [{ data: user }, { data: cred }, recon, verdict, dl, ims, credit, vendorsView, unclaimed, docs, salesRaw] = await Promise.all([
       supabase.from("users").select("name").eq("id", clientUserId).maybeSingle(),
       supabase.from("gst_credentials").select("gstin").eq("user_id", clientUserId).maybeSingle(),
       getReconciliation(clientUserId).catch(() => null),
@@ -368,6 +403,10 @@ export async function getCaClientDetail(caUserId: string, clientUserId: string):
       getDeadlines(clientUserId).catch(() => null),
       getImsInbox(clientUserId).catch(() => null),
       getCreditData(clientUserId).catch(() => null),
+      getVendors(clientUserId).catch(() => null),
+      getUnclaimedItc(clientUserId).catch(() => null),
+      getUserDocuments(clientUserId).catch(() => []),
+      getGstr1Invoices(clientUserId).catch(() => []),
     ])
     const gstin = (cred?.gstin as string) || (recon?.gstin as string) || ""
 
@@ -395,6 +434,65 @@ export async function getCaClientDetail(caUserId: string, clientUserId: string):
       taxable: Math.round(i.taxable || 0), tax: Math.round(i.totalTax || 0), itcAvailable: !!i.itcAvailable,
     }))
 
+    // 2. Vendors — who's causing the exceptions.
+    const VENDOR_STATUS_LABEL: Record<string, string> = { at_risk: "At risk", blocked: "Blocked 17(5)", unbooked_only: "Unbooked only", ok: "Reconciled" }
+    const vendors: CaVendorRow[] = (vendorsView?.vendors ?? []).map((v) => ({
+      name: v.name, gstin: v.gstin || "—", invoices: v.invoiceCount, totalTax: Math.round(v.totalTax),
+      atRiskTax: Math.round(v.atRiskTax), blockedTax: Math.round(v.blockedTax),
+      unbooked: v.unbookedCount, matched: v.matchedCount,
+      status: v.status, statusLabel: VENDOR_STATUS_LABEL[v.status] ?? v.status, lastActivity: v.lastActivity || "—",
+    }))
+
+    // 3. ITC Summary — the claim ledger, one line per bucket (reads top→bottom like a P&L).
+    const gross = Math.round(verdict?.breakdown.grossAvailable ?? 0)
+    const blocked = Math.round(verdict?.breakdown.blockedInPortal ?? 0)
+    const flaggedUnavail = Math.round(verdict?.breakdown.itcUnavailable ?? 0)
+    const eligibleAmt = Math.round(verdict?.eligible ?? 0)
+    const itcSummary: CaItcRow[] = []
+    if (verdict || unclaimed) {
+      itcSummary.push({ category: "Available in 2B / 2A", amount: gross, count: null, note: "Gross input credit reflected on the portal.", tone: "neutral" })
+      if (blocked > 0) itcSummary.push({ category: "Less: Blocked — Section 17(5)", amount: -blocked, count: null, note: "Ineligible by law (motor vehicles, personal use, etc.).", tone: "blocked" })
+      itcSummary.push({ category: "Eligible to claim", amount: eligibleAmt, count: null, note: "Net of 17(5) and reversals — the honest claimable figure.", tone: "claimable" })
+      for (const b of unclaimed?.buckets ?? []) itcSummary.push({ category: b.label, amount: Math.round(b.amount), count: b.count, note: b.detail, tone: "recoverable" })
+      if (unclaimed?.atRisk) itcSummary.push({ category: unclaimed.atRisk.label, amount: Math.round(unclaimed.atRisk.amount), count: unclaimed.atRisk.count, note: unclaimed.atRisk.detail, tone: "at_risk" })
+      if ((unclaimed?.lost ?? 0) > 0) itcSummary.push({ category: "Lost / time-barred", amount: Math.round(unclaimed?.lost ?? 0), count: null, note: "Past the Section 16(4) deadline — no longer claimable.", tone: "lost" })
+      if (flaggedUnavail > 0) itcSummary.push({ category: "GSTN-flagged ineligible", amount: flaggedUnavail, count: null, note: "Marked ineligible by the portal (informational).", tone: "neutral" })
+    }
+
+    // 5. Purchase Register — the taxpayer's own books (every captured purchase bill).
+    const purchaseRegister: CaPurchaseRow[] = (docs ?? [])
+      .filter((d) => d.extraction && d.extraction.direction !== "sales")
+      .map((d) => {
+        const e = d.extraction!
+        const tax = Math.round((e.cgst_amount ?? 0) + (e.sgst_amount ?? 0) + (e.igst_amount ?? 0) + (e.cess_amount ?? 0))
+        return {
+          vendor: e.vendor_name || d.original_filename || "—", gstin: e.vendor_gstin || "—",
+          invoiceNo: e.invoice_number || "—", date: e.invoice_date || "—", docType: e.document_type || "invoice",
+          taxable: Math.round(e.taxable_amount ?? 0), tax,
+          itcScenario: e.itc_scenario || (e.itc_blocked ? "blocked" : "claimable"), itcAmount: Math.round(e.itc_amount ?? 0),
+        }
+      })
+
+    // 8. Documents — reference: every source file on record (uploaded bills + sales docs).
+    const documents: CaDocumentRow[] = (docs ?? []).map((d) => {
+      const e = d.extraction
+      const dir = e?.direction ?? "unknown"
+      const party = dir === "sales" ? e?.buyer_name || "—" : e?.vendor_name || "—"
+      return {
+        fileName: d.original_filename || "(unnamed)", docType: e?.document_type || "—", direction: dir, party,
+        invoiceNo: e?.invoice_number || "—", date: e?.invoice_date || "—", amount: Math.round(e?.total_amount ?? 0),
+        source: d.source || "—", status: e?.status || "pending", uploaded: d.created_at ? d.created_at.slice(0, 10) : "—",
+      }
+    })
+
+    // 9. Output Invoices — the client's output tax invoices (GSTR-1 outward B2B).
+    const salesInvoices: CaSalesRow[] = (salesRaw ?? []).map((s) => ({
+      buyerGstin: s.buyerGstin || "—", invoiceNo: s.invoiceNo || "—", date: s.invoiceDate || "—",
+      period: s.periodLabel || "", placeOfSupply: s.placeOfSupply || "—",
+      taxable: Math.round(s.taxable), igst: Math.round(s.igst), cgst: Math.round(s.cgst), sgst: Math.round(s.sgst),
+      tax: Math.round(s.totalTax), invoiceValue: Math.round(s.invoiceValue),
+    }))
+
     return {
       client: { id: clientUserId, name: (user?.name as string) || gstin || "Client", gstin: gstin || "—", state: stateFromGstin(gstin) },
       summary: {
@@ -410,9 +508,14 @@ export async function getCaClientDetail(caUserId: string, clientUserId: string):
         nextDeadlineDays: verdict?.nearestDeadline?.daysLeft ?? 999,
       },
       rows,
-      deadlines,
-      ims: imsRows,
+      vendors,
+      itcSummary,
       register,
+      purchaseRegister,
+      ims: imsRows,
+      deadlines,
+      documents,
+      salesInvoices,
       lastRun: recon?.lastRun ?? null,
     }
   } catch (e) {

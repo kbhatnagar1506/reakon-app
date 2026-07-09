@@ -2,14 +2,18 @@
 
 // A CA's workspace for ONE client — their full GST picture as an actual spreadsheet:
 // row-number gutter, column letters, gridlines, blank filler rows, and worksheet tabs
-// (Reconciliation / Deadlines / IMS / 2B Register) along the bottom, Excel-style.
+// along the bottom, Excel-style. Tabs read as a narrative: what needs attention
+// (Reconciliation) → who's causing it (Vendors) → what to claim (ITC Summary) → the
+// two sides of truth (2B Register + Purchase Register) → mandatory actions (IMS) →
+// time pressure (Deadlines) → reference (Documents).
 // Data: lib/ca/portal getCaClientDetail (real, auth-gated) or the demo set.
 
 import { useMemo, useState } from "react"
 import { ArrowLeft, Search, Download, AlertTriangle, Clock, ShieldCheck, Inbox, GitCompareArrows, X } from "lucide-react"
 import Link from "next/link"
-import type { CaClientDetail, CaClientInvoiceRow, CaDeadlineRow, CaImsRow, CaRegisterRow } from "@/lib/ca/portal"
+import type { CaClientDetail, CaClientInvoiceRow, CaDeadlineRow, CaImsRow, CaRegisterRow, CaVendorRow, CaItcRow, CaPurchaseRow, CaDocumentRow, CaSalesRow } from "@/lib/ca/portal"
 import AssistantDock from "@/app/_components/AssistantDock"
+import SpreadsheetGrid, { type SheetColumn } from "./SpreadsheetGrid"
 
 function inr(n: number | null | undefined): string { return "₹" + Math.round(Number(n) || 0).toLocaleString("en-IN") }
 function inrC(n: number): string {
@@ -30,60 +34,21 @@ const BUCKET: Record<string, string> = {
   review: "bg-blue-100 text-blue-700", unbooked: "bg-slate-200 text-slate-600", duplicate: "bg-gray-200 text-gray-500",
 }
 
-type TabKey = "exceptions" | "deadlines" | "ims" | "register"
-type Align = "left" | "right" | "center"
-interface Col<T> { label: string; align?: Align; w?: string; render: (r: T) => React.ReactNode }
-
-const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ".split("")
-
-// One spreadsheet grid: column letters + header labels + numbered rows + gridlines +
-// blank filler rows so it reads like a real sheet. `rowRef` makes each row clickable
-// as a Reakon-AI reference (via data-ai-ref, captured by the AssistantDock).
-function Grid<T>({ columns, rows, minRows = 16, rowRef }: { columns: Col<T>[]; rows: T[]; minRows?: number; rowRef?: (r: T) => string }) {
-  const pad = Math.max(0, minRows - rows.length)
-  const cellBase = "border border-gray-200 px-2.5 py-[5px] whitespace-nowrap text-[12.5px] text-gray-800 group-hover:bg-[#f3f9f4]"
-  const gutter = "sticky left-0 z-10 w-9 min-w-9 border border-gray-300 bg-[#f7f7f7] text-center text-[11px] leading-5 text-gray-400 tabular-nums group-hover:bg-[#eaf3ea]"
-  const alignCls = (a?: Align) => (a === "right" ? "text-right tabular-nums" : a === "center" ? "text-center" : "text-left")
-  return (
-    <div className="overflow-auto" style={{ maxHeight: "calc(100vh - 300px)" }}>
-      <table className="w-full min-w-max border-collapse">
-        <thead className="sticky top-0 z-20">
-          <tr>
-            <th className="sticky left-0 z-30 w-9 min-w-9 border border-gray-300 bg-[#eef0ee]" />
-            {columns.map((c, i) => (
-              <th key={i} className="border border-gray-300 bg-[#eef0ee] px-2 py-[2px] text-center text-[10px] font-normal text-gray-400" style={{ minWidth: c.w }}>{LETTERS[i]}</th>
-            ))}
-          </tr>
-          <tr>
-            <th className="sticky left-0 z-30 w-9 min-w-9 border border-gray-300 bg-[#e9f2ea]" />
-            {columns.map((c, i) => (
-              <th key={i} className={`border border-gray-300 bg-[#eef5ee] px-2.5 py-[6px] text-[11px] font-semibold uppercase tracking-wide text-gray-600 ${alignCls(c.align)}`} style={{ minWidth: c.w }}>{c.label}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, ri) => (
-            <tr
-              key={ri}
-              className={`group ${rowRef ? "cursor-pointer" : ""}`}
-              {...(rowRef ? { "data-ai-ref": rowRef(r), title: "Click to reference this row in Reakon AI" } : {})}
-            >
-              <td className={gutter}>{ri + 1}</td>
-              {columns.map((c, ci) => <td key={ci} className={`${cellBase} ${alignCls(c.align)}`} style={{ minWidth: c.w }}>{c.render(r)}</td>)}
-            </tr>
-          ))}
-          {Array.from({ length: pad }).map((_, ri) => (
-            <tr key={`p${ri}`} className="group">
-              <td className={gutter}>{rows.length + ri + 1}</td>
-              {columns.map((_, ci) => <td key={ci} className="border border-gray-200 px-2.5 py-[5px] group-hover:bg-[#f3f9f4]">&nbsp;</td>)}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  )
+const VENDOR_TONE: Record<string, string> = {
+  at_risk: "bg-red-100 text-red-700", blocked: "bg-slate-200 text-slate-600",
+  unbooked_only: "bg-amber-100 text-amber-700", ok: "bg-emerald-100 text-emerald-700",
 }
+const ITC_TONE: Record<string, string> = {
+  claimable: "text-emerald-700 font-semibold", recoverable: "text-blue-700 font-medium",
+  at_risk: "text-red-600 font-medium", blocked: "text-slate-500", lost: "text-gray-400 line-through", neutral: "text-gray-800",
+}
+const SCENARIO_LABEL: Record<string, string> = {
+  claimable: "Claimable", claimable_pending_connector: "Claimable — pending 2B",
+  blocked: "Blocked — 17(5)", ineligible: "Ineligible", pending: "Pending review",
+}
+function scenarioLabel(s: string): string { return SCENARIO_LABEL[s] ?? s.replace(/_/g, " ") }
 
+type TabKey = "exceptions" | "vendors" | "itc" | "register" | "purchase" | "ims" | "deadlines" | "documents" | "sales"
 export default function CaClientDetailView({ detail, isDemo }: { detail: CaClientDetail; isDemo: boolean }) {
   const [tab, setTab] = useState<TabKey>("exceptions")
   const [q, setQ] = useState("")
@@ -95,70 +60,137 @@ export default function CaClientDetailView({ detail, isDemo }: { detail: CaClien
 
   const TABS: { key: TabKey; label: string; count: number }[] = [
     { key: "exceptions", label: "Reconciliation", count: detail.rows.length },
-    { key: "deadlines", label: "Deadlines", count: detail.deadlines.length },
-    { key: "ims", label: "IMS", count: detail.ims.length },
+    { key: "vendors", label: "Vendors", count: detail.vendors.length },
+    { key: "itc", label: "ITC Summary", count: detail.itcSummary.length },
     { key: "register", label: "2B Register", count: detail.register.length },
+    { key: "purchase", label: "Purchase Register", count: detail.purchaseRegister.length },
+    { key: "ims", label: "IMS", count: detail.ims.length },
+    { key: "deadlines", label: "Deadlines", count: detail.deadlines.length },
+    { key: "documents", label: "Documents", count: detail.documents.length },
+    { key: "sales", label: "Output Invoices", count: detail.salesInvoices.length },
   ]
   const t = (v: string) => v.toLowerCase().includes(q.trim().toLowerCase())
   const exRows = useMemo(() => detail.rows.filter((r) => !q || t(r.vendor + r.gstin + r.invoiceNo + r.statusLabel)), [detail.rows, q]) // eslint-disable-line
   const dlRows = useMemo(() => detail.deadlines.filter((r) => !q || t(r.title + r.subtitle)), [detail.deadlines, q]) // eslint-disable-line
   const imsRows = useMemo(() => detail.ims.filter((r) => !q || t(r.supplier + r.gstin + r.docNumber)), [detail.ims, q]) // eslint-disable-line
   const regRows = useMemo(() => detail.register.filter((r) => !q || t(r.supplier + r.gstin + r.invoiceNo + r.period)), [detail.register, q]) // eslint-disable-line
+  const vendRows = useMemo(() => detail.vendors.filter((r) => !q || t(r.name + r.gstin + r.statusLabel)), [detail.vendors, q]) // eslint-disable-line
+  const itcRows = useMemo(() => detail.itcSummary.filter((r) => !q || t(r.category + r.note)), [detail.itcSummary, q]) // eslint-disable-line
+  const purRows = useMemo(() => detail.purchaseRegister.filter((r) => !q || t(r.vendor + r.gstin + r.invoiceNo + r.docType)), [detail.purchaseRegister, q]) // eslint-disable-line
+  const docRows = useMemo(() => detail.documents.filter((r) => !q || t(r.fileName + r.party + r.invoiceNo + r.docType + r.direction)), [detail.documents, q]) // eslint-disable-line
+  const salesRows = useMemo(() => detail.salesInvoices.filter((r) => !q || t(r.buyerGstin + r.invoiceNo + r.period + r.placeOfSupply)), [detail.salesInvoices, q]) // eslint-disable-line
 
-  const exCols: Col<CaClientInvoiceRow>[] = [
-    { label: "Status", w: "104px", render: (r) => <span className={`inline-flex rounded px-1.5 py-0.5 text-[11px] font-medium ${BUCKET[r.bucket] ?? BUCKET.review}`}>{r.statusLabel}</span> },
-    { label: "Vendor", w: "220px", render: (r) => <div><div className="font-medium text-gray-900">{r.vendor}</div><div className="font-mono text-[10px] text-gray-400">{r.gstin}</div></div> },
-    { label: "Invoice", w: "120px", render: (r) => <span className="font-mono text-[11px] text-gray-600">{r.invoiceNo}</span> },
-    { label: "Date", w: "88px", render: (r) => <span className="text-gray-500">{fmtDate(r.date)}</span> },
-    { label: "Taxable", align: "right", w: "96px", render: (r) => (r.taxable != null ? inr(r.taxable) : "—") },
-    { label: "Tax at stake", align: "right", w: "104px", render: (r) => <span className={`font-medium ${r.bucket === "at_risk" ? "text-red-600" : "text-gray-800"}`}>{inr(r.tax)}</span> },
-    { label: "Src", align: "center", w: "48px", render: (r) => <span className="text-gray-400">{r.source}</span> },
-    { label: "Why", w: "340px", render: (r) => <span className="text-[11.5px] text-gray-500" style={{ whiteSpace: "normal" }}>{r.reasoning}</span> },
+  const exCols: SheetColumn<CaClientInvoiceRow>[] = [
+    { key: "status", label: "Status", width: 112, freeze: true, get: (r) => r.statusLabel, render: (r) => <span className={`inline-flex rounded px-1.5 py-0.5 text-[11px] font-medium ${BUCKET[r.bucket] ?? BUCKET.review}`}>{r.statusLabel}</span> },
+    { key: "vendor", label: "Vendor", width: 210, freeze: true, get: (r) => r.vendor, render: (r) => <div className="leading-tight"><div className="truncate font-medium text-gray-900">{r.vendor}</div><div className="truncate font-mono text-[10px] text-gray-400">{r.gstin}</div></div> },
+    { key: "invoice", label: "Invoice", width: 128, get: (r) => r.invoiceNo, render: (r) => <span className="font-mono text-[11px] text-gray-600">{r.invoiceNo}</span> },
+    { key: "date", label: "Date", width: 96, get: (r) => r.date, render: (r) => <span className="text-gray-500">{fmtDate(r.date)}</span> },
+    { key: "taxable", label: "Taxable", align: "right", width: 108, num: true, get: (r) => Number(r.taxable ?? 0), render: (r) => (r.taxable != null ? inr(r.taxable) : "—") },
+    { key: "tax", label: "Tax at stake", align: "right", width: 120, num: true, get: (r) => r.tax, render: (r) => <span className={`font-medium ${r.bucket === "at_risk" ? "text-red-600" : "text-gray-800"}`}>{inr(r.tax)}</span> },
+    { key: "src", label: "Src", align: "center", width: 56, get: (r) => r.source, render: (r) => <span className="text-gray-400">{r.source}</span> },
+    { key: "why", label: "Why", width: 360, get: (r) => r.reasoning, render: (r) => <span className="text-[11.5px] text-gray-500">{r.reasoning}</span> },
   ]
-  const dlCols: Col<CaDeadlineRow>[] = [
-    { label: "Deadline", w: "360px", render: (r) => <div style={{ whiteSpace: "normal" }}><div className="font-medium text-gray-900">{r.title}</div><div className="text-[11px] text-gray-500">{r.subtitle}</div></div> },
-    { label: "Due", w: "96px", render: (r) => <span className="text-gray-500">{fmtDate(r.due)}</span> },
-    { label: "When", w: "96px", render: (r) => <span className={daysTone(r.daysLeft)}>{daysText(r.daysLeft)}</span> },
-    { label: "Amount", align: "right", w: "104px", render: (r) => (r.amount ? inr(r.amount) : "—") },
+  const dlCols: SheetColumn<CaDeadlineRow>[] = [
+    { key: "deadline", label: "Deadline", width: 320, freeze: true, get: (r) => r.title, render: (r) => <div className="leading-tight"><div className="font-medium text-gray-900">{r.title}</div><div className="text-[11px] text-gray-500">{r.subtitle}</div></div> },
+    { key: "due", label: "Due", width: 100, get: (r) => r.due, render: (r) => <span className="text-gray-500">{fmtDate(r.due)}</span> },
+    { key: "when", label: "When", width: 104, get: (r) => r.daysLeft, render: (r) => <span className={daysTone(r.daysLeft)}>{daysText(r.daysLeft)}</span> },
+    { key: "amount", label: "Amount", align: "right", width: 120, num: true, get: (r) => Number(r.amount ?? 0), render: (r) => (r.amount ? inr(r.amount) : "—") },
   ]
-  const imsCols: Col<CaImsRow>[] = [
-    { label: "Supplier", w: "220px", render: (r) => <div><div className="font-medium text-gray-900">{r.supplier}</div><div className="font-mono text-[10px] text-gray-400">{r.gstin}</div></div> },
-    { label: "Doc", w: "120px", render: (r) => <span className="font-mono text-[11px] text-gray-600">{r.docNumber}</span> },
-    { label: "Date", w: "88px", render: (r) => <span className="text-gray-500">{fmtDate(r.date)}</span> },
-    { label: "Tax", align: "right", w: "96px", render: (r) => inr(r.tax) },
-    { label: "Section", align: "center", w: "80px", render: (r) => <span className="uppercase text-gray-500">{r.section}</span> },
-    { label: "Cutoff", w: "104px", render: (r) => <span className={r.pastCutoff ? "font-medium text-red-600" : "text-gray-500"}>{r.pastCutoff ? "past cutoff" : fmtDate(r.deadline)}</span> },
+  const imsCols: SheetColumn<CaImsRow>[] = [
+    { key: "supplier", label: "Supplier", width: 210, freeze: true, get: (r) => r.supplier, render: (r) => <div className="leading-tight"><div className="truncate font-medium text-gray-900">{r.supplier}</div><div className="truncate font-mono text-[10px] text-gray-400">{r.gstin}</div></div> },
+    { key: "doc", label: "Doc", width: 128, get: (r) => r.docNumber, render: (r) => <span className="font-mono text-[11px] text-gray-600">{r.docNumber}</span> },
+    { key: "date", label: "Date", width: 96, get: (r) => r.date, render: (r) => <span className="text-gray-500">{fmtDate(r.date)}</span> },
+    { key: "tax", label: "Tax", align: "right", width: 108, num: true, get: (r) => r.tax, render: (r) => inr(r.tax) },
+    { key: "section", label: "Section", align: "center", width: 92, get: (r) => r.section, render: (r) => <span className="uppercase text-gray-500">{r.section}</span> },
+    { key: "cutoff", label: "Cutoff", width: 112, get: (r) => r.deadline ?? "", render: (r) => <span className={r.pastCutoff ? "font-medium text-red-600" : "text-gray-500"}>{r.pastCutoff ? "past cutoff" : fmtDate(r.deadline)}</span> },
   ]
-  const regCols: Col<CaRegisterRow>[] = [
-    { label: "Supplier", w: "220px", render: (r) => <div><div className="font-medium text-gray-900">{r.supplier}</div><div className="font-mono text-[10px] text-gray-400">{r.gstin}</div></div> },
-    { label: "Invoice", w: "120px", render: (r) => <span className="font-mono text-[11px] text-gray-600">{r.invoiceNo}</span> },
-    { label: "Date", w: "88px", render: (r) => <span className="text-gray-500">{fmtDate(r.date)}</span> },
-    { label: "Period", w: "88px", render: (r) => <span className="text-gray-500">{r.period}</span> },
-    { label: "Taxable", align: "right", w: "104px", render: (r) => inr(r.taxable) },
-    { label: "Tax", align: "right", w: "104px", render: (r) => <span className="font-medium text-gray-900">{inr(r.tax)}</span> },
-    { label: "ITC", align: "center", w: "80px", render: (r) => <span className={r.itcAvailable ? "text-emerald-600" : "text-gray-400"}>{r.itcAvailable ? "available" : "blocked"}</span> },
+  const regCols: SheetColumn<CaRegisterRow>[] = [
+    { key: "supplier", label: "Supplier", width: 210, freeze: true, get: (r) => r.supplier, render: (r) => <div className="leading-tight"><div className="truncate font-medium text-gray-900">{r.supplier}</div><div className="truncate font-mono text-[10px] text-gray-400">{r.gstin}</div></div> },
+    { key: "invoice", label: "Invoice", width: 128, get: (r) => r.invoiceNo, render: (r) => <span className="font-mono text-[11px] text-gray-600">{r.invoiceNo}</span> },
+    { key: "date", label: "Date", width: 96, get: (r) => r.date, render: (r) => <span className="text-gray-500">{fmtDate(r.date)}</span> },
+    { key: "period", label: "Period", width: 96, get: (r) => r.period, render: (r) => <span className="text-gray-500">{r.period}</span> },
+    { key: "taxable", label: "Taxable", align: "right", width: 120, num: true, get: (r) => r.taxable, render: (r) => inr(r.taxable) },
+    { key: "tax", label: "Tax", align: "right", width: 120, num: true, get: (r) => r.tax, render: (r) => <span className="font-medium text-gray-900">{inr(r.tax)}</span> },
+    { key: "itc", label: "ITC", align: "center", width: 92, get: (r) => (r.itcAvailable ? "available" : "blocked"), render: (r) => <span className={r.itcAvailable ? "text-emerald-600" : "text-gray-400"}>{r.itcAvailable ? "available" : "blocked"}</span> },
   ]
-
+  const vendCols: SheetColumn<CaVendorRow>[] = [
+    { key: "vendor", label: "Vendor", width: 220, freeze: true, get: (r) => r.name, render: (r) => <div className="leading-tight"><div className="truncate font-medium text-gray-900">{r.name}</div><div className="truncate font-mono text-[10px] text-gray-400">{r.gstin}</div></div> },
+    { key: "status", label: "Status", width: 128, get: (r) => r.statusLabel, render: (r) => <span className={`inline-flex rounded px-1.5 py-0.5 text-[11px] font-medium ${VENDOR_TONE[r.status] ?? VENDOR_TONE.ok}`}>{r.statusLabel}</span> },
+    { key: "invoices", label: "Invoices", align: "right", width: 88, num: true, get: (r) => r.invoices, render: (r) => r.invoices },
+    { key: "total", label: "Total tax", align: "right", width: 116, num: true, get: (r) => r.totalTax, render: (r) => inr(r.totalTax) },
+    { key: "atrisk", label: "At risk", align: "right", width: 116, num: true, get: (r) => r.atRiskTax, render: (r) => <span className={r.atRiskTax > 0 ? "font-medium text-red-600" : "text-gray-400"}>{r.atRiskTax > 0 ? inr(r.atRiskTax) : "—"}</span> },
+    { key: "blocked", label: "Blocked", align: "right", width: 108, num: true, get: (r) => r.blockedTax, render: (r) => <span className={r.blockedTax > 0 ? "text-slate-500" : "text-gray-300"}>{r.blockedTax > 0 ? inr(r.blockedTax) : "—"}</span> },
+    { key: "unbooked", label: "Unbooked", align: "center", width: 88, num: true, get: (r) => r.unbooked, render: (r) => r.unbooked || "—" },
+    { key: "matched", label: "Matched", align: "center", width: 88, num: true, get: (r) => r.matched, render: (r) => <span className="text-emerald-600">{r.matched || "—"}</span> },
+    { key: "last", label: "Last activity", width: 116, get: (r) => r.lastActivity, render: (r) => <span className="text-gray-500">{r.lastActivity}</span> },
+  ]
+  const itcCols: SheetColumn<CaItcRow>[] = [
+    { key: "category", label: "Category", width: 270, freeze: true, get: (r) => r.category, render: (r) => <span className={`font-medium ${r.tone === "claimable" ? "text-emerald-800" : r.tone === "neutral" ? "text-gray-900" : "text-gray-700"}`}>{r.category}</span> },
+    { key: "amount", label: "Amount", align: "right", width: 140, num: true, get: (r) => r.amount, render: (r) => <span className={ITC_TONE[r.tone] ?? ITC_TONE.neutral}>{r.amount < 0 ? `(${inr(Math.abs(r.amount))})` : inr(r.amount)}</span> },
+    { key: "count", label: "Count", align: "center", width: 80, get: (r) => r.count ?? "", render: (r) => (r.count != null ? r.count : "—") },
+    { key: "note", label: "Note", width: 440, get: (r) => r.note, render: (r) => <span className="text-[11.5px] text-gray-500">{r.note}</span> },
+  ]
+  const purCols: SheetColumn<CaPurchaseRow>[] = [
+    { key: "vendor", label: "Vendor", width: 210, freeze: true, get: (r) => r.vendor, render: (r) => <div className="leading-tight"><div className="truncate font-medium text-gray-900">{r.vendor}</div><div className="truncate font-mono text-[10px] text-gray-400">{r.gstin}</div></div> },
+    { key: "invoice", label: "Invoice", width: 128, get: (r) => r.invoiceNo, render: (r) => <span className="font-mono text-[11px] text-gray-600">{r.invoiceNo}</span> },
+    { key: "date", label: "Date", width: 96, get: (r) => r.date, render: (r) => <span className="text-gray-500">{fmtDate(r.date)}</span> },
+    { key: "type", label: "Type", width: 100, get: (r) => r.docType, render: (r) => <span className="capitalize text-gray-500">{r.docType}</span> },
+    { key: "taxable", label: "Taxable", align: "right", width: 120, num: true, get: (r) => r.taxable, render: (r) => inr(r.taxable) },
+    { key: "tax", label: "Tax", align: "right", width: 110, num: true, get: (r) => r.tax, render: (r) => <span className="font-medium text-gray-900">{inr(r.tax)}</span> },
+    { key: "itcamt", label: "ITC claimable", align: "right", width: 120, num: true, get: (r) => r.itcAmount, render: (r) => <span className={r.itcAmount > 0 ? "text-emerald-700" : "text-gray-400"}>{r.itcAmount > 0 ? inr(r.itcAmount) : "—"}</span> },
+    { key: "scenario", label: "ITC status", width: 190, get: (r) => r.itcScenario, render: (r) => <span className="text-[11px] text-gray-500">{scenarioLabel(r.itcScenario)}</span> },
+  ]
+  const docCols: SheetColumn<CaDocumentRow>[] = [
+    { key: "file", label: "File", width: 210, freeze: true, get: (r) => r.fileName, render: (r) => <span className="block truncate font-medium text-gray-800">{r.fileName}</span> },
+    { key: "type", label: "Type", width: 116, get: (r) => r.docType, render: (r) => <span className="capitalize text-gray-600">{r.docType}</span> },
+    { key: "dir", label: "Direction", align: "center", width: 100, get: (r) => r.direction, render: (r) => <span className={`inline-flex rounded px-1.5 py-0.5 text-[10.5px] font-medium capitalize ${r.direction === "sales" ? "bg-violet-100 text-violet-700" : r.direction === "purchase" ? "bg-sky-100 text-sky-700" : "bg-gray-100 text-gray-500"}`}>{r.direction}</span> },
+    { key: "party", label: "Party", width: 190, get: (r) => r.party, render: (r) => <span className="truncate text-gray-700">{r.party}</span> },
+    { key: "invoice", label: "Invoice", width: 120, get: (r) => r.invoiceNo, render: (r) => <span className="font-mono text-[11px] text-gray-600">{r.invoiceNo}</span> },
+    { key: "date", label: "Date", width: 96, get: (r) => r.date, render: (r) => <span className="text-gray-500">{fmtDate(r.date)}</span> },
+    { key: "amount", label: "Amount", align: "right", width: 120, num: true, get: (r) => r.amount, render: (r) => inr(r.amount) },
+    { key: "source", label: "Source", align: "center", width: 100, get: (r) => r.source, render: (r) => <span className="capitalize text-gray-500">{r.source}</span> },
+    { key: "status", label: "Status", align: "center", width: 96, get: (r) => r.status, render: (r) => <span className={r.status === "done" ? "text-emerald-600" : r.status === "failed" ? "text-red-600" : "text-amber-600"}>{r.status}</span> },
+    { key: "uploaded", label: "Uploaded", width: 104, get: (r) => r.uploaded, render: (r) => <span className="text-gray-400">{fmtDate(r.uploaded)}</span> },
+  ]
+  const salesCols: SheetColumn<CaSalesRow>[] = [
+    { key: "invoice", label: "Invoice", width: 128, freeze: true, get: (r) => r.invoiceNo, render: (r) => <span className="font-mono text-[11px] font-medium text-gray-700">{r.invoiceNo}</span> },
+    { key: "buyer", label: "Buyer GSTIN", width: 168, freeze: true, get: (r) => r.buyerGstin, render: (r) => <span className="font-mono text-[11px] text-gray-600">{r.buyerGstin}</span> },
+    { key: "date", label: "Date", width: 96, get: (r) => r.date, render: (r) => <span className="text-gray-500">{fmtDate(r.date)}</span> },
+    { key: "period", label: "Period", width: 96, get: (r) => r.period, render: (r) => <span className="text-gray-500">{r.period}</span> },
+    { key: "pos", label: "Place of supply", width: 150, get: (r) => r.placeOfSupply, render: (r) => <span className="text-gray-600">{r.placeOfSupply}</span> },
+    { key: "taxable", label: "Taxable", align: "right", width: 120, num: true, get: (r) => r.taxable, render: (r) => inr(r.taxable) },
+    { key: "igst", label: "IGST", align: "right", width: 104, num: true, get: (r) => r.igst, render: (r) => (r.igst ? inr(r.igst) : "—") },
+    { key: "cgst", label: "CGST", align: "right", width: 104, num: true, get: (r) => r.cgst, render: (r) => (r.cgst ? inr(r.cgst) : "—") },
+    { key: "sgst", label: "SGST", align: "right", width: 104, num: true, get: (r) => r.sgst, render: (r) => (r.sgst ? inr(r.sgst) : "—") },
+    { key: "tax", label: "Total tax", align: "right", width: 116, num: true, get: (r) => r.tax, render: (r) => <span className="font-medium text-gray-900">{inr(r.tax)}</span> },
+    { key: "value", label: "Invoice value", align: "right", width: 128, num: true, get: (r) => r.invoiceValue, render: (r) => inr(r.invoiceValue) },
+  ]
   function exportCsv() {
     const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`
     let head: string[] = [], lines: string[] = []
     if (tab === "exceptions") { head = ["Status", "Vendor", "GSTIN", "Invoice", "Date", "Taxable", "Tax", "Source", "Why"]; lines = exRows.map((r) => [r.statusLabel, r.vendor, r.gstin, r.invoiceNo, r.date, r.taxable ?? "", r.tax, r.source, r.reasoning].map(esc).join(",")) }
     else if (tab === "deadlines") { head = ["Deadline", "Detail", "Due", "DaysLeft", "Amount"]; lines = dlRows.map((r) => [r.title, r.subtitle, fmtDate(r.due), r.daysLeft, r.amount ?? ""].map(esc).join(",")) }
     else if (tab === "ims") { head = ["Supplier", "GSTIN", "Doc", "Date", "Tax", "Section", "Cutoff"]; lines = imsRows.map((r) => [r.supplier, r.gstin, r.docNumber, r.date, r.tax, r.section, fmtDate(r.deadline)].map(esc).join(",")) }
+    else if (tab === "vendors") { head = ["Vendor", "GSTIN", "Status", "Invoices", "Total tax", "At risk", "Blocked", "Unbooked", "Matched", "Last activity"]; lines = vendRows.map((r) => [r.name, r.gstin, r.statusLabel, r.invoices, r.totalTax, r.atRiskTax, r.blockedTax, r.unbooked, r.matched, r.lastActivity].map(esc).join(",")) }
+    else if (tab === "itc") { head = ["Category", "Amount", "Count", "Note"]; lines = itcRows.map((r) => [r.category, r.amount, r.count ?? "", r.note].map(esc).join(",")) }
+    else if (tab === "purchase") { head = ["Vendor", "GSTIN", "Invoice", "Date", "Type", "Taxable", "Tax", "ITC claimable", "ITC status"]; lines = purRows.map((r) => [r.vendor, r.gstin, r.invoiceNo, r.date, r.docType, r.taxable, r.tax, r.itcAmount, scenarioLabel(r.itcScenario)].map(esc).join(",")) }
+    else if (tab === "documents") { head = ["File", "Type", "Direction", "Party", "Invoice", "Date", "Amount", "Source", "Status", "Uploaded"]; lines = docRows.map((r) => [r.fileName, r.docType, r.direction, r.party, r.invoiceNo, r.date, r.amount, r.source, r.status, r.uploaded].map(esc).join(",")) }
+    else if (tab === "sales") { head = ["Invoice", "Buyer GSTIN", "Date", "Period", "Place of supply", "Taxable", "IGST", "CGST", "SGST", "Total tax", "Invoice value"]; lines = salesRows.map((r) => [r.invoiceNo, r.buyerGstin, r.date, r.period, r.placeOfSupply, r.taxable, r.igst, r.cgst, r.sgst, r.tax, r.invoiceValue].map(esc).join(",")) }
     else { head = ["Supplier", "GSTIN", "Invoice", "Date", "Period", "Taxable", "Tax", "ITC"]; lines = regRows.map((r) => [r.supplier, r.gstin, r.invoiceNo, r.date, r.period, r.taxable, r.tax, r.itcAvailable ? "available" : "blocked"].map(esc).join(",")) }
     const blob = new Blob([[head.join(","), ...lines].join("\n")], { type: "text/csv" })
     const url = URL.createObjectURL(blob); const a = document.createElement("a")
     a.href = url; a.download = `reakon-${c.name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${tab}.csv`; a.click(); URL.revokeObjectURL(url)
   }
   const active = TABS.find((x) => x.key === tab)!
-  const shown = tab === "exceptions" ? exRows.length : tab === "deadlines" ? dlRows.length : tab === "ims" ? imsRows.length : regRows.length
+  const COUNTS: Record<TabKey, number> = { exceptions: exRows.length, vendors: vendRows.length, itc: itcRows.length, register: regRows.length, purchase: purRows.length, ims: imsRows.length, deadlines: dlRows.length, documents: docRows.length, sales: salesRows.length }
+  const shown = COUNTS[tab]
 
   return (
     <div className="flex min-h-screen flex-col font-sans text-gray-900" style={{ background: "#f3f4f6" }}>
       {/* app bar */}
       <header className="flex items-center gap-4 border-b border-gray-300 bg-white px-5 py-2.5">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/reakon-logo-black.png" alt="Reakon" className="h-4 w-auto" />
+        <img src="/reakon-ai-mark.png" alt="Reakon" className="h-6 w-6 flex-shrink-0 object-contain" />
         <span className="h-4 w-px bg-gray-200" />
         <Link href="/ca" className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900"><ArrowLeft className="h-4 w-4" /> Book</Link>
         <span className="text-gray-300">/</span>
@@ -195,24 +227,31 @@ export default function CaClientDetailView({ detail, isDemo }: { detail: CaClien
 
       {/* the sheet — every row is click-to-reference for Reakon AI */}
       <div className="flex-1 bg-white">
-        {tab === "exceptions" && <Grid columns={exCols} rows={exRows} rowRef={(r) => `${r.statusLabel}: ${r.vendor} (${r.gstin}) invoice ${r.invoiceNo} dated ${fmtDate(r.date)}, tax at stake ${inr(r.tax)}${r.taxable != null ? `, taxable ${inr(r.taxable)}` : ""} — ${r.reasoning}`} />}
-        {tab === "deadlines" && <Grid columns={dlCols} rows={dlRows} rowRef={(r) => `Deadline: ${r.title} — due ${fmtDate(r.due)} (${daysText(r.daysLeft)})${r.amount ? `, ${inr(r.amount)} at stake` : ""}`} />}
-        {tab === "ims" && <Grid columns={imsCols} rows={imsRows} rowRef={(r) => `IMS invoice ${r.docNumber} from ${r.supplier} (${r.gstin}), tax ${inr(r.tax)}, ${r.pastCutoff ? "PAST the deemed-acceptance cutoff" : `cutoff ${fmtDate(r.deadline)}`}`} />}
-        {tab === "register" && <Grid columns={regCols} rows={regRows} rowRef={(r) => `2B invoice ${r.invoiceNo} from ${r.supplier} (${r.gstin}), ${r.period}, taxable ${inr(r.taxable)}, tax ${inr(r.tax)}, ITC ${r.itcAvailable ? "available" : "blocked"}`} />}
+        {tab === "exceptions" && <SpreadsheetGrid columns={exCols} rows={exRows} rowAttrs={(r) => ({ "data-ai-ref": `${r.statusLabel}: ${r.vendor} (${r.gstin}) invoice ${r.invoiceNo} dated ${fmtDate(r.date)}, tax at stake ${inr(r.tax)}${r.taxable != null ? `, taxable ${inr(r.taxable)}` : ""} — ${r.reasoning}`, "data-ai-client": c.id, "data-ai-client-name": c.name })} />}
+        {tab === "vendors" && <SpreadsheetGrid columns={vendCols} rows={vendRows} rowAttrs={(r) => ({ "data-ai-ref": `Vendor ${r.name} (${r.gstin}) — ${r.statusLabel}: ${r.invoices} invoices, total tax ${inr(r.totalTax)}${r.atRiskTax > 0 ? `, ${inr(r.atRiskTax)} at risk` : ""}${r.blockedTax > 0 ? `, ${inr(r.blockedTax)} blocked` : ""}`, "data-ai-client": c.id, "data-ai-client-name": c.name })} />}
+        {tab === "itc" && <SpreadsheetGrid columns={itcCols} rows={itcRows} rowAttrs={(r) => ({ "data-ai-ref": `ITC — ${r.category}: ${r.amount < 0 ? "(" + inr(Math.abs(r.amount)) + ")" : inr(r.amount)}${r.count != null ? ` across ${r.count}` : ""}. ${r.note}`, "data-ai-client": c.id, "data-ai-client-name": c.name })} />}
+        {tab === "register" && <SpreadsheetGrid columns={regCols} rows={regRows} rowAttrs={(r) => ({ "data-ai-ref": `2B invoice ${r.invoiceNo} from ${r.supplier} (${r.gstin}), ${r.period}, taxable ${inr(r.taxable)}, tax ${inr(r.tax)}, ITC ${r.itcAvailable ? "available" : "blocked"}`, "data-ai-client": c.id, "data-ai-client-name": c.name })} />}
+        {tab === "purchase" && <SpreadsheetGrid columns={purCols} rows={purRows} rowAttrs={(r) => ({ "data-ai-ref": `Purchase bill ${r.invoiceNo} from ${r.vendor} (${r.gstin}) dated ${fmtDate(r.date)}, taxable ${inr(r.taxable)}, tax ${inr(r.tax)}, ITC ${scenarioLabel(r.itcScenario)}`, "data-ai-client": c.id, "data-ai-client-name": c.name })} />}
+        {tab === "ims" && <SpreadsheetGrid columns={imsCols} rows={imsRows} rowAttrs={(r) => ({ "data-ai-ref": `IMS invoice ${r.docNumber} from ${r.supplier} (${r.gstin}), tax ${inr(r.tax)}, ${r.pastCutoff ? "PAST the deemed-acceptance cutoff" : `cutoff ${fmtDate(r.deadline)}`}`, "data-ai-client": c.id, "data-ai-client-name": c.name })} />}
+        {tab === "deadlines" && <SpreadsheetGrid columns={dlCols} rows={dlRows} rowAttrs={(r) => ({ "data-ai-ref": `Deadline: ${r.title} — due ${fmtDate(r.due)} (${daysText(r.daysLeft)})${r.amount ? `, ${inr(r.amount)} at stake` : ""}`, "data-ai-client": c.id, "data-ai-client-name": c.name })} />}
+        {tab === "documents" && <SpreadsheetGrid columns={docCols} rows={docRows} rowAttrs={(r) => ({ "data-ai-ref": `Document ${r.fileName} (${r.docType}, ${r.direction}) — ${r.party}, invoice ${r.invoiceNo} dated ${fmtDate(r.date)}, amount ${inr(r.amount)}, via ${r.source}, status ${r.status}`, "data-ai-client": c.id, "data-ai-client-name": c.name })} />}
+        {tab === "sales" && <SpreadsheetGrid columns={salesCols} rows={salesRows} rowAttrs={(r) => ({ "data-ai-ref": `Output tax invoice ${r.invoiceNo} to ${r.buyerGstin} dated ${fmtDate(r.date)} (${r.period}), place of supply ${r.placeOfSupply}, taxable ${inr(r.taxable)}, tax ${inr(r.tax)}, invoice value ${inr(r.invoiceValue)}`, "data-ai-client": c.id, "data-ai-client-name": c.name })} />}
       </div>
 
-      {/* worksheet tabs (Excel-style, bottom) */}
-      <div className="sticky bottom-0 z-30 flex items-end gap-0.5 border-t border-gray-300 bg-[#f0f1f0] px-2 pt-1">
-        {TABS.map((x) => {
-          const on = tab === x.key
-          return (
-            <button key={x.key} onClick={() => { setTab(x.key); setQ("") }}
-              className={`-mb-px rounded-t-md border px-3.5 py-1.5 text-xs font-medium transition-colors ${on ? "border-gray-300 border-b-white border-t-2 border-t-[#217346] bg-white text-[#1a5c38]" : "border-transparent text-gray-500 hover:bg-gray-200/70"}`}>
-              {x.label} <span className={`ml-1 rounded px-1 text-[10px] ${on ? "bg-[#e6f2ea] text-[#217346]" : "bg-gray-200 text-gray-500"}`}>{x.count}</span>
-            </button>
-          )
-        })}
-        {detail.lastRun && <span className="ml-auto px-2 py-1.5 text-[11px] text-gray-400">reconciled {fmtDate(detail.lastRun)}</span>}
+      {/* worksheet tabs (Excel-style, bottom) — scroll horizontally if they don't fit */}
+      <div className="sticky bottom-0 z-30 flex items-end border-t border-gray-300 bg-[#f0f1f0] px-2 pt-1">
+        <div className="flex items-end gap-0.5 overflow-x-auto pb-px">
+          {TABS.map((x) => {
+            const on = tab === x.key
+            return (
+              <button key={x.key} onClick={() => { setTab(x.key); setQ("") }}
+                className={`-mb-px flex-shrink-0 whitespace-nowrap rounded-t-md border px-3.5 py-1.5 text-xs font-medium transition-colors ${on ? "border-gray-300 border-b-white border-t-2 border-t-[#217346] bg-white text-[#1a5c38]" : "border-transparent text-gray-500 hover:bg-gray-200/70"}`}>
+                {x.label} <span className={`ml-1 rounded px-1 text-[10px] ${on ? "bg-[#e6f2ea] text-[#217346]" : "bg-gray-200 text-gray-500"}`}>{x.count}</span>
+              </button>
+            )
+          })}
+        </div>
+        {detail.lastRun && <span className="ml-auto flex-shrink-0 whitespace-nowrap px-2 py-1.5 text-[11px] text-gray-400">reconciled {fmtDate(detail.lastRun)}</span>}
       </div>
 
       {/* Reakon AI — footer dock; every sheet row + KPI is click-to-reference */}

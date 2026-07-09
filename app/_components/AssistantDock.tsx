@@ -1,22 +1,26 @@
 "use client"
 
 // ─────────────────────────────────────────────────────────────────────────────
-// REAKON AI — the footer assistant dock, shared by the owner dashboard and the
-// CA portal. Click ANY element carrying a `data-ai-ref` attribute anywhere on the
-// page and it becomes a reference chip in the chat: the question is answered about
-// exactly that data point. Backed by /api/assistant (the read-only GST superagent).
+// REAKON AI — full-screen assistant (owner dashboard + CA portal), light mode.
 //
-// Making something referenceable costs one attribute (works from server components):
-//   <tr data-ai-ref="Sunrise Metals · SM/26/1187 · ₹75,600 at risk" …>
-// Optional (CA console rows): data-ai-client="<uuid>" data-ai-client-name="…" scopes
-// the question to that client.
+// A small footer pill opens a FULL-SCREEN takeover: first just a long centered
+// search bar (~80% width) with an animated full-color gradient border that lights
+// up on click/focus; once a message is sent, the conversation screen appears with
+// the bar docked at the bottom.
+//
+// Click ANY element carrying `data-ai-ref` (even while the overlay is closed) and
+// it becomes THE reference — single slot, last click wins. Optional
+// data-ai-client / data-ai-client-name (CA console rows) scope the question to
+// that client. Backed by /api/assistant (read-only GST superagent).
 // ─────────────────────────────────────────────────────────────────────────────
 
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Sparkles, X, Send, CornerDownLeft, Trash2 } from "lucide-react"
+import { X, ArrowUp, Trash2 } from "lucide-react"
 
 interface Ref { label: string; clientId?: string; clientName?: string }
 interface Msg { role: "user" | "assistant"; body: string }
+
+const GRADIENT = "linear-gradient(100deg,#f59e0b,#ef4444,#ec4899,#8b5cf6,#3b82f6,#10b981,#f59e0b)"
 
 export default function AssistantDock({
   mode,
@@ -30,22 +34,23 @@ export default function AssistantDock({
   clientId?: string | null
   clientName?: string | null
   demo?: boolean
-  /** Raise the dock above page-level footers (e.g. the CA workspace sheet tabs). */
+  /** Raise the trigger pill above page-level footers (e.g. the CA sheet tabs). */
   bottomOffset?: string
   suggestions?: string[]
 }) {
   const [open, setOpen] = useState(false)
-  const [refs, setRefs] = useState<Ref[]>([])
+  const [reference, setReference] = useState<Ref | null>(null) // single slot — last click wins
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [q, setQ] = useState("")
   const [busy, setBusy] = useState(false)
-  const [glow, setGlow] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const [flash, setFlash] = useState(false)
   const dockRef = useRef<HTMLDivElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
-  const openRef = useRef(open)
-  openRef.current = open
+  const inputRef = useRef<HTMLInputElement>(null)
+  const flashTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
-  // ── click-anywhere capture: [data-ai-ref] → reference chip ──────────────────
+  // ── click-anywhere capture: [data-ai-ref] → THE reference (replaces prior) ──
   useEffect(() => {
     function onClick(e: MouseEvent) {
       const t = e.target as HTMLElement | null
@@ -54,44 +59,53 @@ export default function AssistantDock({
       if (!el) return
       const label = (el.getAttribute("data-ai-ref") || "").trim()
       if (!label) return
-      const ref: Ref = {
-        label: label.slice(0, 220),
+      setReference({
+        label: label.slice(0, 240),
         clientId: el.getAttribute("data-ai-client") || undefined,
         clientName: el.getAttribute("data-ai-client-name") || undefined,
-      }
-      setRefs((prev) => {
-        if (prev.some((r) => r.label === ref.label)) return prev
-        return [...prev.slice(-3), ref] // keep at most 4
       })
-      // visual pulse on the source element + on the dock pill
-      const prevShadow = el.style.boxShadow
+      const prev = el.style.boxShadow
       el.style.transition = "box-shadow .25s ease"
-      el.style.boxShadow = "inset 0 0 0 2px rgba(16,185,129,.55)"
-      setTimeout(() => { el.style.boxShadow = prevShadow }, 650)
-      setGlow(true)
-      setTimeout(() => setGlow(false), 900)
+      el.style.boxShadow = "inset 0 0 0 2px rgba(139,92,246,.5)"
+      setTimeout(() => { el.style.boxShadow = prev }, 650)
+      setFlash(true)
+      if (flashTimer.current) clearTimeout(flashTimer.current)
+      flashTimer.current = setTimeout(() => setFlash(false), 1400)
     }
     document.addEventListener("click", onClick, true)
     return () => document.removeEventListener("click", onClick, true)
   }, [])
 
+  // Esc closes; lock page scroll while the overlay is open.
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false) }
+    document.addEventListener("keydown", onKey)
+    const prev = document.body.style.overflow
+    document.body.style.overflow = "hidden"
+    return () => { document.removeEventListener("keydown", onKey); document.body.style.overflow = prev }
+  }, [open])
+
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" })
-  }, [msgs, busy, open])
+  }, [msgs, busy])
 
-  const effectiveClientId = clientId ?? [...refs].reverse().find((r) => r.clientId)?.clientId ?? null
-  const scopeName = clientName ?? [...refs].reverse().find((r) => r.clientName)?.clientName ?? null
+  const effectiveClientId = clientId ?? reference?.clientId ?? null
+  const scopeName = clientName ?? reference?.clientName ?? null
+  const lit = focused || flash
+  const hasChat = msgs.length > 0 || busy
 
   const ask = useCallback(async (text: string) => {
     const question = text.trim()
     if (!question || busy) return
     setQ("")
+    setOpen(true) // sending expands the bottom bar into the full-screen conversation
     setMsgs((m) => [...m, { role: "user", body: question }])
     setBusy(true)
     try {
       if (demo) {
         await new Promise((r) => setTimeout(r, 700))
-        setMsgs((m) => [...m, { role: "assistant", body: "This is the demo console — in your live Reakon account I answer from the client's real GSTR-2A/2B, reconciliation, IMS and deadline data.\n\nSign in (or book a call from the signup page) to try it on real numbers." }])
+        setMsgs((m) => [...m, { role: "assistant", body: "This is the demo console — in your live Reakon account I answer from the client's real GSTR-2A/2B, reconciliation, IMS and deadline data.\n\nSign in to try it on real numbers." }])
         return
       }
       const res = await fetch("/api/assistant", {
@@ -99,7 +113,7 @@ export default function AssistantDock({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           question,
-          refs: refs.map((r) => (r.clientName ? `${r.clientName}: ${r.label}` : r.label)),
+          refs: reference ? [reference.clientName ? `${reference.clientName}: ${reference.label}` : reference.label] : [],
           clientId: mode === "ca" ? effectiveClientId : undefined,
           history: msgs.slice(-10),
         }),
@@ -111,116 +125,146 @@ export default function AssistantDock({
     } finally {
       setBusy(false)
     }
-  }, [busy, demo, refs, msgs, mode, effectiveClientId])
+  }, [busy, demo, reference, msgs, mode, effectiveClientId])
 
   const defaultSuggestions = mode === "ca"
     ? ["Why is their ITC at risk?", "What should they do before the next deadline?", "Summarise this client's GST health"]
     : ["Why is my ITC at risk?", "What's due next and what happens if I miss it?", "Which vendors haven't filed my invoices?"]
   const sugg = suggestions ?? defaultSuggestions
 
+  // ── the search bar (shared by hero + chat modes) ─────────────────────────────
+  const bar = (
+    <div className="w-full">
+      {reference && (
+        <div className="mx-auto mb-2.5 flex w-fit max-w-full items-center gap-2 rounded-full border border-gray-200 bg-white px-3.5 py-1.5 shadow-sm">
+          <img src="/reakon-ai-mark.png" alt="" className="h-3.5 w-3.5 flex-shrink-0 object-contain" />
+          <span className="min-w-0 truncate text-[12.5px] text-gray-600">
+            {reference.clientName ? `${reference.clientName} · ` : ""}{reference.label}
+          </span>
+          <button onClick={() => setReference(null)} className="flex-shrink-0 text-gray-400 hover:text-gray-700"><X className="h-3.5 w-3.5" /></button>
+        </div>
+      )}
+      <div
+        className="rounded-2xl p-[2px] transition-all duration-300"
+        style={lit
+          ? { background: GRADIENT, backgroundSize: "300% 100%", animation: "reakon-border 3.5s linear infinite", boxShadow: "0 10px 40px -10px rgba(139,92,246,0.35)" }
+          : { background: "#e5e7eb", boxShadow: "0 8px 30px -12px rgba(16,24,40,0.18)" }}
+      >
+        <div className="flex items-center gap-3 rounded-[14px] bg-white py-1.5 pl-5 pr-2" onMouseDown={() => setFocused(true)}>
+          <img src="/reakon-ai-mark.png" alt="Reakon AI" className={`h-[18px] w-[18px] flex-shrink-0 object-contain transition-opacity ${lit ? "opacity-100" : "opacity-45"}`} />
+          <input
+            ref={inputRef}
+            value={q}
+            onChange={(e) => setQ(e.target.value)}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && ask(q)}
+            placeholder={reference ? "Ask about the selected data…" : demo ? "Ask Reakon AI (demo)…" : scopeName ? `Ask about ${scopeName}…` : "Ask Reakon AI anything about GST…"}
+            className="w-full bg-transparent py-3 text-[15px] text-gray-900 outline-none placeholder:text-gray-400"
+            autoFocus={open}
+          />
+          <button
+            onClick={() => ask(q)}
+            disabled={busy || !q.trim()}
+            className="flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl bg-gray-900 text-white transition-opacity hover:opacity-90 disabled:opacity-15"
+          >
+            <ArrowUp className="h-4.5 w-4.5" />
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+
   return (
-    <div ref={dockRef} className="fixed right-5 z-50 font-sans" style={{ bottom: bottomOffset }}>
-      {/* expanded panel */}
+    <div ref={dockRef} className="font-sans">
+      <style>{`@keyframes reakon-border{0%{background-position:0% 50%}100%{background-position:300% 50%}}`}</style>
+
+      {/* ── FULL-SCREEN overlay (light) ── */}
       {open && (
-        <div className="mb-3 flex w-[min(400px,calc(100vw-2.5rem))] flex-col overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-[0_8px_40px_-8px_rgba(16,24,40,0.28)]">
-          {/* header */}
-          <div className="flex items-center gap-2.5 border-b border-gray-100 bg-gray-950 px-4 py-3">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/10">
-              <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
-            </span>
-            <div className="min-w-0 leading-tight">
-              <p className="text-sm font-semibold text-white">Reakon AI</p>
-              <p className="truncate text-[11px] text-gray-400">
-                {demo ? "demo mode" : scopeName ? `about ${scopeName}` : mode === "ca" ? "click a client, then ask" : "answers from your live GST data"}
-              </p>
-            </div>
+        <div className="fixed inset-0 z-[60] flex flex-col" style={{ background: "radial-gradient(1000px 420px at 100% 0%, rgba(16,185,129,0.06), transparent 60%), linear-gradient(180deg,#fafafa,#ffffff 60%)" }}>
+          {/* top bar */}
+          <div className="flex items-center gap-3 px-6 py-4">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/reakon-logo-black.png" alt="Reakon" className="h-4 w-auto" />
+            <span className="rounded-md bg-gray-900 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">AI</span>
+            {(scopeName || demo) && (
+              <span className="text-sm text-gray-400">{demo ? "demo mode" : `about ${scopeName}`}</span>
+            )}
             <div className="ml-auto flex items-center gap-1">
-              {msgs.length > 0 && (
-                <button onClick={() => { setMsgs([]); setRefs([]) }} title="Clear chat" className="rounded-md p-1.5 text-gray-500 hover:bg-white/10 hover:text-gray-300"><Trash2 className="h-3.5 w-3.5" /></button>
+              {hasChat && (
+                <button onClick={() => { setMsgs([]); setReference(null) }} title="New chat" className="rounded-lg p-2 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-700"><Trash2 className="h-4 w-4" /></button>
               )}
-              <button onClick={() => setOpen(false)} className="rounded-md p-1.5 text-gray-400 hover:bg-white/10 hover:text-white"><X className="h-4 w-4" /></button>
+              <button onClick={() => setOpen(false)} className="rounded-lg p-2 text-gray-400 transition-colors hover:bg-gray-100 hover:text-gray-900"><X className="h-5 w-5" /></button>
             </div>
           </div>
 
-          {/* messages */}
-          <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto px-4 py-4" style={{ maxHeight: "min(420px, 55vh)" }}>
-            {msgs.length === 0 && (
-              <div className="py-2">
-                <p className="text-sm text-gray-600">
+          {!hasChat ? (
+            /* ── HERO: just the long centered bar ── */
+            <div className="flex flex-1 flex-col items-center justify-center px-6 pb-24">
+              <div className="mb-8 text-center">
+                <h1 className="text-3xl font-semibold tracking-tight text-gray-900">
+                  {mode === "ca" ? "Ask about your clients." : "Ask about your GST."}
+                </h1>
+                <p className="mt-2 text-sm text-gray-500">
                   {mode === "ca"
-                    ? "Ask about any client — click a row anywhere and I'll use it as the reference."
-                    : "Ask anything about your GST — click any number on the dashboard and I'll use it as the reference."}
+                    ? "Click any row on the console and it becomes the reference — then ask."
+                    : "Click any number on your dashboard and it becomes the reference — then ask."}
                 </p>
-                <div className="mt-3 flex flex-col items-start gap-1.5">
-                  {sugg.map((s) => (
-                    <button key={s} onClick={() => ask(s)} className="rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-1.5 text-left text-xs text-gray-600 transition-colors hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-800">
-                      {s}
-                    </button>
-                  ))}
-                </div>
               </div>
-            )}
-            {msgs.map((m, i) => (
-              <div key={i} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
-                <div className={`max-w-[85%] whitespace-pre-wrap rounded-2xl px-3.5 py-2 text-[13px] leading-relaxed ${m.role === "user" ? "rounded-br-sm bg-gray-900 text-white" : "rounded-bl-sm bg-gray-100 text-gray-800"}`}>
-                  {m.body}
-                </div>
+              <div className="w-[min(80%,900px)]">{bar}</div>
+              <div className="mt-6 flex flex-wrap items-center justify-center gap-2">
+                {sugg.map((s) => (
+                  <button key={s} onClick={() => ask(s)} className="rounded-full border border-gray-200 bg-white px-4 py-2 text-[13px] text-gray-600 shadow-sm transition-all hover:border-violet-300 hover:text-violet-700 hover:shadow">
+                    {s}
+                  </button>
+                ))}
               </div>
-            ))}
-            {busy && (
-              <div className="flex justify-start">
-                <div className="flex items-center gap-1.5 rounded-2xl rounded-bl-sm bg-gray-100 px-3.5 py-2.5">
-                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-emerald-500 [animation-delay:0ms]" />
-                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-emerald-500 [animation-delay:150ms]" />
-                  <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-emerald-500 [animation-delay:300ms]" />
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* reference chips */}
-          {refs.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 border-t border-gray-100 bg-emerald-50/50 px-3 py-2">
-              {refs.map((r) => (
-                <span key={r.label} className="inline-flex max-w-full items-center gap-1 rounded-full border border-emerald-200 bg-white px-2 py-0.5 text-[11px] text-emerald-900">
-                  <Sparkles className="h-3 w-3 flex-shrink-0 text-emerald-500" />
-                  <span className="truncate" style={{ maxWidth: "260px" }}>{r.clientName ? `${r.clientName} · ` : ""}{r.label}</span>
-                  <button onClick={() => setRefs((p) => p.filter((x) => x.label !== r.label))} className="text-emerald-400 hover:text-emerald-700"><X className="h-3 w-3" /></button>
-                </span>
-              ))}
             </div>
+          ) : (
+            /* ── CHAT: conversation + the bar docked at the bottom ── */
+            <>
+              <div ref={scrollRef} className="flex-1 overflow-y-auto px-6">
+                <div className="mx-auto w-[min(80%,900px)] space-y-4 pb-6 pt-2">
+                  {msgs.map((m, i) => (
+                    <div key={i} className={`flex ${m.role === "user" ? "justify-end" : "justify-start"}`}>
+                      {m.role === "assistant" && (
+                        <span className="mr-2.5 mt-1 flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-lg" style={{ background: GRADIENT, backgroundSize: "300% 100%" }}>
+                          <span className="flex h-[21px] w-[21px] items-center justify-center rounded-[6px] bg-white"><img src="/reakon-ai-mark.png" alt="" className="h-3 w-3 object-contain" /></span>
+                        </span>
+                      )}
+                      <div className={`max-w-[78%] whitespace-pre-wrap rounded-2xl px-4 py-2.5 text-[14px] leading-relaxed ${m.role === "user" ? "rounded-br-md bg-gray-900 text-white" : "rounded-bl-md border border-gray-100 bg-white text-gray-800 shadow-sm"}`}>
+                        {m.body}
+                      </div>
+                    </div>
+                  ))}
+                  {busy && (
+                    <div className="flex items-center gap-2.5">
+                      <span className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-lg" style={{ background: GRADIENT, backgroundSize: "300% 100%", animation: "reakon-border 2.5s linear infinite" }}>
+                        <span className="flex h-[21px] w-[21px] items-center justify-center rounded-[6px] bg-white"><img src="/reakon-ai-mark.png" alt="" className="h-3 w-3 object-contain" /></span>
+                      </span>
+                      <div className="flex items-center gap-1.5 rounded-2xl rounded-bl-md border border-gray-100 bg-white px-4 py-3 shadow-sm">
+                        <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-violet-400 [animation-delay:0ms]" />
+                        <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-pink-400 [animation-delay:150ms]" />
+                        <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-amber-400 [animation-delay:300ms]" />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+              <div className="px-6 pb-6 pt-2">
+                <div className="mx-auto w-[min(80%,900px)]">{bar}</div>
+              </div>
+            </>
           )}
-
-          {/* input */}
-          <div className="flex items-center gap-2 border-t border-gray-100 px-3 py-2.5">
-            <input
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && !e.shiftKey && ask(q)}
-              placeholder={refs.length ? "Ask about the selected data…" : "Ask Reakon AI…"}
-              className="w-full bg-transparent text-sm outline-none placeholder:text-gray-400"
-              autoFocus
-            />
-            <button onClick={() => ask(q)} disabled={busy || !q.trim()} className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-gray-900 text-white transition-opacity hover:opacity-90 disabled:opacity-30">
-              {q.trim() ? <Send className="h-3.5 w-3.5" /> : <CornerDownLeft className="h-3.5 w-3.5" />}
-            </button>
-          </div>
         </div>
       )}
 
-      {/* collapsed pill */}
-      <button
-        onClick={() => setOpen((v) => !v)}
-        className={`group ml-auto flex items-center gap-2 rounded-full bg-gray-950 py-2.5 pl-3.5 pr-4 text-white shadow-[0_6px_24px_-6px_rgba(16,24,40,0.45)] transition-all hover:shadow-[0_8px_32px_-6px_rgba(16,185,129,0.45)] ${glow ? "ring-2 ring-emerald-400 ring-offset-2" : ""}`}
-        style={{ display: open ? "none" : "flex" }}
-        aria-label="Open Reakon AI"
-      >
-        <Sparkles className="h-4 w-4 text-emerald-400 transition-transform group-hover:scale-110" />
-        <span className="text-sm font-medium">Reakon AI</span>
-        {refs.length > 0 && (
-          <span className="flex h-5 min-w-5 items-center justify-center rounded-full bg-emerald-500 px-1 text-[11px] font-semibold text-white">{refs.length}</span>
-        )}
-      </button>
+      {/* ── docked bottom search bar (collapsed state) ── */}
+      {!open && (
+        <div className="fixed left-1/2 z-50 w-[min(80%,760px)] -translate-x-1/2" style={{ bottom: bottomOffset }}>
+          {bar}
+        </div>
+      )}
     </div>
   )
 }

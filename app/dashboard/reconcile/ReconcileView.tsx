@@ -3,7 +3,7 @@
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import {
-  RefreshCw, Loader2, ShieldCheck, AlertTriangle, HelpCircle, FileWarning, ChevronDown, Sparkles, CopyCheck, Clock, Check, X, Info,
+  RefreshCw, Loader2, ShieldCheck, AlertTriangle, HelpCircle, FileWarning, ChevronDown, CopyCheck, Clock, Check, X, Info,
 } from "lucide-react"
 import type { ReconView, ReconFinding, ReconSide, MatchSignals } from "@/lib/gst/reconcile"
 import { CARD_SHADOW, CountUp, SectionHead, StatTile } from "@/app/dashboard/_components/ui"
@@ -282,7 +282,7 @@ function ExceptionCard({ f, tone, i, rightEmpty, highlightDiff, showReasoning }:
           <SignalChips s={f.signals} />
           <div className="flex items-start gap-2">
             {f.tier === "ai"
-              ? <Sparkles className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-amber-500" />
+              ? <img src="/reakon-ai-mark.png" alt="" className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 object-contain" />
               : <Info className="mt-0.5 h-3.5 w-3.5 flex-shrink-0 text-gray-400" />}
             <p className="text-xs leading-relaxed text-gray-600">{f.reasoning ?? f.aiReasoning}</p>
           </div>

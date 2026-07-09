@@ -234,6 +234,25 @@ export async function getMonthInvoices(userId: string, period: string): Promise<
   }
 }
 
+/** All GSTR-1 outward B2B invoices (the client's filed "1A" sales invoices) across the
+ *  rolling window, flattened from each period's stored /gstr1/b2b payload. Newest first. */
+export type Gstr1Invoice = SalesInvoice & { period: string; periodLabel: string }
+export async function getGstr1Invoices(userId: string): Promise<Gstr1Invoice[]> {
+  const supabase = createServerClient()
+  const { data } = await supabase
+    .from("gstr1_summaries")
+    .select("retperiod, b2b_payload")
+    .eq("user_id", userId).eq("is_current", true).in("retperiod", windowPeriods())
+  const out: Gstr1Invoice[] = []
+  for (const row of data ?? []) {
+    const period = String((row as Record<string, unknown>).retperiod ?? "")
+    const payload = (row as Record<string, unknown>).b2b_payload
+    if (!payload) continue
+    for (const s of flattenSales(payload, period)) out.push({ ...s, period, periodLabel: periodLabel(period) })
+  }
+  return out.sort((a, b) => b.dateKey - a.dateKey || b.totalTax - a.totalTax)
+}
+
 export async function getGstReturns(userId: string): Promise<GstReturns> {
   const supabase = createServerClient()
   const window = windowPeriods()
