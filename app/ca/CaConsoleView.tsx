@@ -197,7 +197,7 @@ export default function CaConsoleView({ clients, ca, isDemo, pending = [] }: { c
         <div className="mx-auto flex max-w-[1400px] items-center gap-4 px-5 py-3">
           <div className="flex items-center gap-2">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/reakon-logo-black.png" alt="Reakon" className="h-4 w-auto" />
+            <img src="/reakon-ai-mark.png" alt="Reakon" className="h-6 w-6 flex-shrink-0 object-contain" />
             <span className="ml-1 rounded-md bg-gray-100 px-1.5 py-0.5 text-[11px] font-medium text-gray-500">CA Console</span>
           </div>
           <div className="ml-auto flex items-center gap-3">
