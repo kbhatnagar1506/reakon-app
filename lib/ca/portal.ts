@@ -381,32 +381,24 @@ function toInvoiceRow(f: ReconFinding, bucket: CaClientInvoiceRow["bucket"]): Ca
   }
 }
 
-/**
- * One linked client's full reconciliation register for the CA drill-through.
- * AUTHORIZATION: returns null unless caUserId has an ACTIVE link to clientUserId —
- * a CA can only ever open their own clients. caUserId MUST come from the session.
- */
-export async function getCaClientDetail(caUserId: string, clientUserId: string): Promise<CaClientDetail | null> {
+/** The 9-sheet workspace detail for ONE taxpayer — a CA's linked client OR the
+ *  business owner themselves — built from that user's own GST data. This does NO
+ *  authorization; callers gate access (CA link check, or "it's your own session"). */
+async function buildWorkspaceDetail(userId: string): Promise<CaClientDetail | null> {
   const supabase = createServerClient()
   try {
-    const { data: link, error } = await supabase
-      .from("ca_client_links").select("id")
-      .eq("ca_user_id", caUserId).eq("client_user_id", clientUserId).eq("status", "active").maybeSingle()
-    if (error) { if (isMissingTable(error)) return null; throw error }
-    if (!link) return null   // not this CA's client → 403/404
-
     const [{ data: user }, { data: cred }, recon, verdict, dl, ims, credit, vendorsView, unclaimed, docs, salesRaw] = await Promise.all([
-      supabase.from("users").select("name").eq("id", clientUserId).maybeSingle(),
-      supabase.from("gst_credentials").select("gstin").eq("user_id", clientUserId).maybeSingle(),
-      getReconciliation(clientUserId).catch(() => null),
-      getOverviewVerdict(clientUserId).catch(() => null),
-      getDeadlines(clientUserId).catch(() => null),
-      getImsInbox(clientUserId).catch(() => null),
-      getCreditData(clientUserId).catch(() => null),
-      getVendors(clientUserId).catch(() => null),
-      getUnclaimedItc(clientUserId).catch(() => null),
-      getUserDocuments(clientUserId).catch(() => []),
-      getGstr1Invoices(clientUserId).catch(() => []),
+      supabase.from("users").select("name").eq("id", userId).maybeSingle(),
+      supabase.from("gst_credentials").select("gstin").eq("user_id", userId).maybeSingle(),
+      getReconciliation(userId).catch(() => null),
+      getOverviewVerdict(userId).catch(() => null),
+      getDeadlines(userId).catch(() => null),
+      getImsInbox(userId).catch(() => null),
+      getCreditData(userId).catch(() => null),
+      getVendors(userId).catch(() => null),
+      getUnclaimedItc(userId).catch(() => null),
+      getUserDocuments(userId).catch(() => []),
+      getGstr1Invoices(userId).catch(() => []),
     ])
     const gstin = (cred?.gstin as string) || (recon?.gstin as string) || ""
 
@@ -494,7 +486,7 @@ export async function getCaClientDetail(caUserId: string, clientUserId: string):
     }))
 
     return {
-      client: { id: clientUserId, name: (user?.name as string) || gstin || "Client", gstin: gstin || "—", state: stateFromGstin(gstin) },
+      client: { id: userId, name: (user?.name as string) || gstin || "Client", gstin: gstin || "—", state: stateFromGstin(gstin) },
       summary: {
         claimable: Math.round(verdict?.eligible ?? 0),
         atRisk: Math.round(verdict?.atRiskOutside ?? 0),
@@ -520,7 +512,34 @@ export async function getCaClientDetail(caUserId: string, clientUserId: string):
     }
   } catch (e) {
     if (isMissingTable(e)) return null
-    console.error("[ca/portal] getCaClientDetail failed:", e instanceof Error ? e.message : e)
+    console.error("[ca/portal] buildWorkspaceDetail failed:", e instanceof Error ? e.message : e)
     return null
   }
+}
+
+/**
+ * One linked client's full workspace for the CA drill-through.
+ * AUTHORIZATION: returns null unless caUserId has an ACTIVE link to clientUserId —
+ * a CA can only ever open their own clients. caUserId MUST come from the session.
+ */
+export async function getCaClientDetail(caUserId: string, clientUserId: string): Promise<CaClientDetail | null> {
+  const supabase = createServerClient()
+  try {
+    const { data: link, error } = await supabase
+      .from("ca_client_links").select("id")
+      .eq("ca_user_id", caUserId).eq("client_user_id", clientUserId).eq("status", "active").maybeSingle()
+    if (error) { if (isMissingTable(error)) return null; throw error }
+    if (!link) return null   // not this CA's client → 403/404
+  } catch (e) {
+    if (isMissingTable(e)) return null
+    console.error("[ca/portal] getCaClientDetail auth failed:", e instanceof Error ? e.message : e)
+    return null
+  }
+  return buildWorkspaceDetail(clientUserId)
+}
+
+/** The signed-in business owner's OWN 9-sheet workspace — the "Switch to Excel
+ *  view" surface. No CA link: the caller is viewing their own data (gate on session). */
+export async function getOwnerWorkspace(userId: string): Promise<CaClientDetail | null> {
+  return buildWorkspaceDetail(userId)
 }

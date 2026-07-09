@@ -49,7 +49,7 @@ const SCENARIO_LABEL: Record<string, string> = {
 function scenarioLabel(s: string): string { return SCENARIO_LABEL[s] ?? s.replace(/_/g, " ") }
 
 type TabKey = "exceptions" | "vendors" | "itc" | "register" | "purchase" | "ims" | "deadlines" | "documents" | "sales"
-export default function CaClientDetailView({ detail, isDemo }: { detail: CaClientDetail; isDemo: boolean }) {
+export default function CaClientDetailView({ detail, isDemo, backHref = "/ca", backLabel = "Book", showAssistant = true }: { detail: CaClientDetail; isDemo: boolean; backHref?: string; backLabel?: string; showAssistant?: boolean }) {
   const [tab, setTab] = useState<TabKey>("exceptions")
   const [q, setQ] = useState("")
   const c = detail.client
@@ -192,7 +192,7 @@ export default function CaClientDetailView({ detail, isDemo }: { detail: CaClien
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/reakon-ai-mark.png" alt="Reakon" className="h-6 w-6 flex-shrink-0 object-contain" />
         <span className="h-4 w-px bg-gray-200" />
-        <Link href="/ca" className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900"><ArrowLeft className="h-4 w-4" /> Book</Link>
+        <Link href={backHref} className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900"><ArrowLeft className="h-4 w-4" /> {backLabel}</Link>
         <span className="text-gray-300">/</span>
         <span className="flex h-7 w-7 items-center justify-center rounded-md bg-gray-900 text-[11px] font-semibold text-white">{initials}</span>
         <div className="min-w-0 leading-tight">
@@ -255,7 +255,7 @@ export default function CaClientDetailView({ detail, isDemo }: { detail: CaClien
       </div>
 
       {/* Reakon AI — footer dock; every sheet row + KPI is click-to-reference */}
-      <AssistantDock mode="ca" clientId={c.id} clientName={c.name} demo={isDemo} bottomOffset="3.4rem" />
+      {showAssistant && <AssistantDock mode="ca" clientId={c.id} clientName={c.name} demo={isDemo} bottomOffset="3.4rem" />}
     </div>
   )
 }

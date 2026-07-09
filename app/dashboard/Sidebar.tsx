@@ -4,7 +4,7 @@ import Link from "next/link"
 import Image from "next/image"
 import { usePathname, useRouter } from "next/navigation"
 import { useEffect, useState } from "react"
-import { LayoutDashboard, FileText, Plus, LogOut, ShieldCheck, Landmark, Inbox, Radar, GitCompareArrows, Store, Settings, Menu, X, CalendarClock } from "lucide-react"
+import { LayoutDashboard, FileText, Plus, LogOut, ShieldCheck, Landmark, Inbox, Radar, GitCompareArrows, Store, Settings, Menu, X, CalendarClock, Table2 } from "lucide-react"
 
 const NAV = [
   { suffix: "",            label: "Overview",       icon: LayoutDashboard },
@@ -142,6 +142,19 @@ export default function Sidebar({ user, basePath = "/dashboard", demo = false }:
               )
             })}
           </nav>
+
+          {/* Switch to Excel view — the owner's full data as the spreadsheet workspace */}
+          {!demo && (
+            <div className="px-3 pb-1">
+              <Link
+                href="/workspace"
+                className="flex items-center justify-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2.5 text-sm font-semibold text-emerald-300 transition-all hover:bg-emerald-500/20 hover:text-emerald-100"
+              >
+                <Table2 className="h-4 w-4 flex-shrink-0" />
+                Switch to Excel view
+              </Link>
+            </div>
+          )}
 
           {/* User block — anchored in its own subtle container */}
           <div

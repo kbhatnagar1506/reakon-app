@@ -1,0 +1,32 @@
+// The business owner's OWN data as the beautiful spreadsheet workspace — the
+// "Switch to Excel view" surface. Full-screen (top-level route, no sidebar), reusing
+// the exact CA client workspace UI but pointed at the owner's own GST data.
+
+export const runtime = "nodejs"
+export const dynamic = "force-dynamic"
+export const metadata = { title: "Excel View" }
+
+import { cookies } from "next/headers"
+import { redirect } from "next/navigation"
+import { getSession } from "@/lib/session"
+import { createServerClient } from "@/lib/supabase/server"
+import { getOwnerWorkspace } from "@/lib/ca/portal"
+import CaClientDetailView from "@/app/ca/client/[id]/CaClientDetailView"
+
+export default async function WorkspacePage() {
+  const token = (await cookies()).get("reakon_session")?.value
+  if (!token) redirect("/")
+  const session = await getSession(token)
+  if (!session) redirect("/")
+
+  const supabase = createServerClient()
+  const { data: user } = await supabase.from("users").select("role").eq("id", session.user_id).maybeSingle()
+  if (!user) redirect("/")
+  if (user.role === "ca") redirect("/ca") // CAs have their own console
+
+  const detail = await getOwnerWorkspace(session.user_id)
+  if (!detail) redirect("/dashboard")
+
+  // Owner variant: back to the dashboard, no CA assistant dock.
+  return <CaClientDetailView detail={detail} isDemo={false} backHref="/dashboard" backLabel="Dashboard" showAssistant={false} />
+}
