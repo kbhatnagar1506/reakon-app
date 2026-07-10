@@ -143,18 +143,17 @@ export default function Sidebar({ user, basePath = "/dashboard", demo = false }:
             })}
           </nav>
 
-          {/* Switch to Excel view — the owner's full data as the spreadsheet workspace */}
-          {!demo && (
-            <div className="px-3 pb-1">
-              <Link
-                href="/workspace"
-                className="flex items-center justify-center gap-2 rounded-xl border border-white/25 bg-white/5 px-3 py-2.5 text-sm font-semibold text-white transition-all hover:bg-white/10 hover:border-white/40"
-              >
-                <Table2 className="h-4 w-4 flex-shrink-0" />
-                Reakon Sheets
-              </Link>
-            </div>
-          )}
+          {/* Switch to Excel view — the owner's full data as the spreadsheet workspace.
+              In the demo this points at the synthetic /demo/workspace (full-screen). */}
+          <div className="px-3 pb-1">
+            <Link
+              href={demo ? "/demo/workspace" : "/workspace"}
+              className="flex items-center justify-center gap-2 rounded-xl border border-white/25 bg-white/5 px-3 py-2.5 text-sm font-semibold text-white transition-all hover:bg-white/10 hover:border-white/40"
+            >
+              <Table2 className="h-4 w-4 flex-shrink-0" />
+              Reakon Sheets
+            </Link>
+          </div>
 
           {/* User block — anchored in its own subtle container */}
           <div
@@ -162,14 +161,22 @@ export default function Sidebar({ user, basePath = "/dashboard", demo = false }:
             style={{ backgroundColor: "#0f0f0f" }}
           >
             {demo ? (
-              <div className="px-3">
-                {user.name && (
-                  <p className="text-sm font-medium text-white truncate">{user.name}</p>
-                )}
-                {user.role && (
-                  <p className="text-xs text-zinc-600 mt-0.5 capitalize">{user.role.replace("_", " ")}</p>
-                )}
-              </div>
+              <Link
+                href={`${basePath}/settings`}
+                className={`group flex items-center gap-2 rounded-xl px-3 py-2 transition-colors ${
+                  pathname.startsWith(`${basePath}/settings`) ? "bg-[#171717]" : "hover:bg-[#141414]"
+                }`}
+              >
+                <div className="min-w-0 flex-1">
+                  {user.name && (
+                    <p className="truncate text-sm font-medium text-white">{user.name}</p>
+                  )}
+                  {user.role && (
+                    <p className="mt-0.5 text-xs capitalize text-zinc-600">{user.role.replace("_", " ")}</p>
+                  )}
+                </div>
+                <Settings className="h-4 w-4 flex-shrink-0 text-zinc-600 transition-colors group-hover:text-zinc-300" />
+              </Link>
             ) : (
               <Link
                 href={`${basePath}/settings`}

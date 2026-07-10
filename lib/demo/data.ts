@@ -17,6 +17,7 @@ import type { Live2a } from "@/lib/gst/sync2a"
 import type { FilingStatus } from "@/lib/gst/periods"
 import type { UnclaimedItc } from "@/lib/gst/unclaimed"
 import type { ReconView } from "@/lib/gst/reconcile"
+import type { VendorsView, VendorRow, VendorStatus } from "@/lib/gst/vendors"
 
 // ── persona ───────────────────────────────────────────────────────────────────
 export const demoUser = {
@@ -833,4 +834,59 @@ export const demoDeadlines: DeadlinesView = {
   counts: { overdue: demoBuckets.overdue.length, dueSoon: demoBuckets.dueSoon.length, total: demoDeadlineItems.length },
   totalAtStake: [...demoBuckets.overdue, ...demoBuckets.dueSoon].reduce((s, i) => s + (i.amount ?? 0), 0),
   asOf: demoDue(0),
+}
+
+// ── Vendors (supplier tracking) ─────────────────────────────────────────────────
+// Same supplier universe as demo2a / demoImsItems so the Vendors page reconciles with
+// Overview ("watching 12 suppliers", "Berger Logistics has ₹14,400 held up") and 2A Live.
+function demoVendor(
+  gstin: string | null, name: string, invoiceCount: number, totalTax: number,
+  status: VendorStatus, lastActivityKey: number, extra: Partial<VendorRow> = {},
+): VendorRow {
+  return {
+    key: gstin ?? name.toUpperCase(),
+    gstin, name, invoiceCount, totalTax,
+    atRiskCount: 0, atRiskTax: 0, blockedTax: 0, blockedCount: 0, rcmTax: 0, rcmCount: 0,
+    unbookedCount: 0, matchedCount: invoiceCount,
+    lastActivity: "May 2026", lastActivityKey,
+    reprInvoiceNo: null, reprInvoiceDate: null, contact: null, status,
+    ...extra,
+  }
+}
+
+export const demoVendors: VendorsView = {
+  vendors: [
+    // The one supplier holding up credit — hasn't filed, so it isn't in your 2B yet.
+    demoVendor("24AAECB4567L1Z8", "Berger Logistics", 2, 14400, "at_risk", 20260530, {
+      atRiskCount: 1, atRiskTax: 14400, matchedCount: 1,
+      reprInvoiceNo: "BL/24/3390", reprInvoiceDate: "2026-05-30",
+      contact: { phone: null, email: null, optedOut: false, lastNudgedAt: null, nudgeCount: 0, lastReply: null, lastReplyAt: null, replyIntent: null },
+    }),
+    // In your 2B but 17(5)-blocked — can't be claimed; shown so you don't chase it.
+    demoVendor("06AAACH1122F1Z3", "Havells India", 1, 13300, "blocked", 20260529, {
+      blockedTax: 13300, blockedCount: 1, matchedCount: 0,
+      reprInvoiceNo: "HAV-061188", reprInvoiceDate: "2026-05-29",
+    }),
+    demoVendor("27AAACT2727Q1ZW", "Tata Steel Ltd", 3, 74160, "ok", 20260603),
+    demoVendor("27AAACA1234N1Z2", "Asian Paints Ltd", 2, 30240, "ok", 20260605),
+    demoVendor("27AAGCM3344H1Z1", "Mahindra Steel Traders", 2, 34650, "ok", 20260603),
+    demoVendor("27AAACP9090R1Z7", "Pidilite Industries", 2, 23760, "ok", 20260602),
+    demoVendor("27AAACG5678J1Z6", "Godrej Interio", 2, 21420, "ok", 20260605),
+    demoVendor("27AAFCC8765P1Z4", "Crompton Greaves", 1, 16920, "ok", 20260606),
+    demoVendor("27AABCR1234K1Z9", "Reliance Digital Retail", 1, 15570, "ok", 20260528),
+    demoVendor("27AAACS4488C1Z2", "Supreme Industries", 1, 11610, "ok", 20260601),
+    demoVendor("27AAACF3210B1Z5", "Finolex Cables", 1, 8460, "ok", 20260608),
+    // In your 2B but no bill from you yet — book it to claim.
+    demoVendor(null, "Skyline Hardware Pvt Ltd", 1, 6800, "unbooked_only", 20260520, {
+      unbookedCount: 1, matchedCount: 0,
+    }),
+  ],
+  totals: {
+    vendors: 12,
+    atRiskVendors: 1,
+    atRiskTax: 14400,
+    atRiskInvoices: 1,
+    blockedTax: 13300,
+    rcmTax: 0,
+  },
 }

@@ -106,7 +106,7 @@ function ReplyBadge({ contact }: { contact: VendorContact }) {
   )
 }
 
-function NudgeButton({ v }: { v: VendorRow }) {
+function NudgeButton({ v, demo = false }: { v: VendorRow; demo?: boolean }) {
   const router = useRouter()
   const recentlyNudged = v.contact?.lastNudgedAt
     ? Date.now() - new Date(v.contact.lastNudgedAt).getTime() < 7 * 86_400_000
@@ -144,6 +144,10 @@ function NudgeButton({ v }: { v: VendorRow }) {
   }
 
   async function send(p?: string) {
+    if (demo) {
+      toast.success("Live demo", "WhatsApp reminders send for real once you sign in to your own account.")
+      return
+    }
     setPhase("sending")
     setErr(null)
     try {
@@ -177,6 +181,10 @@ function NudgeButton({ v }: { v: VendorRow }) {
 
   // Save/update the contact WITHOUT sending a reminder.
   async function saveContact(p: string) {
+    if (demo) {
+      toast.success("Live demo", "Saving a vendor's number is enabled once you sign in to your own account.")
+      return
+    }
     setPhase("saving")
     setErr(null)
     try {
@@ -277,7 +285,7 @@ function NudgeButton({ v }: { v: VendorRow }) {
   )
 }
 
-export default function VendorsView({ view }: { view: VendorsView }) {
+export default function VendorsView({ view, demo = false }: { view: VendorsView; demo?: boolean }) {
   const [sort, setSort] = useState<"date" | "risk">("date")
   const [seg, setSeg] = useState<Segment>("at_risk")
   const [q, setQ] = useState("")
@@ -490,7 +498,7 @@ export default function VendorsView({ view }: { view: VendorsView }) {
                       )}
                     </div>
                     <div className="flex flex-shrink-0 justify-end sm:w-44">
-                      {v.status === "at_risk" && <NudgeButton v={v} />}
+                      {v.status === "at_risk" && <NudgeButton v={v} demo={demo} />}
                     </div>
                   </div>
                 )
