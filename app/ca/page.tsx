@@ -3,10 +3,11 @@
 // lives in CaConsoleView (client); this server component just resolves the data.
 
 import { cookies } from "next/headers"
-import { getSession } from "@/lib/session"
+import { getSession, IDLE_TIMEOUT_MINUTES } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
 import { getOrCreateCaProfile, getCaPortfolio, getCaPendingRequests, type CaInfo } from "@/lib/ca/portal"
 import CaConsoleView from "./CaConsoleView"
+import IdleTimeout from "@/app/dashboard/_components/IdleTimeout"
 import { DEMO_CA, DEMO_CLIENTS } from "./demo-data"
 
 export const dynamic = "force-dynamic"
@@ -28,7 +29,13 @@ export default async function CaPage() {
           getCaPendingRequests(session.user_id),
         ])
         const ca: CaInfo = profile ?? { firm: name || "Your firm", name, code: "—" }
-        return <CaConsoleView clients={clients} ca={ca} isDemo={false} pending={pending} />
+        // Idle auto-logout only for a signed-in CA — never on the public demo below.
+        return (
+          <>
+            <IdleTimeout idleMinutes={IDLE_TIMEOUT_MINUTES} />
+            <CaConsoleView clients={clients} ca={ca} isDemo={false} pending={pending} />
+          </>
+        )
       }
     }
   }

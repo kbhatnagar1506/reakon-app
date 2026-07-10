@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import type { ReactNode } from "react"
 import Link from "next/link"
 import Image from "next/image"
@@ -19,6 +19,12 @@ type LoginMode = "email" | "phone"
 export default function LoginPage() {
   const router = useRouter()
   const [currentView, setCurrentView] = useState<View>("login")
+  // Set when the user landed here from an inactivity auto-logout (?timeout=1). Read from
+  // the URL in an effect (not useSearchParams) to avoid a Suspense boundary requirement.
+  const [idleSignedOut, setIdleSignedOut] = useState(false)
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("timeout") === "1") setIdleSignedOut(true)
+  }, [])
 
   // ── Login state ─────────────────────────────────────────
   const [loginMode, setLoginMode] = useState<LoginMode>("email")
@@ -332,6 +338,12 @@ export default function LoginPage() {
                 <h2 className="text-3xl font-semibold text-foreground">Welcome back</h2>
                 <p className="text-muted-foreground">Sign in to your Reakon account.</p>
               </div>
+
+              {idleSignedOut && (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                  You were signed out due to inactivity. Please sign in again to continue.
+                </div>
+              )}
 
               {/* Mode tabs */}
               <div className="flex rounded-lg border border-gray-200 overflow-hidden">

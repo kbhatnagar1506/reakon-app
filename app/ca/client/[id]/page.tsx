@@ -4,10 +4,11 @@
 
 import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
-import { getSession } from "@/lib/session"
+import { getSession, IDLE_TIMEOUT_MINUTES } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
 import { getCaClientDetail } from "@/lib/ca/portal"
 import CaClientDetailView from "./CaClientDetailView"
+import IdleTimeout from "@/app/dashboard/_components/IdleTimeout"
 import { DEMO_CLIENT_DETAIL } from "./demo-detail"
 
 export const dynamic = "force-dynamic"
@@ -26,7 +27,13 @@ export default async function CaClientPage({ params }: { params: Promise<{ id: s
       if (user?.role === "ca") {
         const detail = await getCaClientDetail(session.user_id, id)
         if (!detail) redirect("/ca")   // not this CA's client
-        return <CaClientDetailView detail={detail} isDemo={false} />
+        // Idle auto-logout only for a signed-in CA — never on the public demo below.
+        return (
+          <>
+            <IdleTimeout idleMinutes={IDLE_TIMEOUT_MINUTES} />
+            <CaClientDetailView detail={detail} isDemo={false} />
+          </>
+        )
       }
     }
   }

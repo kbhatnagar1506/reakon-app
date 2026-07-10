@@ -2,10 +2,11 @@ export const runtime = "nodejs"
 
 import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
-import { getSession } from "@/lib/session"
+import { getSession, IDLE_TIMEOUT_MINUTES } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
 import Sidebar from "./Sidebar"
 import { ToastProvider } from "./_components/Toast"
+import IdleTimeout from "./_components/IdleTimeout"
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const cookieStore = await cookies()
@@ -29,6 +30,7 @@ export default async function DashboardLayout({ children }: { children: React.Re
 
   return (
     <ToastProvider>
+      <IdleTimeout idleMinutes={IDLE_TIMEOUT_MINUTES} />
       <div className="flex min-h-screen font-sans" style={{ backgroundColor: "#fafafa" }}>
         <Sidebar user={user} />
         <div

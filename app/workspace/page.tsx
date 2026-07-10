@@ -8,11 +8,12 @@ export const metadata = { title: "Reakon Sheets" }
 
 import { cookies } from "next/headers"
 import { redirect } from "next/navigation"
-import { getSession } from "@/lib/session"
+import { getSession, IDLE_TIMEOUT_MINUTES } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
 import { getOwnerWorkspace } from "@/lib/ca/portal"
 import { getConnectionView } from "@/lib/gst/auth"
 import CaClientDetailView from "@/app/ca/client/[id]/CaClientDetailView"
+import IdleTimeout from "@/app/dashboard/_components/IdleTimeout"
 
 export default async function WorkspacePage() {
   const token = (await cookies()).get("reakon_session")?.value
@@ -35,13 +36,16 @@ export default async function WorkspacePage() {
 
   // Owner variant: back to the dashboard, Reakon AI answers about the owner's own data.
   return (
-    <CaClientDetailView
-      detail={detail}
-      isDemo={false}
-      backHref="/dashboard"
-      backLabel="Dashboard"
-      assistantMode="owner"
-      noGstConnection={noGstConnection}
-    />
+    <>
+      <IdleTimeout idleMinutes={IDLE_TIMEOUT_MINUTES} />
+      <CaClientDetailView
+        detail={detail}
+        isDemo={false}
+        backHref="/dashboard"
+        backLabel="Dashboard"
+        assistantMode="owner"
+        noGstConnection={noGstConnection}
+      />
+    </>
   )
 }
