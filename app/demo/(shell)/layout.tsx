@@ -1,7 +1,7 @@
 // Public, no-login demo shell — embeddable as an iframe on the landing page.
 // Renders the real dashboard chrome with sample data and zero auth / DB access.
 
-import Sidebar from "../dashboard/Sidebar"
+import Sidebar from "@/app/dashboard/Sidebar"
 import { demoUser } from "@/lib/demo/data"
 
 export default function DemoLayout({ children }: { children: React.ReactNode }) {

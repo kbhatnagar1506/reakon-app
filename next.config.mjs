@@ -29,7 +29,11 @@ const nextConfig = {
     //     (frame-src), and its own background verification calls (connect-src).
     const supabaseOrigin = process.env.NEXT_PUBLIC_SUPABASE_URL || ''
     const turnstileOrigin = 'https://challenges.cloudflare.com'
-    const csp = [
+
+    // Every CSP directive EXCEPT frame-ancestors is identical across routes.
+    // frame-ancestors is appended per-route because the /demo/* pages are meant to
+    // be iframed on the marketing site (reakon.in) while everything else must not be.
+    const cspBase = [
       `default-src 'self'`,
       `script-src 'self' 'unsafe-inline' ${turnstileOrigin}`,
       `style-src 'self' 'unsafe-inline'`,
@@ -40,37 +44,43 @@ const nextConfig = {
       `object-src 'none'`,
       `base-uri 'self'`,
       `form-action 'self'`,
-      `frame-ancestors 'none'`,
-    ].join('; ')
+    ]
+
+    // Headers common to every route (framing controls are added per-route below).
+    const common = [
+      { key: 'X-Content-Type-Options', value: 'nosniff' },
+      { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+      { key: 'Strict-Transport-Security', value: 'max-age=31536000; includeSubDomains' },
+      { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+    ]
+
+    // The marketing site (reakon.in) embeds the synthetic PRODUCT DEMO pages (/demo/*)
+    // in iframes. Those pages carry no real user data and never authenticate, so they
+    // are safe to frame from Reakon's own domains. Everything else — the real
+    // dashboard, the authenticated CA console at /ca, every API route — stays
+    // un-embeddable. NOTE for the demo rule: NO X-Frame-Options is sent — it can't
+    // express an allowlist (ALLOW-FROM is dead in modern browsers) and sending DENY
+    // would override frame-ancestors; frame-ancestors is the modern, granular control.
+    const embedAncestors = `frame-ancestors 'self' https://reakon.in https://*.reakon.in`
 
     return [
       {
-        source: '/(.*)',
+        // Embeddable product demos. The catch-all rule below excludes /demo via a
+        // negative lookahead, so these paths get exactly ONE CSP header (this one) —
+        // two CSPs would be intersected by the browser and re-block framing.
+        source: '/demo/:path*',
         headers: [
-          {
-            key: 'X-Frame-Options',
-            value: 'DENY',
-          },
-          {
-            key: 'X-Content-Type-Options',
-            value: 'nosniff',
-          },
-          {
-            key: 'Referrer-Policy',
-            value: 'strict-origin-when-cross-origin',
-          },
-          {
-            key: 'Strict-Transport-Security',
-            value: 'max-age=31536000; includeSubDomains',
-          },
-          {
-            key: 'Permissions-Policy',
-            value: 'camera=(), microphone=(), geolocation=()',
-          },
-          {
-            key: 'Content-Security-Policy',
-            value: csp,
-          },
+          ...common,
+          { key: 'Content-Security-Policy', value: [...cspBase, embedAncestors].join('; ') },
+        ],
+      },
+      {
+        // Everything EXCEPT /demo/* — strict, never embeddable.
+        source: '/((?!demo).*)',
+        headers: [
+          ...common,
+          { key: 'X-Frame-Options', value: 'DENY' },
+          { key: 'Content-Security-Policy', value: [...cspBase, `frame-ancestors 'none'`].join('; ') },
         ],
       },
     ]

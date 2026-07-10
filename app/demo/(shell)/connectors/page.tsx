@@ -1,7 +1,7 @@
 // Demo · Connectors — mirrors ConnectorsSection using the shared UI kit.
 import { ShieldCheck, Landmark, MessageCircle, Plug } from "lucide-react"
 import { demoGstin, demoLegalName } from "@/lib/demo/data"
-import { Reveal, Card, SectionHead, GradientPanel, Pill } from "../../dashboard/_components/ui"
+import { Reveal, Card, SectionHead, GradientPanel, Pill } from "@/app/dashboard/_components/ui"
 
 export const metadata = { title: "Connectors (Demo)" }
 

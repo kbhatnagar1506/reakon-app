@@ -1,7 +1,7 @@
 // Demo · ITC Tracking
-import CreditDashboard from "../../dashboard/credit/CreditDashboard"
-import ComplianceBanner from "../../dashboard/_components/ComplianceBanner"
-import UnclaimedItcSection from "../../dashboard/_components/UnclaimedItcSection"
+import CreditDashboard from "@/app/dashboard/credit/CreditDashboard"
+import ComplianceBanner from "@/app/dashboard/_components/ComplianceBanner"
+import UnclaimedItcSection from "@/app/dashboard/_components/UnclaimedItcSection"
 import { demoCreditData, demoCreditHistory, demoGstin, demoFilingStatus, demoUnclaimed } from "@/lib/demo/data"
 
 export const metadata = { title: "ITC Tracking (Demo)" }

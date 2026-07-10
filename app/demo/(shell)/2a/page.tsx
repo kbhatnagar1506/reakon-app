@@ -1,5 +1,5 @@
 // Demo · 2A Live
-import Gstr2aView from "../../dashboard/2a/Gstr2aView"
+import Gstr2aView from "@/app/dashboard/2a/Gstr2aView"
 import { demo2a } from "@/lib/demo/data"
 
 export const metadata = { title: "2A Live (Demo)" }

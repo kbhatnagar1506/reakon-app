@@ -104,7 +104,7 @@ function Sparkline({ data, tone }: { data: number[]; tone: string }) {
   )
 }
 
-export default function CaConsoleView({ clients, ca, isDemo, pending = [] }: { clients: CaClientRow[]; ca: CaInfo; isDemo: boolean; pending?: CaPendingRequest[] }) {
+export default function CaConsoleView({ clients, ca, isDemo, pending = [], clientBasePath = "/ca" }: { clients: CaClientRow[]; ca: CaInfo; isDemo: boolean; pending?: CaPendingRequest[]; clientBasePath?: string }) {
   const [query, setQuery] = useState("")
   const [reqs, setReqs] = useState<CaPendingRequest[]>(pending)
   const [quick, setQuick] = useState<string | null>(null)
@@ -423,7 +423,7 @@ export default function CaConsoleView({ clients, ca, isDemo, pending = [] }: { c
         </div>
       </main>
 
-      {selected && <DrillDrawer client={selected} onClose={() => setSelected(null)} isDemo={isDemo} />}
+      {selected && <DrillDrawer client={selected} onClose={() => setSelected(null)} isDemo={isDemo} clientBasePath={clientBasePath} />}
 
       {/* Reakon AI — click any client row, then ask about them */}
       <AssistantDock mode="ca" demo={isDemo} />
@@ -479,7 +479,7 @@ function downloadBlob(name: string, content: string, mime: string) {
   const a = document.createElement("a"); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url)
 }
 
-function DrillDrawer({ client: c, onClose, isDemo }: { client: Client; onClose: () => void; isDemo: boolean }) {
+function DrillDrawer({ client: c, onClose, isDemo, clientBasePath }: { client: Client; onClose: () => void; isDemo: boolean; clientBasePath: string }) {
   const h = HEALTH_TONE[c.health]
   const slug = c.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
   const exportTally = () => {
@@ -551,14 +551,14 @@ function DrillDrawer({ client: c, onClose, isDemo }: { client: Client; onClose: 
                 </div>
                 {/* This drawer only has portfolio-summary data for real clients — no real
                    per-invoice register to export here. Send them to the workspace that has it. */}
-                <a href={`/ca/client/${c.id}`} className="mt-2.5 flex items-center justify-center gap-1.5 rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90">
+                <a href={`${clientBasePath}/client/${c.id}`} className="mt-2.5 flex items-center justify-center gap-1.5 rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90">
                   <ExternalLink className="h-3.5 w-3.5" /> Open full workspace to export real data
                 </a>
               </>
             )}
           </div>
 
-          <a href={`/ca/client/${c.id}`} className="flex items-center justify-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50">
+          <a href={`${clientBasePath}/client/${c.id}`} className="flex items-center justify-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50">
             Open {c.name.split(" ")[0]}'s full workspace <ExternalLink className="h-3.5 w-3.5" />
           </a>
         </div>

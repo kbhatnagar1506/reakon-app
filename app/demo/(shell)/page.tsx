@@ -1,10 +1,10 @@
 // Demo · Overview — mirrors app/dashboard/page.tsx exactly, using static demo data.
 import { demoOverviewVerdict, demoDocs } from "@/lib/demo/data"
-import ComplianceBanner from "../dashboard/_components/ComplianceBanner"
-import CoveredVerdict from "../dashboard/_components/CoveredVerdict"
-import NeedsYouList from "../dashboard/_components/NeedsYouList"
-import OverviewBreakdown from "../dashboard/_components/OverviewBreakdown"
-import LatestBills from "../dashboard/_components/LatestBills"
+import ComplianceBanner from "@/app/dashboard/_components/ComplianceBanner"
+import CoveredVerdict from "@/app/dashboard/_components/CoveredVerdict"
+import NeedsYouList from "@/app/dashboard/_components/NeedsYouList"
+import OverviewBreakdown from "@/app/dashboard/_components/OverviewBreakdown"
+import LatestBills from "@/app/dashboard/_components/LatestBills"
 import type { LatestBill } from "@/lib/documents"
 
 const CARD_SHADOW = {

@@ -442,16 +442,13 @@ export default function LoginPage() {
                     </div>
                   )}
 
-                  {!otpSent && TURNSTILE_ENABLED && (
-                    <div className="flex justify-center"><Turnstile onToken={setTurnstileToken} /></div>
-                  )}
-
+                  {/* No CAPTCHA on login — an existing user shouldn't solve a puzzle
+                      to get a login code. The gate is on account creation only. */}
                   <Button
                     className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-lg shadow-none cursor-pointer bg-black disabled:opacity-50 disabled:cursor-not-allowed"
                     disabled={
                       otpLoading ||
                       (!otpSent && loginPhone.length !== 10) ||
-                      (!otpSent && TURNSTILE_ENABLED && !turnstileToken) ||
                       (otpSent && otp.length !== 6)
                     }
                     onClick={otpSent ? handlePhoneOtpVerify : handlePhoneOtpSend}

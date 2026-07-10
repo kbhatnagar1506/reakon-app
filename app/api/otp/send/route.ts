@@ -20,9 +20,12 @@ export async function POST(req: NextRequest) {
     const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || null
     const ua = req.headers.get("user-agent") ?? null
 
-    // Every send costs a real Twilio WhatsApp message — verify before any DB work or
-    // issuing an OTP. No-op when TURNSTILE_SECRET_KEY isn't configured.
-    if (!(await verifyTurnstile(turnstileToken, clientIpFrom(req) ?? ip))) {
+    // CAPTCHA gate on ACCOUNT CREATION only — login stays frictionless (an existing
+    // user shouldn't have to solve a puzzle to receive a login code). Register is the
+    // abuse-worthy path (mass signups); login is already guarded by the
+    // account-must-exist check below + the phone/IP throttle in issueOtp. No-op when
+    // TURNSTILE_SECRET_KEY isn't configured.
+    if (purpose === "register" && !(await verifyTurnstile(turnstileToken, clientIpFrom(req) ?? ip))) {
       return NextResponse.json({ error: "Verification failed — please try again." }, { status: 400 })
     }
 

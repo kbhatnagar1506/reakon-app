@@ -1,5 +1,5 @@
 // Demo · IMS
-import ImsView from "../../dashboard/ims/ImsView"
+import ImsView from "@/app/dashboard/ims/ImsView"
 import { demoImsInbox } from "@/lib/demo/data"
 
 export const metadata = { title: "IMS (Demo)" }

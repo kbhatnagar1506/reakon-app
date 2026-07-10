@@ -1,5 +1,5 @@
 // Demo · Documents
-import DocumentsView from "../../dashboard/documents/DocumentsView"
+import DocumentsView from "@/app/dashboard/documents/DocumentsView"
 import { demoDocs } from "@/lib/demo/data"
 
 export const metadata = { title: "Documents (Demo)" }

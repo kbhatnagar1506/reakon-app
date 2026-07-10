@@ -1,5 +1,5 @@
 // Demo · Deadlines
-import DeadlinesView from "../../dashboard/deadlines/DeadlinesView"
+import DeadlinesView from "@/app/dashboard/deadlines/DeadlinesView"
 import { demoDeadlines } from "@/lib/demo/data"
 import { Reveal } from "@/app/dashboard/_components/ui"
 

@@ -1,5 +1,5 @@
 // Demo · Reconciliation
-import ReconcileView from "../../dashboard/reconcile/ReconcileView"
+import ReconcileView from "@/app/dashboard/reconcile/ReconcileView"
 import { demoReconcile } from "@/lib/demo/data"
 
 export const metadata = { title: "Reconciliation (Demo)" }

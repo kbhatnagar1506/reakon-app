@@ -1,7 +1,7 @@
 // Demo · My GST
-import GstView from "../../dashboard/gst/GstView"
-import ComplianceBanner from "../../dashboard/_components/ComplianceBanner"
-import IncompletePeriods from "../../dashboard/_components/IncompletePeriods"
+import GstView from "@/app/dashboard/gst/GstView"
+import ComplianceBanner from "@/app/dashboard/_components/ComplianceBanner"
+import IncompletePeriods from "@/app/dashboard/_components/IncompletePeriods"
 import { demoReturns, demoMonthInvoices, demoGstin, demoLegalName, demoFilingStatus } from "@/lib/demo/data"
 
 export const metadata = { title: "My GST (Demo)" }
