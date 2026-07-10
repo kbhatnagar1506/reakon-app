@@ -215,7 +215,7 @@ export async function signedUrl(opts: {
     .from(BUCKET)
     .createSignedUrl(doc.storage_path, ttlSeconds)
 
-  if (urlError || !data) throw new Error(`Signed URL failed: ${urlError?.message}`)
+  if (urlError || !data) throw new Error(`Signed URL failed: ${urlError?.message ?? "unknown storage error"}`)
   return data.signedUrl
 }
 

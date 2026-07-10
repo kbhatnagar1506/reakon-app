@@ -111,14 +111,15 @@ export default function SpreadsheetGrid<T>({
   // Ctrl+A accept — don't map to a read-only grid; its navigation is Excel's, below.)
   const PAGE = 15
   const onKeyDown = (e: React.KeyboardEvent) => {
+    if (nRows === 0 || nCols === 0) return // nothing to select/navigate on an empty grid
     const meta = e.ctrlKey || e.metaKey
     const k = e.key
     // ── block-selection + clipboard shortcuts ──
     if (meta && (k === "c" || k === "C")) { e.preventDefault(); copySelection(); return }
-    if (meta && (k === "a" || k === "A")) { e.preventDefault(); setAnchor({ r: 0, c: 0 }); setActive({ r: nRows - 1, c: nCols - 1 }); return } // select all
+    if (meta && (k === "a" || k === "A")) { e.preventDefault(); setAnchor({ r: clampR(0), c: clampC(0) }); setActive({ r: clampR(nRows - 1), c: clampC(nCols - 1) }); return } // select all
     if (k === "Escape") { e.preventDefault(); setAnchor({ ...active }); return }                                                                 // collapse to active cell
-    if (k === " " && e.shiftKey && !meta) { e.preventDefault(); setAnchor({ r: r0, c: 0 }); setActive({ r: r1, c: nCols - 1 }); return }          // Shift+Space → select row(s)
-    if (k === " " && meta) { e.preventDefault(); setAnchor({ r: 0, c: c0 }); setActive({ r: nRows - 1, c: c1 }); return }                         // Ctrl+Space → select column(s)
+    if (k === " " && e.shiftKey && !meta) { e.preventDefault(); setAnchor({ r: clampR(r0), c: clampC(0) }); setActive({ r: clampR(r1), c: clampC(nCols - 1) }); return }          // Shift+Space → select row(s)
+    if (k === " " && meta) { e.preventDefault(); setAnchor({ r: clampR(0), c: clampC(c0) }); setActive({ r: clampR(nRows - 1), c: clampC(c1) }); return }                         // Ctrl+Space → select column(s)
     // ── navigation (Shift extends the selection) ──
     let { r, c } = active
     switch (k) {
@@ -154,32 +155,32 @@ export default function SpreadsheetGrid<T>({
 
   return (
     <div className="flex flex-1 flex-col overflow-hidden">
-      <div ref={gridRef} tabIndex={0} onKeyDown={onKeyDown} className="flex-1 overflow-auto outline-none" style={{ maxHeight }}>
+      <div ref={gridRef} tabIndex={0} onKeyDown={onKeyDown} role="grid" aria-label="Spreadsheet data" className="flex-1 overflow-auto outline-none focus:ring-2 focus:ring-emerald-500" style={{ maxHeight }}>
         <table className="border-separate" style={{ borderSpacing: 0, tableLayout: "fixed" }}>
           <thead className="sticky top-0 z-30">
             {/* column letters */}
             <tr>
               <th className="sticky left-0 z-40 border border-gray-300 bg-[#eef0ee]" style={{ width: GUTTER, minWidth: GUTTER }} />
               {columns.map((col, ci) => (
-                <th key={ci} className={`border border-gray-300 px-2 py-[2px] text-center text-[10px] font-normal ${ci === active.c ? "bg-[#d7ecdd] text-emerald-800" : "bg-[#eef0ee] text-gray-400"} ${col.freeze ? "sticky z-40" : ""}`} style={{ width: widths[ci], minWidth: widths[ci], ...(col.freeze ? { left: leftOf(ci) } : {}) }}>{LETTERS[ci]}</th>
+                <th key={ci} className={`border border-gray-300 px-2 py-[2px] text-center text-[10px] font-normal ${ci === active.c ? "bg-[#d7ecdd] text-emerald-800" : "bg-[#eef0ee] text-gray-400"} ${col.freeze ? "sm:sticky sm:z-40" : ""}`} style={{ width: widths[ci], minWidth: widths[ci], ...(col.freeze ? { left: leftOf(ci) } : {}) }}>{LETTERS[ci]}</th>
               ))}
             </tr>
             {/* header labels: sort + filter + resize */}
             <tr>
               <th className="sticky left-0 z-40 border border-gray-300 bg-[#e3efe6]" style={{ width: GUTTER, minWidth: GUTTER }} />
               {columns.map((col, ci) => (
-                <th key={ci} className={`relative ${HCELL} ${ci === active.c ? "bg-[#d7ecdd] text-emerald-900" : "bg-[#eef5ee] text-gray-600"} ${col.freeze ? "sticky z-40" : ""}`} style={{ width: widths[ci], minWidth: widths[ci], ...(col.freeze ? { left: leftOf(ci) } : {}) }}>
+                <th key={ci} aria-sort={sort?.c === ci ? (sort.dir === 1 ? "ascending" : "descending") : "none"} className={`relative ${HCELL} ${ci === active.c ? "bg-[#d7ecdd] text-emerald-900" : "bg-[#eef5ee] text-gray-600"} ${col.freeze ? "sm:sticky sm:z-40" : ""}`} style={{ width: widths[ci], minWidth: widths[ci], ...(col.freeze ? { left: leftOf(ci) } : {}) }}>
                   <div className={`flex items-center gap-1 ${alignCls(col.align)}`}>
                     <button onClick={() => toggleSort(ci)} className={`flex min-w-0 flex-1 items-center gap-1 hover:text-emerald-700 ${col.align === "right" ? "justify-end" : col.align === "center" ? "justify-center" : ""}`}>
                       <span className="truncate">{col.label}</span>
                       {sort?.c === ci && (sort.dir === 1 ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" />)}
                     </button>
-                    <button onClick={(e) => { e.stopPropagation(); setMenuCol((m) => (m === ci ? null : ci)) }} className="flex-shrink-0"><Filter className={`h-3 w-3 ${filters[ci] ? "text-emerald-600" : "text-gray-300 hover:text-gray-500"}`} /></button>
+                    <button onClick={(e) => { e.stopPropagation(); setMenuCol((m) => (m === ci ? null : ci)) }} aria-label="Filter this column" aria-expanded={menuCol === ci} className="flex-shrink-0"><Filter className={`h-3 w-3 ${filters[ci] ? "text-emerald-600" : "text-gray-300 hover:text-gray-500"}`} /></button>
                   </div>
                   {menuCol === ci && (
                     <>
                       <div className="fixed inset-0 z-40" onClick={() => setMenuCol(null)} />
-                      <div className="absolute right-0 top-full z-50 mt-1 w-52 rounded-lg border border-gray-200 bg-white p-2 text-left shadow-xl" onClick={(e) => e.stopPropagation()}>
+                      <div className="absolute right-0 top-full z-50 mt-1 w-52 rounded-lg border border-gray-200 bg-white p-2 text-left shadow-xl" onClick={(e) => e.stopPropagation()} onKeyDown={(e) => e.stopPropagation()}>
                         <div className="mb-1.5 flex gap-1">
                           <button onClick={() => setSort({ c: ci, dir: 1 })} className="flex flex-1 items-center justify-center gap-1 rounded-md border border-gray-200 py-1 text-[11px] font-medium normal-case text-gray-600 hover:bg-gray-50"><ArrowUp className="h-3 w-3" /> Asc</button>
                           <button onClick={() => setSort({ c: ci, dir: -1 })} className="flex flex-1 items-center justify-center gap-1 rounded-md border border-gray-200 py-1 text-[11px] font-medium normal-case text-gray-600 hover:bg-gray-50"><ArrowDown className="h-3 w-3" /> Desc</button>
@@ -208,7 +209,7 @@ export default function SpreadsheetGrid<T>({
                         ref={isActive ? activeRef : undefined}
                         onMouseDown={(e) => { if (e.shiftKey) { select(ri, ci, true) } else { dragging.current = true; select(ri, ci, false) } }}
                         onMouseEnter={() => { if (dragging.current) setActive({ r: ri, c: ci }) }}
-                        className={`relative select-none border border-gray-200 px-2.5 py-[5px] text-[12.5px] text-gray-800 ${alignCls(col.align)} ${col.freeze ? `sticky z-10 ${sel ? "bg-emerald-50" : "bg-white"}` : sel ? "bg-emerald-50/80" : ""}`}
+                        className={`relative select-none border border-gray-200 px-2.5 py-[5px] text-[12.5px] text-gray-800 ${alignCls(col.align)} ${col.freeze ? `sm:sticky sm:z-10 ${sel ? "bg-emerald-50" : "bg-white"}` : sel ? "bg-emerald-50/80" : ""}`}
                         style={{ width: widths[ci], minWidth: widths[ci], ...(col.freeze ? { left: leftOf(ci) } : {}), ...(isActive ? { boxShadow: "inset 0 0 0 2px #217346", zIndex: 15 } : {}) }}
                       >
                         {col.render ? col.render(row) : col.get(row)}
@@ -221,7 +222,7 @@ export default function SpreadsheetGrid<T>({
             {Array.from({ length: pad }).map((_, ri) => (
               <tr key={`p${ri}`}>
                 <td className="sticky left-0 z-20 border border-gray-300 bg-[#f7f7f7] text-center text-[11px] leading-5 tabular-nums text-gray-300" style={{ width: GUTTER, minWidth: GUTTER }}>{nRows + ri + 1}</td>
-                {columns.map((col, ci) => <td key={ci} className={`border border-gray-200 px-2.5 py-[5px] ${col.freeze ? "sticky z-10 bg-white" : ""}`} style={{ width: widths[ci], minWidth: widths[ci], ...(col.freeze ? { left: leftOf(ci) } : {}) }}>&nbsp;</td>)}
+                {columns.map((col, ci) => <td key={ci} className={`border border-gray-200 px-2.5 py-[5px] ${col.freeze ? "sm:sticky sm:z-10 bg-white" : ""}`} style={{ width: widths[ci], minWidth: widths[ci], ...(col.freeze ? { left: leftOf(ci) } : {}) }}>&nbsp;</td>)}
               </tr>
             ))}
           </tbody>

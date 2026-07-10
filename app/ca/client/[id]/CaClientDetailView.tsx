@@ -52,7 +52,7 @@ function FiledChip({ on }: { on: boolean }) {
 }
 
 type TabKey = "exceptions" | "vendors" | "itc" | "returns" | "register" | "live2a" | "purchase" | "ims" | "deadlines" | "documents" | "sales"
-export default function CaClientDetailView({ detail, isDemo, backHref = "/ca", backLabel = "Book", showAssistant = true, assistantMode = "ca" }: { detail: CaClientDetail; isDemo: boolean; backHref?: string; backLabel?: string; showAssistant?: boolean; assistantMode?: "ca" | "owner" }) {
+export default function CaClientDetailView({ detail, isDemo, backHref = "/ca", backLabel = "Book", showAssistant = true, assistantMode = "ca", noGstConnection = false }: { detail: CaClientDetail; isDemo: boolean; backHref?: string; backLabel?: string; showAssistant?: boolean; assistantMode?: "ca" | "owner"; noGstConnection?: boolean }) {
   const [tab, setTab] = useState<TabKey>("exceptions")
   const [q, setQ] = useState("")
   const c = detail.client
@@ -87,7 +87,7 @@ export default function CaClientDetailView({ detail, isDemo, backHref = "/ca", b
   const retRows = useMemo(() => detail.returns.filter((r) => !q || t(r.period + r.fy)), [detail.returns, q]) // eslint-disable-line
   const a2Rows = useMemo(() => detail.live2a.filter((r) => !q || t(r.supplier + r.gstin)), [detail.live2a, q]) // eslint-disable-line
 
-  const exCols: SheetColumn<CaClientInvoiceRow>[] = [
+  const exCols: SheetColumn<CaClientInvoiceRow>[] = useMemo(() => [
     { key: "status", label: "Status", width: 112, freeze: true, get: (r) => r.statusLabel, render: (r) => <span className={`inline-flex rounded px-1.5 py-0.5 text-[11px] font-medium ${BUCKET[r.bucket] ?? BUCKET.review}`}>{r.statusLabel}</span> },
     { key: "vendor", label: "Vendor", width: 210, freeze: true, get: (r) => r.vendor, render: (r) => <div className="leading-tight"><div className="truncate font-medium text-gray-900">{r.vendor}</div><div className="truncate font-mono text-[10px] text-gray-400">{r.gstin}</div></div> },
     { key: "invoice", label: "Invoice", width: 128, get: (r) => r.invoiceNo, render: (r) => <span className="font-mono text-[11px] text-gray-600">{r.invoiceNo}</span> },
@@ -96,22 +96,22 @@ export default function CaClientDetailView({ detail, isDemo, backHref = "/ca", b
     { key: "tax", label: "Tax at stake", align: "right", width: 120, num: true, get: (r) => r.tax, render: (r) => <span className={`font-medium ${r.bucket === "at_risk" ? "text-red-600" : "text-gray-800"}`}>{inr(r.tax)}</span> },
     { key: "src", label: "Src", align: "center", width: 56, get: (r) => r.source, render: (r) => <span className="text-gray-400">{r.source}</span> },
     { key: "why", label: "Why", width: 360, get: (r) => r.reasoning, render: (r) => <span className="text-[11.5px] text-gray-500">{r.reasoning}</span> },
-  ]
-  const dlCols: SheetColumn<CaDeadlineRow>[] = [
+  ], [])
+  const dlCols: SheetColumn<CaDeadlineRow>[] = useMemo(() => [
     { key: "deadline", label: "Deadline", width: 320, freeze: true, get: (r) => r.title, render: (r) => <div className="leading-tight"><div className="font-medium text-gray-900">{r.title}</div><div className="text-[11px] text-gray-500">{r.subtitle}</div></div> },
     { key: "due", label: "Due", width: 100, get: (r) => r.due, render: (r) => <span className="text-gray-500">{fmtDate(r.due)}</span> },
     { key: "when", label: "When", width: 104, get: (r) => r.daysLeft, render: (r) => <span className={daysTone(r.daysLeft)}>{daysText(r.daysLeft)}</span> },
     { key: "amount", label: "Amount", align: "right", width: 120, num: true, get: (r) => Number(r.amount ?? 0), render: (r) => (r.amount ? inr(r.amount) : "—") },
-  ]
-  const imsCols: SheetColumn<CaImsRow>[] = [
+  ], [])
+  const imsCols: SheetColumn<CaImsRow>[] = useMemo(() => [
     { key: "supplier", label: "Supplier", width: 210, freeze: true, get: (r) => r.supplier, render: (r) => <div className="leading-tight"><div className="truncate font-medium text-gray-900">{r.supplier}</div><div className="truncate font-mono text-[10px] text-gray-400">{r.gstin}</div></div> },
     { key: "doc", label: "Doc", width: 128, get: (r) => r.docNumber, render: (r) => <span className="font-mono text-[11px] text-gray-600">{r.docNumber}</span> },
     { key: "date", label: "Date", width: 96, get: (r) => r.date, render: (r) => <span className="text-gray-500">{fmtDate(r.date)}</span> },
     { key: "tax", label: "Tax", align: "right", width: 108, num: true, get: (r) => r.tax, render: (r) => inr(r.tax) },
     { key: "section", label: "Section", align: "center", width: 92, get: (r) => r.section, render: (r) => <span className="uppercase text-gray-500">{r.section}</span> },
     { key: "cutoff", label: "Cutoff", width: 112, get: (r) => r.deadline ?? "", render: (r) => <span className={r.pastCutoff ? "font-medium text-red-600" : "text-gray-500"}>{r.pastCutoff ? "past cutoff" : fmtDate(r.deadline)}</span> },
-  ]
-  const regCols: SheetColumn<CaRegisterRow>[] = [
+  ], [])
+  const regCols: SheetColumn<CaRegisterRow>[] = useMemo(() => [
     { key: "supplier", label: "Supplier", width: 210, freeze: true, get: (r) => r.supplier, render: (r) => <div className="leading-tight"><div className="truncate font-medium text-gray-900">{r.supplier}</div><div className="truncate font-mono text-[10px] text-gray-400">{r.gstin}</div></div> },
     { key: "invoice", label: "Invoice", width: 128, get: (r) => r.invoiceNo, render: (r) => <span className="font-mono text-[11px] text-gray-600">{r.invoiceNo}</span> },
     { key: "date", label: "Date", width: 96, get: (r) => r.date, render: (r) => <span className="text-gray-500">{fmtDate(r.date)}</span> },
@@ -119,8 +119,8 @@ export default function CaClientDetailView({ detail, isDemo, backHref = "/ca", b
     { key: "taxable", label: "Taxable", align: "right", width: 120, num: true, get: (r) => r.taxable, render: (r) => inr(r.taxable) },
     { key: "tax", label: "Tax", align: "right", width: 120, num: true, get: (r) => r.tax, render: (r) => <span className="font-medium text-gray-900">{inr(r.tax)}</span> },
     { key: "itc", label: "ITC", align: "center", width: 92, get: (r) => (r.itcAvailable ? "available" : "blocked"), render: (r) => <span className={r.itcAvailable ? "text-emerald-600" : "text-gray-400"}>{r.itcAvailable ? "available" : "blocked"}</span> },
-  ]
-  const vendCols: SheetColumn<CaVendorRow>[] = [
+  ], [])
+  const vendCols: SheetColumn<CaVendorRow>[] = useMemo(() => [
     { key: "vendor", label: "Vendor", width: 220, freeze: true, get: (r) => r.name, render: (r) => <div className="leading-tight"><div className="truncate font-medium text-gray-900">{r.name}</div><div className="truncate font-mono text-[10px] text-gray-400">{r.gstin}</div></div> },
     { key: "status", label: "Status", width: 128, get: (r) => r.statusLabel, render: (r) => <span className={`inline-flex rounded px-1.5 py-0.5 text-[11px] font-medium ${VENDOR_TONE[r.status] ?? VENDOR_TONE.ok}`}>{r.statusLabel}</span> },
     { key: "invoices", label: "Invoices", align: "right", width: 88, num: true, get: (r) => r.invoices, render: (r) => r.invoices },
@@ -130,14 +130,14 @@ export default function CaClientDetailView({ detail, isDemo, backHref = "/ca", b
     { key: "unbooked", label: "Unbooked", align: "center", width: 88, num: true, get: (r) => r.unbooked, render: (r) => r.unbooked || "—" },
     { key: "matched", label: "Matched", align: "center", width: 88, num: true, get: (r) => r.matched, render: (r) => <span className="text-emerald-600">{r.matched || "—"}</span> },
     { key: "last", label: "Last activity", width: 116, get: (r) => r.lastActivity, render: (r) => <span className="text-gray-500">{r.lastActivity}</span> },
-  ]
-  const itcCols: SheetColumn<CaItcRow>[] = [
+  ], [])
+  const itcCols: SheetColumn<CaItcRow>[] = useMemo(() => [
     { key: "category", label: "Category", width: 270, freeze: true, get: (r) => r.category, render: (r) => <span className={`font-medium ${r.tone === "claimable" ? "text-emerald-800" : r.tone === "neutral" ? "text-gray-900" : "text-gray-700"}`}>{r.category}</span> },
     { key: "amount", label: "Amount", align: "right", width: 140, num: true, get: (r) => r.amount, render: (r) => <span className={ITC_TONE[r.tone] ?? ITC_TONE.neutral}>{r.amount < 0 ? `(${inr(Math.abs(r.amount))})` : inr(r.amount)}</span> },
     { key: "count", label: "Count", align: "center", width: 80, get: (r) => r.count ?? "", render: (r) => (r.count != null ? r.count : "—") },
     { key: "note", label: "Note", width: 440, get: (r) => r.note, render: (r) => <span className="text-[11.5px] text-gray-500">{r.note}</span> },
-  ]
-  const purCols: SheetColumn<CaPurchaseRow>[] = [
+  ], [])
+  const purCols: SheetColumn<CaPurchaseRow>[] = useMemo(() => [
     { key: "vendor", label: "Vendor", width: 210, freeze: true, get: (r) => r.vendor, render: (r) => <div className="leading-tight"><div className="truncate font-medium text-gray-900">{r.vendor}</div><div className="truncate font-mono text-[10px] text-gray-400">{r.gstin}</div></div> },
     { key: "invoice", label: "Invoice", width: 128, get: (r) => r.invoiceNo, render: (r) => <span className="font-mono text-[11px] text-gray-600">{r.invoiceNo}</span> },
     { key: "date", label: "Date", width: 96, get: (r) => r.date, render: (r) => <span className="text-gray-500">{fmtDate(r.date)}</span> },
@@ -146,8 +146,8 @@ export default function CaClientDetailView({ detail, isDemo, backHref = "/ca", b
     { key: "tax", label: "Tax", align: "right", width: 110, num: true, get: (r) => r.tax, render: (r) => <span className="font-medium text-gray-900">{inr(r.tax)}</span> },
     { key: "itcamt", label: "ITC claimable", align: "right", width: 120, num: true, get: (r) => r.itcAmount, render: (r) => <span className={r.itcAmount > 0 ? "text-emerald-700" : "text-gray-400"}>{r.itcAmount > 0 ? inr(r.itcAmount) : "—"}</span> },
     { key: "scenario", label: "ITC status", width: 190, get: (r) => r.itcScenario, render: (r) => <span className="text-[11px] text-gray-500">{scenarioLabel(r.itcScenario)}</span> },
-  ]
-  const docCols: SheetColumn<CaDocumentRow>[] = [
+  ], [])
+  const docCols: SheetColumn<CaDocumentRow>[] = useMemo(() => [
     { key: "file", label: "File", width: 210, freeze: true, get: (r) => r.fileName, render: (r) => <span className="block truncate font-medium text-gray-800">{r.fileName}</span> },
     { key: "type", label: "Type", width: 116, get: (r) => r.docType, render: (r) => <span className="capitalize text-gray-600">{r.docType}</span> },
     { key: "dir", label: "Direction", align: "center", width: 100, get: (r) => r.direction, render: (r) => <span className={`inline-flex rounded px-1.5 py-0.5 text-[10.5px] font-medium capitalize ${r.direction === "sales" ? "bg-violet-100 text-violet-700" : r.direction === "purchase" ? "bg-sky-100 text-sky-700" : "bg-gray-100 text-gray-500"}`}>{r.direction}</span> },
@@ -158,8 +158,8 @@ export default function CaClientDetailView({ detail, isDemo, backHref = "/ca", b
     { key: "source", label: "Source", align: "center", width: 100, get: (r) => r.source, render: (r) => <span className="capitalize text-gray-500">{r.source}</span> },
     { key: "status", label: "Status", align: "center", width: 96, get: (r) => r.status, render: (r) => <span className={r.status === "done" ? "text-emerald-600" : r.status === "failed" ? "text-red-600" : "text-amber-600"}>{r.status}</span> },
     { key: "uploaded", label: "Uploaded", width: 104, get: (r) => r.uploaded, render: (r) => <span className="text-gray-400">{fmtDate(r.uploaded)}</span> },
-  ]
-  const salesCols: SheetColumn<CaSalesRow>[] = [
+  ], [])
+  const salesCols: SheetColumn<CaSalesRow>[] = useMemo(() => [
     { key: "invoice", label: "Invoice", width: 128, freeze: true, get: (r) => r.invoiceNo, render: (r) => <span className="font-mono text-[11px] font-medium text-gray-700">{r.invoiceNo}</span> },
     { key: "buyer", label: "Buyer GSTIN", width: 168, freeze: true, get: (r) => r.buyerGstin, render: (r) => <span className="font-mono text-[11px] text-gray-600">{r.buyerGstin}</span> },
     { key: "date", label: "Date", width: 96, get: (r) => r.date, render: (r) => <span className="text-gray-500">{fmtDate(r.date)}</span> },
@@ -171,8 +171,8 @@ export default function CaClientDetailView({ detail, isDemo, backHref = "/ca", b
     { key: "sgst", label: "SGST", align: "right", width: 104, num: true, get: (r) => r.sgst, render: (r) => (r.sgst ? inr(r.sgst) : "—") },
     { key: "tax", label: "Total tax", align: "right", width: 116, num: true, get: (r) => r.tax, render: (r) => <span className="font-medium text-gray-900">{inr(r.tax)}</span> },
     { key: "value", label: "Invoice value", align: "right", width: 128, num: true, get: (r) => r.invoiceValue, render: (r) => inr(r.invoiceValue) },
-  ]
-  const retCols: SheetColumn<CaReturnRow>[] = [
+  ], [])
+  const retCols: SheetColumn<CaReturnRow>[] = useMemo(() => [
     { key: "period", label: "Period", width: 108, freeze: true, get: (r) => r.period, render: (r) => <span className="font-medium text-gray-800">{r.period}</span> },
     { key: "fy", label: "FY", width: 90, get: (r) => r.fy, render: (r) => <span className="text-gray-500">{r.fy}</span> },
     { key: "g1", label: "GSTR-1", align: "center", width: 100, get: (r) => (r.gstr1Filed ? "filed" : "pending"), render: (r) => <FiledChip on={r.gstr1Filed} /> },
@@ -182,16 +182,20 @@ export default function CaClientDetailView({ detail, isDemo, backHref = "/ca", b
     { key: "claimed", label: "ITC claimed", align: "right", width: 122, num: true, get: (r) => r.claimedItc, render: (r) => inr(r.claimedItc) },
     { key: "avail", label: "2B ITC available", align: "right", width: 138, num: true, get: (r) => r.itcAvailable, render: (r) => inr(r.itcAvailable) },
     { key: "docs", label: "Docs", align: "center", width: 74, num: true, get: (r) => r.docs, render: (r) => r.docs || "—" },
-  ]
-  const a2Cols: SheetColumn<Ca2aRow>[] = [
+  ], [])
+  const a2Cols: SheetColumn<Ca2aRow>[] = useMemo(() => [
     { key: "supplier", label: "Supplier", width: 220, freeze: true, get: (r) => r.supplier, render: (r) => <div className="leading-tight"><div className="truncate font-medium text-gray-900">{r.supplier}</div><div className="truncate font-mono text-[10px] text-gray-400">{r.gstin}</div></div> },
     { key: "invoices", label: "Invoices", align: "right", width: 96, num: true, get: (r) => r.invoices, render: (r) => r.invoices },
     { key: "taxable", label: "Taxable", align: "right", width: 122, num: true, get: (r) => r.taxable, render: (r) => inr(r.taxable) },
     { key: "tax", label: "Tax", align: "right", width: 118, num: true, get: (r) => r.tax, render: (r) => <span className="font-medium text-gray-900">{inr(r.tax)}</span> },
     { key: "lastfiled", label: "Last filed", width: 120, get: (r) => r.lastFiled, render: (r) => <span className="text-gray-500">{fmtDate(r.lastFiled)}</span> },
-  ]
+  ], [])
   function exportCsv() {
-    const esc = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`
+    const esc = (v: unknown) => {
+      let str = String(v ?? "")
+      if (/^[=+\-@]/.test(str.trim())) str = "'" + str
+      return `"${str.replace(/"/g, '""')}"`
+    }
     let head: string[] = [], lines: string[] = []
     if (tab === "exceptions") { head = ["Status", "Vendor", "GSTIN", "Invoice", "Date", "Taxable", "Tax", "Source", "Why"]; lines = exRows.map((r) => [r.statusLabel, r.vendor, r.gstin, r.invoiceNo, r.date, r.taxable ?? "", r.tax, r.source, r.reasoning].map(esc).join(",")) }
     else if (tab === "deadlines") { head = ["Deadline", "Detail", "Due", "DaysLeft", "Amount"]; lines = dlRows.map((r) => [r.title, r.subtitle, fmtDate(r.due), r.daysLeft, r.amount ?? ""].map(esc).join(",")) }
@@ -215,7 +219,7 @@ export default function CaClientDetailView({ detail, isDemo, backHref = "/ca", b
   return (
     <div className="flex min-h-screen flex-col font-sans text-gray-900" style={{ background: "#f3f4f6" }}>
       {/* app bar */}
-      <header className="flex items-center gap-4 border-b border-gray-300 bg-white px-5 py-2.5">
+      <header className="flex items-center gap-2 border-b border-gray-300 bg-white px-5 py-2.5 sm:gap-4">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/reakon-ai-mark.png" alt="Reakon" className="h-6 w-6 flex-shrink-0 object-contain" />
         <span className="h-4 w-px bg-gray-200" />
@@ -227,13 +231,25 @@ export default function CaClientDetailView({ detail, isDemo, backHref = "/ca", b
           <p className="truncate font-mono text-[11px] text-gray-400">{c.gstin} · {c.state}</p>
         </div>
         <span className={`ml-2 hidden rounded-full px-2 py-0.5 text-[11px] font-medium sm:inline ${healthTone}`}>Health {health}</span>
-        <button onClick={exportCsv} className="ml-auto inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50">
-          <Download className="h-3.5 w-3.5" /> Export sheet
+        <button onClick={exportCsv} className="ml-auto inline-flex flex-shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50">
+          <Download className="h-3.5 w-3.5 flex-shrink-0" /> <span className="whitespace-nowrap">Export sheet</span>
         </button>
       </header>
 
+      {noGstConnection && (
+        <div className="mx-4 mt-3 flex flex-wrap items-center gap-3 rounded-lg border border-gray-300 bg-white px-4 py-3">
+          <span className="inline-flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+            <AlertTriangle className="h-3.5 w-3.5" />
+          </span>
+          <p className="text-sm text-gray-600">Connect your GST account to see live data here.</p>
+          <Link href="/dashboard/connectors" className="ml-auto inline-flex flex-shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50">
+            Connect GST
+          </Link>
+        </div>
+      )}
+
       {/* KPI band */}
-      <div className="grid grid-cols-2 gap-px border-b border-gray-300 bg-gray-300 sm:grid-cols-5">
+      <div className="grid grid-cols-1 gap-px border-b border-gray-300 bg-gray-300 sm:grid-cols-5">
         <Kpi label="Claimable ITC" value={inrC(s.claimable)} tone="text-emerald-700" icon={<ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />} />
         <Kpi label="At-risk ITC" value={s.atRisk > 0 ? inrC(s.atRisk) : "—"} tone="text-red-700" icon={<AlertTriangle className="h-3.5 w-3.5 text-red-500" />} />
         <Kpi label="Unclaimed" value={s.unclaimed > 0 ? inrC(s.unclaimed) : "—"} tone="text-amber-700" icon={<Inbox className="h-3.5 w-3.5 text-amber-500" />} />
@@ -268,19 +284,22 @@ export default function CaClientDetailView({ detail, isDemo, backHref = "/ca", b
       </div>
 
       {/* worksheet tabs (Excel-style, bottom) — scroll horizontally if they don't fit */}
-      <div className="sticky bottom-0 z-30 flex items-end border-t border-gray-300 bg-[#f0f1f0] px-2 pt-1">
-        <div className="flex items-end gap-0.5 overflow-x-auto pb-px">
-          {TABS.map((x) => {
-            const on = tab === x.key
-            return (
-              <button key={x.key} onClick={() => { setTab(x.key); setQ("") }}
-                className={`-mb-px flex-shrink-0 whitespace-nowrap rounded-t-md border px-3.5 py-1.5 text-xs font-medium transition-colors ${on ? "border-gray-300 border-b-white border-t-2 border-t-[#217346] bg-white text-[#1a5c38]" : "border-transparent text-gray-500 hover:bg-gray-200/70"}`}>
-                {x.label} <span className={`ml-1 rounded px-1 text-[10px] ${on ? "bg-[#e6f2ea] text-[#217346]" : "bg-gray-200 text-gray-500"}`}>{x.count}</span>
-              </button>
-            )
-          })}
+      <div className="sticky bottom-0 z-30 flex items-end border-t border-gray-300 bg-[#f0f1f0] px-2 pt-1" style={{ paddingBottom: "max(0.25rem, env(safe-area-inset-bottom))" }}>
+        <div className="relative min-w-0 flex-1">
+          <div className="flex items-end gap-0.5 overflow-x-auto pb-px">
+            {TABS.map((x) => {
+              const on = tab === x.key
+              return (
+                <button key={x.key} onClick={() => { setTab(x.key); setQ("") }}
+                  className={`-mb-px flex-shrink-0 whitespace-nowrap rounded-t-md border px-3.5 py-1.5 text-xs font-medium transition-colors ${on ? "border-gray-300 border-b-white border-t-2 border-t-[#217346] bg-white text-[#1a5c38]" : "border-transparent text-gray-500 hover:bg-gray-200/70"}`}>
+                  {x.label} <span className={`ml-1 rounded px-1 text-[10px] ${on ? "bg-[#e6f2ea] text-[#217346]" : "bg-gray-200 text-gray-500"}`}>{x.count}</span>
+                </button>
+              )
+            })}
+          </div>
+          <div className="pointer-events-none absolute bottom-0 right-0 top-0 w-8 bg-gradient-to-l from-[#f0f1f0] to-transparent" />
         </div>
-        {detail.lastRun && <span className="ml-auto flex-shrink-0 whitespace-nowrap px-2 py-1.5 text-[11px] text-gray-400">reconciled {fmtDate(detail.lastRun)}</span>}
+        {detail.lastRun && <span className="ml-auto hidden flex-shrink-0 whitespace-nowrap px-2 py-1.5 text-[11px] text-gray-400 sm:inline">reconciled {fmtDate(detail.lastRun)}</span>}
       </div>
 
       {/* Reakon AI — footer dock; every sheet row + KPI is click-to-reference */}

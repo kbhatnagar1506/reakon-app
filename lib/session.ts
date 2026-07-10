@@ -1,4 +1,5 @@
 import { randomBytes, createHash } from "crypto"
+import { cache } from "react"
 import { NextResponse } from "next/server"
 import { createServerClient } from "@/lib/supabase/server"
 
@@ -42,7 +43,14 @@ export async function createSession(
   })
 }
 
-export async function getSession(token: string) {
+// React's per-request memoization: every /dashboard/* route calls getSession once in
+// its layout.tsx AND once in its own page.tsx (no built-in way for a page to read data
+// its layout already fetched), doubling this function's 3 sequential DB round-trips
+// (sessions lookup + users.deleted_at check + last_used_at bump) on EVERY navigation.
+// cache() de-dupes calls with the identical token within one render pass — same
+// signature/behavior, purely a same-request memoization, zero behavior change for
+// API routes (which only ever call it once per request anyway).
+export const getSession = cache(async (token: string) => {
   const supabase = createServerClient()
   const hash = tokenHash(token)
 
@@ -66,7 +74,7 @@ export async function getSession(token: string) {
   await supabase.from("sessions").update({ last_used_at: new Date().toISOString() }).eq("token_hash", hash)
 
   return data
-}
+})
 
 export async function revokeSession(token: string, res: NextResponse): Promise<void> {
   const supabase = createServerClient()

@@ -118,7 +118,7 @@ export default function Sidebar({ user, basePath = "/dashboard", demo = false }:
           </div>
 
           {/* Nav */}
-          <nav className="flex-1 px-3 py-2 space-y-1">
+          <nav className="flex-1 min-h-0 overflow-y-auto px-3 py-2 space-y-1">
             {NAV.map(({ suffix, label, icon: Icon }) => {
               const href = `${basePath}${suffix}`
               const active = suffix === ""

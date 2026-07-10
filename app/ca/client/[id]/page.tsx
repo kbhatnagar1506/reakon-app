@@ -15,8 +15,9 @@ export const dynamic = "force-dynamic"
 export const metadata = { title: "Client Workspace" }
 
 export default async function CaClientPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params
-  const token = (await cookies()).get("reakon_session")?.value
+  // Independent Next.js framework primitives — resolve together, not back-to-back.
+  const [{ id }, cookieStore] = await Promise.all([params, cookies()])
+  const token = cookieStore.get("reakon_session")?.value
   if (token) {
     const session = await getSession(token)
     if (session) {

@@ -74,10 +74,9 @@ export default function AssistantDock({
         clientId: el.getAttribute("data-ai-client") || undefined,
         clientName: el.getAttribute("data-ai-client-name") || undefined,
       })
-      const prev = el.style.boxShadow
       el.style.transition = "box-shadow .25s ease"
       el.style.boxShadow = "inset 0 0 0 2px rgba(139,92,246,.5)"
-      setTimeout(() => { el.style.boxShadow = prev }, 650)
+      setTimeout(() => { el.style.boxShadow = "" }, 650)
       setFlash(true)
       if (flashTimer.current) clearTimeout(flashTimer.current)
       flashTimer.current = setTimeout(() => setFlash(false), 1400)
@@ -191,7 +190,7 @@ export default function AssistantDock({
 
       {/* ── FULL-SCREEN overlay (light) ── */}
       {open && (
-        <div className="fixed inset-0 z-[60] flex flex-col" style={{ background: "radial-gradient(1000px 420px at 100% 0%, rgba(16,185,129,0.06), transparent 60%), linear-gradient(180deg,#fafafa,#ffffff 60%)" }}>
+        <div role="dialog" aria-modal="true" aria-label="Reakon AI assistant" className="fixed inset-0 z-[60] flex flex-col" style={{ background: "radial-gradient(1000px 420px at 100% 0%, rgba(16,185,129,0.06), transparent 60%), linear-gradient(180deg,#fafafa,#ffffff 60%)" }}>
           {/* top bar */}
           <div className="flex items-center gap-3 px-6 py-4">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -270,7 +269,7 @@ export default function AssistantDock({
 
       {/* ── docked bottom search bar (collapsed state) ── */}
       {!open && (
-        <div className="fixed left-1/2 z-50 w-[min(80%,760px)] -translate-x-1/2" style={{ bottom: bottomOffset }}>
+        <div className="fixed left-1/2 z-50 w-[min(80%,760px)] -translate-x-1/2" style={{ bottom: `calc(${bottomOffset} + env(safe-area-inset-bottom))` }}>
           {bar}
         </div>
       )}

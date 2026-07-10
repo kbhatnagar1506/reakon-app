@@ -269,6 +269,49 @@ async function persistNoData(
   }
 }
 
+/** Merge multiple 2B docdata pages' b2b[]/cdnr[] arrays. Each file's supplier
+ *  entries are simply concatenated (never merged by ctin) — GSTN can split a single
+ *  supplier's invoice list across files, so two entries for the same ctin from two
+ *  files are both kept and summarize2b sums across all of them; no info lost, no
+ *  double count since inv[] arrays are never combined by key. */
+function mergeDocdata(pages: unknown[]): { b2b: unknown[]; cdnr: unknown[] } {
+  const b2b: unknown[] = []
+  const cdnr: unknown[] = []
+  for (const dd of pages) {
+    const d = dd as { b2b?: unknown[]; cdnr?: unknown[] } | null | undefined
+    if (Array.isArray(d?.b2b)) b2b.push(...d.b2b)
+    if (Array.isArray(d?.cdnr)) cdnr.push(...d.cdnr)
+  }
+  return { b2b, cdnr }
+}
+
+/**
+ * Fetch EVERY file of a period's GSTR-2B and merge them into one page. GSTN splits
+ * large 2B JSONs across multiple files (`fileCount` > 1, roughly >1,000 docs) — we
+ * used to only ever fetch file 1, so every doc beyond it silently vanished (claimable
+ * understated, phantom "vendor didn't file" findings for perfectly-filed suppliers).
+ * Sequential fetch (not Promise.all) to match the existing conservative one-period-
+ * at-a-time pacing against the GSP in the caller below. `raw` becomes an array of
+ * every file's raw response (was a single object) so nothing is lost for audit/replay;
+ * chksum/gendt/rtnprd are taken from file 1 (consistent across files of one period).
+ */
+async function fetchAll2B(
+  provider: ReturnType<typeof getProvider>,
+  ctx: Parameters<typeof provider.fetch2B>[0],
+  rtnprd: string,
+): Promise<{ chksum: string | null; gendt: string | null; docdata: unknown; raw: unknown; rtnprd: string }> {
+  const first = await provider.fetch2B(ctx, rtnprd, 1)
+  if (!first.fileCount || first.fileCount <= 1) return first
+  const pages: unknown[] = [first.docdata]
+  const rawPages: unknown[] = [first.raw]
+  for (let fileNum = 2; fileNum <= first.fileCount; fileNum++) {
+    const page = await provider.fetch2B(ctx, rtnprd, fileNum)
+    pages.push(page.docdata)
+    rawPages.push(page.raw)
+  }
+  return { rtnprd: first.rtnprd, gendt: first.gendt, chksum: first.chksum, docdata: mergeDocdata(pages), raw: rawPages }
+}
+
 /** Resolve a user by GSTIN and sync (ops/diag backfill — diag is CRON_SECRET-gated). */
 export async function sync2bByGstin(gstin: string, opts: { months?: number } = {}): Promise<SyncResult> {
   const supabase = createServerClient()
@@ -297,7 +340,7 @@ export async function sync2bForUser(userId: string, opts: { months?: number } = 
 
   for (const rtnprd of periods) {
     try {
-      const page = await provider.fetch2B(ctx, rtnprd, 1)
+      const page = await fetchAll2B(provider, ctx, rtnprd)
       const roll = summarize2b(page.docdata)
       const outcome = await persistSnapshot(supabase, userId, ctx.gstin, rtnprd, page, roll)
       if (outcome === "ready") readyCount++

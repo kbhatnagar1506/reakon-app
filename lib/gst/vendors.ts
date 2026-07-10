@@ -54,6 +54,8 @@ export interface VendorRow {
   atRiskTax: number        // missing_in_2b AND claimable — vendor hasn't filed; chasing helps
   blockedTax: number       // missing_in_2b BUT 17(5)-blocked — can't claim it; don't chase
   blockedCount: number
+  rcmTax: number           // missing_in_2b BUT reverse-charge — ITC depends on YOUR self-payment,
+  rcmCount: number         // not the vendor's filing; chasing them is wrong advice, don't nudge
   unbookedCount: number    // in their 2B, but we have no bill from you
   matchedCount: number     // filed & reconciled — all good
   lastActivity: string | null   // human label of the most recent invoice/period
@@ -73,7 +75,7 @@ export function vendorKey(gstin: string | null, name: string): string {
 
 export interface VendorsView {
   vendors: VendorRow[]     // sorted: at-risk first, then most-recent
-  totals: { vendors: number; atRiskVendors: number; atRiskTax: number; atRiskInvoices: number; blockedTax: number }
+  totals: { vendors: number; atRiskVendors: number; atRiskTax: number; atRiskInvoices: number; blockedTax: number; rcmTax: number }
 }
 
 interface Acc {
@@ -86,6 +88,8 @@ interface Acc {
   atRiskTax: number
   blockedTax: number
   blockedCount: number
+  rcmTax: number
+  rcmCount: number
   unbookedCount: number
   matchedCount: number
   lastKey: number
@@ -106,7 +110,7 @@ export async function getVendors(userId: string): Promise<VendorsView> {
     .from("reconciliation_results")
     .select(
       "state, matched_period, matched_supplier_gstin, matched_supplier_name, matched_inum, matched_date, tax_amount, bill_id, " +
-        "bill:document_extractions(vendor_name, vendor_gstin, invoice_number, invoice_date, itc_blocked, documents!inner(deleted_at))",
+        "bill:document_extractions(vendor_name, vendor_gstin, invoice_number, invoice_date, itc_blocked, itc_scenario, documents!inner(deleted_at))",
     )
     .eq("user_id", userId)
 
@@ -121,7 +125,7 @@ export async function getVendors(userId: string): Promise<VendorsView> {
     // Keep only in-window (or bill-only) rows, mirroring the rest of the dashboard.
     if (r.matched_period && !win.has(r.matched_period as string)) continue
 
-    const bill = r.bill as { vendor_name?: string; vendor_gstin?: string; invoice_number?: string; invoice_date?: string; itc_blocked?: boolean } | null
+    const bill = r.bill as { vendor_name?: string; vendor_gstin?: string; invoice_number?: string; invoice_date?: string; itc_blocked?: boolean; itc_scenario?: string | null } | null
     const rawGstin = (bill?.vendor_gstin as string) ?? (r.matched_supplier_gstin as string) ?? null
     const name = (bill?.vendor_name as string) ?? (r.matched_supplier_name as string) ?? "Unknown vendor"
     const key = vendorKey(rawGstin, name)
@@ -134,7 +138,7 @@ export async function getVendors(userId: string): Promise<VendorsView> {
 
     let v = byVendor.get(key)
     if (!v) {
-      v = { key, gstin: rawGstin, name, invoiceCount: 0, totalTax: 0, atRiskCount: 0, atRiskTax: 0, blockedTax: 0, blockedCount: 0, unbookedCount: 0, matchedCount: 0, lastKey: 0, lastLabel: null, reprInvoiceNo: null, reprInvoiceDate: null, reprTax: -1 }
+      v = { key, gstin: rawGstin, name, invoiceCount: 0, totalTax: 0, atRiskCount: 0, atRiskTax: 0, blockedTax: 0, blockedCount: 0, rcmTax: 0, rcmCount: 0, unbookedCount: 0, matchedCount: 0, lastKey: 0, lastLabel: null, reprInvoiceNo: null, reprInvoiceDate: null, reprTax: -1 }
       byVendor.set(key, v)
     }
     v.invoiceCount += 1
@@ -144,6 +148,11 @@ export async function getVendors(userId: string): Promise<VendorsView> {
         // 17(5)-blocked — the credit isn't claimable even if the vendor files, so it's
         // NOT "at risk to recover" and gets no nudge.
         v.blockedCount += 1; v.blockedTax += tax
+      } else if (bill?.itc_scenario === "reverse_charge") {
+        // Reverse charge — YOU pay the tax + claim it via your own 3B, not conditional
+        // on the vendor filing. Chasing them to "file" this invoice is wrong advice, so
+        // it's excluded from at-risk the same way a 17(5)-blocked bill is.
+        v.rcmCount += 1; v.rcmTax += tax
       } else if (is164Expired(date, now)) {
         // 16(4) window already passed — the credit is forfeit, so nudging the vendor
         // can't recover it. Excluded from at-risk (no reminder prompt); still counted
@@ -171,6 +180,8 @@ export async function getVendors(userId: string): Promise<VendorsView> {
     atRiskTax: r2(v.atRiskTax),
     blockedTax: r2(v.blockedTax),
     blockedCount: v.blockedCount,
+    rcmTax: r2(v.rcmTax),
+    rcmCount: v.rcmCount,
     unbookedCount: v.unbookedCount,
     matchedCount: v.matchedCount,
     lastActivity: v.lastLabel,
@@ -178,7 +189,10 @@ export async function getVendors(userId: string): Promise<VendorsView> {
     reprInvoiceNo: v.reprInvoiceNo,
     reprInvoiceDate: v.reprInvoiceDate,
     contact: contacts.get(v.key) ?? null,
-    status: v.atRiskTax > 0 ? "at_risk" : v.blockedTax > 0 ? "blocked" : v.unbookedCount > 0 && v.matchedCount === 0 ? "unbooked_only" : "ok",
+    // RCM folds into the same "blocked" status as 17(5) — both mean "don't chase this
+    // vendor," even though the underlying reason differs (self-pay vs ineligible).
+    // The precise split stays available via blockedTax/rcmTax for finer-grained UI.
+    status: v.atRiskTax > 0 ? "at_risk" : (v.blockedTax > 0 || v.rcmTax > 0) ? "blocked" : v.unbookedCount > 0 && v.matchedCount === 0 ? "unbooked_only" : "ok",
   }))
 
   // At-risk vendors first (biggest exposure on top), then most-recent activity.
@@ -193,12 +207,14 @@ export async function getVendors(userId: string): Promise<VendorsView> {
       acc.vendors += 1
       if (v.atRiskTax > 0) { acc.atRiskVendors += 1; acc.atRiskTax += v.atRiskTax; acc.atRiskInvoices += v.atRiskCount }
       acc.blockedTax += v.blockedTax
+      acc.rcmTax += v.rcmTax
       return acc
     },
-    { vendors: 0, atRiskVendors: 0, atRiskTax: 0, atRiskInvoices: 0, blockedTax: 0 },
+    { vendors: 0, atRiskVendors: 0, atRiskTax: 0, atRiskInvoices: 0, blockedTax: 0, rcmTax: 0 },
   )
   totals.atRiskTax = r2(totals.atRiskTax)
   totals.blockedTax = r2(totals.blockedTax)
+  totals.rcmTax = r2(totals.rcmTax)
 
   return { vendors, totals }
 }

@@ -647,13 +647,17 @@ export function actionableImsItems(items: ImsInboxItem[]): ImsInboxItem[] {
   return items.filter((it) => it.portalStatus === "no_action" && !it.settledIn2b && it.desiredAction == null)
 }
 
-/** Deemed-acceptance cut-off for an IMS period: 14th of the following month. */
+/** Deemed-acceptance cut-off for an IMS period: 14th of the following month,
+ *  23:59:59 IST (18:29:59 UTC) — same EOD-IST convention as every other deadline
+ *  in this codebase (deadlines.ts, credit-history.ts). Was UTC-midnight (05:30 IST),
+ *  flipping pastCutoff ~19h too early — a document could read "past cutoff, stuck"
+ *  while the taxpayer still legally had the rest of the 14th to act on it. */
 function imsDeadlineFor(period: string | null | undefined): Date | null {
   if (!period || !/^\d{6}$/.test(period)) return null
   const m = Number(period.slice(0, 2)), y = Number(period.slice(2))
   const nm = m === 12 ? 1 : m + 1
   const ny = m === 12 ? y + 1 : y
-  return new Date(Date.UTC(ny, nm - 1, 14))
+  return new Date(Date.UTC(ny, nm - 1, 14, 18, 29, 59))
 }
 
 // ── Per-invoice 2B membership ────────────────────────────────────────

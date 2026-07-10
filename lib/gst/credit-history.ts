@@ -70,7 +70,13 @@ function deadlineFor(period: string): Date {
 
 export async function getCreditHistory(userId: string, now: Date = new Date()): Promise<CreditHistory> {
   const supabase = createServerClient()
-  const window = windowPeriods(now)
+  // 20 months, not the usual 12: Section 16(4) keeps a period's ITC claimable until
+  // 30 Nov of the FOLLOWING FY, so on the last legally-open day the oldest
+  // still-claimable period (April of that FY) can be up to 20 months back. A plain
+  // 12-month window would silently drop it — understating "claim before it's lost"
+  // exactly when the deadline is closest. This ONLY widens this read; every other
+  // consumer of windowPeriods()/the sync writers are untouched.
+  const window = windowPeriods(now, 20)
   const [{ data: twob }, { data: threeb }] = await Promise.all([
     supabase
       .from("gstr2b_snapshots")

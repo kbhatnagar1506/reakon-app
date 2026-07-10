@@ -233,8 +233,10 @@ export default function CaConsoleView({ clients, ca, isDemo, pending = [] }: { c
             <button onClick={exportCsv} className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50">
               <Download className="h-3.5 w-3.5" /> Export CSV
             </button>
-            <button className="inline-flex items-center gap-1.5 rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90">
-              <Users className="h-3.5 w-3.5" /> Invite client
+            {/* Not wired to real invites yet — reuses the referral-code copy action so the
+               click does something useful (copy code to share) instead of being a no-op. */}
+            <button onClick={copyCode} className="inline-flex items-center gap-1.5 rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90">
+              {copied ? <Check className="h-3.5 w-3.5" /> : <Users className="h-3.5 w-3.5" />} {copied ? "Copied!" : "Invite client"}
             </button>
           </div>
         </div>
@@ -421,7 +423,7 @@ export default function CaConsoleView({ clients, ca, isDemo, pending = [] }: { c
         </div>
       </main>
 
-      {selected && <DrillDrawer client={selected} onClose={() => setSelected(null)} />}
+      {selected && <DrillDrawer client={selected} onClose={() => setSelected(null)} isDemo={isDemo} />}
 
       {/* Reakon AI — click any client row, then ask about them */}
       <AssistantDock mode="ca" demo={isDemo} />
@@ -477,7 +479,7 @@ function downloadBlob(name: string, content: string, mime: string) {
   const a = document.createElement("a"); a.href = url; a.download = name; a.click(); URL.revokeObjectURL(url)
 }
 
-function DrillDrawer({ client: c, onClose }: { client: Client; onClose: () => void }) {
+function DrillDrawer({ client: c, onClose, isDemo }: { client: Client; onClose: () => void; isDemo: boolean }) {
   const h = HEALTH_TONE[c.health]
   const slug = c.name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")
   const exportTally = () => {
@@ -526,17 +528,34 @@ function DrillDrawer({ client: c, onClose }: { client: Client; onClose: () => vo
 
           <div>
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-gray-500">Reconciled purchase register</p>
-            <div className="rounded-xl border border-gray-100 bg-gray-50/50 p-3 text-sm text-gray-600">
-              Reakon has matched this client's purchases against their 2B/2A. Export the clean, reconciled entries straight into Tally — no re-entry.
-            </div>
-            <div className="mt-2.5 flex gap-2">
-              <button onClick={exportTally} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90">
-                <Download className="h-3.5 w-3.5" /> Export to Tally (.xml)
-              </button>
-              <button onClick={exportRegisterCsv} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
-                <FileSpreadsheet className="h-3.5 w-3.5" /> CSV
-              </button>
-            </div>
+            {isDemo ? (
+              <>
+                <div className="rounded-xl border border-gray-100 bg-gray-50/50 p-3 text-sm text-gray-600">
+                  Reakon has matched this client's purchases against their 2B/2A. Export the clean, reconciled entries straight into Tally — no re-entry.
+                </div>
+                {/* Demo-only: these buttons export a synthetic register (demoRegister), not this
+                   client's real data. Safe here because the console is clearly marked demo. */}
+                <div className="mt-2.5 flex gap-2">
+                  <button onClick={exportTally} className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90">
+                    <Download className="h-3.5 w-3.5" /> Export to Tally (.xml)
+                  </button>
+                  <button onClick={exportRegisterCsv} className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50">
+                    <FileSpreadsheet className="h-3.5 w-3.5" /> CSV
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="rounded-xl border border-gray-100 bg-gray-50/50 p-3 text-sm text-gray-600">
+                  Open this client's full workspace to export their real, reconciled purchase register.
+                </div>
+                {/* This drawer only has portfolio-summary data for real clients — no real
+                   per-invoice register to export here. Send them to the workspace that has it. */}
+                <a href={`/ca/client/${c.id}`} className="mt-2.5 flex items-center justify-center gap-1.5 rounded-lg bg-gray-900 px-3 py-2 text-sm font-medium text-white transition-opacity hover:opacity-90">
+                  <ExternalLink className="h-3.5 w-3.5" /> Open full workspace to export real data
+                </a>
+              </>
+            )}
           </div>
 
           <a href={`/ca/client/${c.id}`} className="flex items-center justify-center gap-1.5 rounded-lg border border-gray-200 px-3 py-2.5 text-sm font-medium text-gray-700 transition-colors hover:bg-gray-50">

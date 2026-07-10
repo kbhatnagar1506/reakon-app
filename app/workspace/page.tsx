@@ -11,6 +11,7 @@ import { redirect } from "next/navigation"
 import { getSession } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
 import { getOwnerWorkspace } from "@/lib/ca/portal"
+import { getConnectionView } from "@/lib/gst/auth"
 import CaClientDetailView from "@/app/ca/client/[id]/CaClientDetailView"
 
 export default async function WorkspacePage() {
@@ -24,9 +25,23 @@ export default async function WorkspacePage() {
   if (!user) redirect("/")
   if (user.role === "ca") redirect("/ca") // CAs have their own console
 
-  const detail = await getOwnerWorkspace(session.user_id)
+  // Neither depends on the other's result — run together instead of back-to-back.
+  const [detail, conn] = await Promise.all([
+    getOwnerWorkspace(session.user_id),
+    getConnectionView(session.user_id).catch(() => null),
+  ])
   if (!detail) redirect("/dashboard")
+  const noGstConnection = conn?.status !== "active"
 
   // Owner variant: back to the dashboard, Reakon AI answers about the owner's own data.
-  return <CaClientDetailView detail={detail} isDemo={false} backHref="/dashboard" backLabel="Dashboard" assistantMode="owner" />
+  return (
+    <CaClientDetailView
+      detail={detail}
+      isDemo={false}
+      backHref="/dashboard"
+      backLabel="Dashboard"
+      assistantMode="owner"
+      noGstConnection={noGstConnection}
+    />
+  )
 }

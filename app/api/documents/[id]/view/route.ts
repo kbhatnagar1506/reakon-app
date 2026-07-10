@@ -21,7 +21,12 @@ export async function GET(
     return NextResponse.json({ url })
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Failed to get document URL."
-    const status = msg === "Access denied." ? 403 : 500
+    const status =
+      msg === "Document not found." ? 404 :
+      msg === "Access denied." ? 403 :
+      msg === "Document has been deleted." ? 410 :
+      500
+    console.error("[documents/view]", err)
     return NextResponse.json({ error: msg }, { status })
   }
 }
