@@ -15,9 +15,14 @@ export default async function ImsPage() {
   const token = cookieStore.get("reakon_session")?.value!
   const session = await getSession(token)
 
-  const conn = await getConnectionView(session!.user_id).catch(() => null)
+  // conn + inbox in parallel — connected users skip a serial round trip; the inbox is
+  // discarded when the account isn't active, so the disconnected UI is unchanged.
+  const [conn, inboxRaw] = await Promise.all([
+    getConnectionView(session!.user_id).catch(() => null),
+    getImsInbox(session!.user_id).catch(() => null),
+  ])
   const gstActive = conn?.status === "active"
-  const inbox = gstActive ? await getImsInbox(session!.user_id).catch(() => null) : null
+  const inbox = gstActive ? inboxRaw : null
 
   if (!gstActive || !inbox) {
     return (

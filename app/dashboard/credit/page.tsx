@@ -20,16 +20,20 @@ export default async function CreditPage() {
   const token = cookieStore.get("reakon_session")?.value!
   const session = await getSession(token)
 
-  const conn = await getConnectionView(session!.user_id).catch(() => null)
+  // conn + all four data reads in one parallel batch — connected users skip a serial
+  // round trip; results are discarded when the account isn't active (disconnected UI unchanged).
+  const [conn, dataRaw, historyRaw, filingRaw, unclaimedRaw] = await Promise.all([
+    getConnectionView(session!.user_id).catch(() => null),
+    getCreditData(session!.user_id).catch(() => null),
+    getCreditHistory(session!.user_id).catch(() => null),
+    getFilingStatus(session!.user_id).catch(() => null),
+    getUnclaimedItc(session!.user_id).catch(() => null),
+  ])
   const gstActive = conn?.status === "active"
-  const [data, history, filing, unclaimed] = gstActive
-    ? await Promise.all([
-        getCreditData(session!.user_id).catch(() => null),
-        getCreditHistory(session!.user_id).catch(() => null),
-        getFilingStatus(session!.user_id).catch(() => null),
-        getUnclaimedItc(session!.user_id).catch(() => null),
-      ])
-    : [null, null, null, null]
+  const data = gstActive ? dataRaw : null
+  const history = gstActive ? historyRaw : null
+  const filing = gstActive ? filingRaw : null
+  const unclaimed = gstActive ? unclaimedRaw : null
 
   if (!gstActive || !data || !history) {
     return (

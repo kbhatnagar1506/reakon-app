@@ -60,17 +60,21 @@ async function fetchCred(userId: string): Promise<CredRow | null> {
 /** Status for the dashboard. Derives "expired" when the token has lapsed. */
 export async function getConnectionView(userId: string): Promise<ConnectionView> {
   const supabase = createServerClient()
-  const { data: cred } = await supabase
-    .from("gst_credentials")
-    .select("gstin, status, token_expires_at, session_started_at")
-    .eq("user_id", userId)
-    .maybeSingle()
+  // These two reads are independent — run them in one round trip instead of two.
+  // The legal_name read is wasted only when there's no credential (onboarding), which
+  // is the cold path; the connected hot path saves a full Supabase round trip.
+  const [{ data: cred }, { data: user }] = await Promise.all([
+    supabase
+      .from("gst_credentials")
+      .select("gstin, status, token_expires_at, session_started_at")
+      .eq("user_id", userId)
+      .maybeSingle(),
+    supabase.from("users").select("legal_name").eq("id", userId).maybeSingle(),
+  ])
 
   if (!cred) {
     return { status: "none", gstin: null, legalName: null, live: false, tokenExpiresAt: null, sessionStartedAt: null }
   }
-
-  const { data: user } = await supabase.from("users").select("legal_name").eq("id", userId).maybeSingle()
 
   const expired = cred.token_expires_at != null && new Date(cred.token_expires_at).getTime() <= Date.now()
   const status: ConnStatus = cred.status === "active" && expired ? "expired" : (cred.status as ConnStatus)

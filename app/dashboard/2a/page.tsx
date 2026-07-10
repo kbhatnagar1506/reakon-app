@@ -15,9 +15,14 @@ export default async function TwoAPage() {
   const token = cookieStore.get("reakon_session")?.value!
   const session = await getSession(token)
 
-  const conn = await getConnectionView(session!.user_id).catch(() => null)
+  // conn + 2A data in parallel — connected users skip a serial round trip; the data is
+  // discarded when the account isn't active, so the disconnected UI is unchanged.
+  const [conn, dataRaw] = await Promise.all([
+    getConnectionView(session!.user_id).catch(() => null),
+    getLive2a(session!.user_id).catch(() => null),
+  ])
   const gstActive = conn?.status === "active"
-  const data = gstActive ? await getLive2a(session!.user_id).catch(() => null) : null
+  const data = gstActive ? dataRaw : null
 
   if (!gstActive || !data) {
     return (

@@ -19,14 +19,17 @@ export default async function GstPage() {
   const token = cookieStore.get("reakon_session")?.value!
   const session = await getSession(token)
 
-  const conn = await getConnectionView(session!.user_id).catch(() => null)
+  // Fetch the connection AND the page data in one parallel batch instead of waiting
+  // for the connection first — connected users (the hot path) skip a serial round trip.
+  // The data is discarded if the account isn't active, so the disconnected UI is unchanged.
+  const [conn, returnsRaw, filingRaw] = await Promise.all([
+    getConnectionView(session!.user_id).catch(() => null),
+    getGstReturns(session!.user_id).catch(() => null),
+    getFilingStatus(session!.user_id).catch(() => null),
+  ])
   const gstActive = conn?.status === "active"
-  const [returns, filing] = gstActive
-    ? await Promise.all([
-        getGstReturns(session!.user_id).catch(() => null),
-        getFilingStatus(session!.user_id).catch(() => null),
-      ])
-    : [null, null]
+  const returns = gstActive ? returnsRaw : null
+  const filing = gstActive ? filingRaw : null
 
   if (!gstActive || !returns || returns.filingsTracked === 0) {
     return (

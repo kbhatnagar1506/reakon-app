@@ -15,9 +15,14 @@ export default async function ReconcilePage() {
   const token = cookieStore.get("reakon_session")?.value!
   const session = await getSession(token)
 
-  const conn = await getConnectionView(session!.user_id).catch(() => null)
+  // conn + reconciliation in parallel — connected users skip a serial round trip; the
+  // view is discarded when the account isn't active, so the disconnected UI is unchanged.
+  const [conn, viewRaw] = await Promise.all([
+    getConnectionView(session!.user_id).catch(() => null),
+    getReconciliation(session!.user_id).catch(() => null),
+  ])
   const gstActive = conn?.status === "active"
-  const view = gstActive ? await getReconciliation(session!.user_id).catch(() => null) : null
+  const view = gstActive ? viewRaw : null
 
   if (!gstActive || !view) {
     return (

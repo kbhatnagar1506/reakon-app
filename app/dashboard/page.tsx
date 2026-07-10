@@ -32,7 +32,10 @@ export default async function DashboardPage() {
   const session = await getSession(token)
 
   const supabase = createServerClient()
-  const [{ data: user }, conn, billCountRes] = await Promise.all([
+  // One parallel batch for the whole page instead of two serial ones — the heavy verdict
+  // getters no longer wait for the connection check first. Their results are discarded
+  // when the account isn't active, so the onboarding / not-connected UI is unchanged.
+  const [{ data: user }, conn, billCountRes, verdictRaw, latestBillsRaw, reversalRaw, deadlinesRaw] = await Promise.all([
     supabase.from("users").select("phone, email, name, role").eq("id", session!.user_id).single(),
     getConnectionView(session!.user_id).catch(() => null),
     // Total bills forwarded (any status, not soft-deleted) — drives onboarding step 2.
@@ -41,6 +44,10 @@ export default async function DashboardPage() {
       .select("id", { count: "exact", head: true })
       .eq("user_id", session!.user_id)
       .is("deleted_at", null),
+    getOverviewVerdict(session!.user_id).catch(() => null),
+    getLatestBills(session!.user_id).catch(() => []),
+    get180DayWatch(session!.user_id).catch(() => null),
+    getDeadlines(session!.user_id).catch(() => null),
   ])
 
   const gstActive  = conn?.status === "active"
@@ -50,14 +57,10 @@ export default async function DashboardPage() {
   // Onboarding is complete once GST is connected AND at least one bill exists.
   const onboarded = gstActive && billCount > 0
 
-  const [verdict, latestBills, reversalWatch, deadlines] = gstActive
-    ? await Promise.all([
-        getOverviewVerdict(session!.user_id).catch(() => null),
-        getLatestBills(session!.user_id).catch(() => []),
-        get180DayWatch(session!.user_id).catch(() => null),
-        getDeadlines(session!.user_id).catch(() => null),
-      ])
-    : [null, [], null, null]
+  const verdict       = gstActive ? verdictRaw : null
+  const latestBills   = gstActive ? latestBillsRaw : []
+  const reversalWatch = gstActive ? reversalRaw : null
+  const deadlines     = gstActive ? deadlinesRaw : null
 
   // ComplianceBanner reads only filing.backlog; synthesize a minimal, well-typed
   // FilingStatus from the verdict's backlog slice so we don't re-query.

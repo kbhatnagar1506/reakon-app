@@ -106,13 +106,18 @@ export async function getVendors(userId: string): Promise<VendorsView> {
   const win = new Set(windowPeriods())
   const now = new Date()
 
-  const { data } = await supabase
-    .from("reconciliation_results")
-    .select(
-      "state, matched_period, matched_supplier_gstin, matched_supplier_name, matched_inum, matched_date, tax_amount, bill_id, " +
-        "bill:document_extractions(vendor_name, vendor_gstin, invoice_number, invoice_date, itc_blocked, itc_scenario, documents!inner(deleted_at))",
-    )
-    .eq("user_id", userId)
+  // The reconciliation rows and the contacts map are independent — fetch both in one
+  // parallel batch instead of querying contacts only after the row loop finishes.
+  const [{ data }, contacts] = await Promise.all([
+    supabase
+      .from("reconciliation_results")
+      .select(
+        "state, matched_period, matched_supplier_gstin, matched_supplier_name, matched_inum, matched_date, tax_amount, bill_id, " +
+          "bill:document_extractions(vendor_name, vendor_gstin, invoice_number, invoice_date, itc_blocked, itc_scenario, documents!inner(deleted_at))",
+      )
+      .eq("user_id", userId),
+    getVendorContactsMap(userId),
+  ])
 
   const byVendor = new Map<string, Acc>()
 
@@ -167,8 +172,6 @@ export async function getVendors(userId: string): Promise<VendorsView> {
     if (k > v.lastKey) { v.lastKey = k; v.lastLabel = label }
     if (rawGstin && !v.gstin) v.gstin = rawGstin
   }
-
-  const contacts = await getVendorContactsMap(userId)
 
   const vendors: VendorRow[] = [...byVendor.values()].map((v) => ({
     key: v.key,
