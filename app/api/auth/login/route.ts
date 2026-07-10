@@ -8,16 +8,24 @@ import { issueOtp, updateSendLogTwilioSid } from "@/lib/otp"
 import { sendOtpTemplate } from "@/lib/whatsapp"
 import { rateLimit } from "@/lib/ratelimit"
 import { clientIpFrom } from "@/lib/gst/request-ip"
+import { verifyTurnstile } from "@/lib/turnstile"
 
 export async function POST(req: NextRequest) {
   try {
-    const { email, password } = await req.json()
+    const { email, password, turnstileToken } = await req.json()
 
     // Public, unauthenticated credential-check endpoint — throttle per client IP
     // before touching the DB to blunt brute-force / credential-stuffing attempts.
     const clientIp = clientIpFrom(req) ?? "unknown"
     if (!rateLimit(`auth-login:${clientIp}`, 10, 5 * 60 * 1000)) {
       return NextResponse.json({ error: "Too many requests — please wait a few minutes and try again." }, { status: 429 })
+    }
+
+    // CAPTCHA gate — proof-of-human before any credential check, so a bot can't run a
+    // password-stuffing sweep against this endpoint even under the per-IP throttle.
+    // No-op when TURNSTILE_SECRET_KEY isn't configured.
+    if (!(await verifyTurnstile(turnstileToken, clientIp === "unknown" ? null : clientIp))) {
+      return NextResponse.json({ error: "Verification failed — please try again." }, { status: 400 })
     }
 
     if (!email || !password) {

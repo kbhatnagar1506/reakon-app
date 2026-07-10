@@ -29,6 +29,9 @@ export default function LoginPage() {
   // ever visible at a time, and the widget resets (fresh token) on every screen
   // mount, so there's no cross-flow leakage.
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
+  // Bumped after every auth submit to force the widget to mint a fresh single-use
+  // token — a spent token can't be reused on a retry (see Turnstile resetSignal).
+  const [turnstileReset, setTurnstileReset] = useState(0)
   const [showLoginPassword, setShowLoginPassword] = useState(false)
   const [loginLoading, setLoginLoading] = useState(false)
   const [loginError, setLoginError] = useState("")
@@ -71,7 +74,7 @@ export default function LoginPage() {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: loginEmail, password: loginPassword }),
+        body: JSON.stringify({ email: loginEmail, password: loginPassword, turnstileToken }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Login failed.")
@@ -88,6 +91,7 @@ export default function LoginPage() {
       setLoginError(e instanceof Error ? e.message : "Something went wrong.")
     } finally {
       setLoginLoading(false)
+      setTurnstileReset((n) => n + 1)   // spend the token; next attempt gets a fresh one
     }
   }
 
@@ -113,6 +117,7 @@ export default function LoginPage() {
       setOtpError(e instanceof Error ? e.message : "Something went wrong.")
     } finally {
       setOtpLoading(false)
+      setTurnstileReset((n) => n + 1)   // spend the token; a retry gets a fresh one
     }
   }
 
@@ -246,6 +251,7 @@ export default function LoginPage() {
       setOtpError(e instanceof Error ? e.message : "Something went wrong.")
     } finally {
       setOtpLoading(false)
+      setTurnstileReset((n) => n + 1)   // spend the token; a retry gets a fresh one
     }
   }
 
@@ -280,6 +286,9 @@ export default function LoginPage() {
     setOtpError("")
     setOtp("")
     setOtpSent(false)
+    // Each mode mounts its own widget → clear the token so the button stays gated
+    // until the newly-mounted widget mints a fresh one for this mode.
+    setTurnstileToken(null)
   }
 
   return (
@@ -381,9 +390,13 @@ export default function LoginPage() {
 
                   {loginError && <p className="text-sm text-red-500">{loginError}</p>}
 
+                  {TURNSTILE_ENABLED && (
+                    <div className="flex justify-center"><Turnstile onToken={setTurnstileToken} resetSignal={turnstileReset} /></div>
+                  )}
+
                   <Button
                     className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-lg shadow-none cursor-pointer bg-black disabled:opacity-50 disabled:cursor-not-allowed"
-                    disabled={loginLoading || !loginEmail || !loginPassword}
+                    disabled={loginLoading || !loginEmail || !loginPassword || (TURNSTILE_ENABLED && !turnstileToken)}
                     onClick={handleEmailLogin}
                   >
                     {loginLoading ? "Signing in…" : "Sign in"}
@@ -442,13 +455,18 @@ export default function LoginPage() {
                     </div>
                   )}
 
-                  {/* No CAPTCHA on login — an existing user shouldn't solve a puzzle
-                      to get a login code. The gate is on account creation only. */}
+                  {/* CAPTCHA before we send an OTP (a real WhatsApp message) — not on the
+                      verify step, which just checks the code already delivered. */}
+                  {!otpSent && TURNSTILE_ENABLED && (
+                    <div className="flex justify-center"><Turnstile onToken={setTurnstileToken} resetSignal={turnstileReset} /></div>
+                  )}
+
                   <Button
                     className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-lg shadow-none cursor-pointer bg-black disabled:opacity-50 disabled:cursor-not-allowed"
                     disabled={
                       otpLoading ||
                       (!otpSent && loginPhone.length !== 10) ||
+                      (!otpSent && TURNSTILE_ENABLED && !turnstileToken) ||
                       (otpSent && otp.length !== 6)
                     }
                     onClick={otpSent ? handlePhoneOtpVerify : handlePhoneOtpSend}
@@ -887,7 +905,7 @@ export default function LoginPage() {
                   {otpError && <p className="text-sm text-red-500">{otpError}</p>}
 
                   {TURNSTILE_ENABLED && (
-                    <div className="flex justify-center"><Turnstile onToken={setTurnstileToken} /></div>
+                    <div className="flex justify-center"><Turnstile onToken={setTurnstileToken} resetSignal={turnstileReset} /></div>
                   )}
 
                   <Button
