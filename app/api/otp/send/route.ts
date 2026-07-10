@@ -5,10 +5,12 @@ import { issueOtp, updateSendLogTwilioSid } from "@/lib/otp"
 import { sendOtpTemplate } from "@/lib/whatsapp"
 import { createServerClient } from "@/lib/supabase/server"
 import { isPilotApproved, SALES_CAL_URL } from "@/lib/pilot"
+import { verifyTurnstile } from "@/lib/turnstile"
+import { clientIpFrom } from "@/lib/gst/request-ip"
 
 export async function POST(req: NextRequest) {
   try {
-    const { phone, purpose = "register", role = "business_owner" } = await req.json()
+    const { phone, purpose = "register", role = "business_owner", turnstileToken } = await req.json()
 
     if (!phone || !/^\d{10}$/.test(phone.replace(/\s/g, ""))) {
       return NextResponse.json({ error: "Enter a valid 10-digit mobile number." }, { status: 400 })
@@ -17,6 +19,12 @@ export async function POST(req: NextRequest) {
     const cleaned = phone.replace(/\s/g, "")
     const ip = (req.headers.get("x-forwarded-for") ?? "").split(",")[0].trim() || null
     const ua = req.headers.get("user-agent") ?? null
+
+    // Every send costs a real Twilio WhatsApp message — verify before any DB work or
+    // issuing an OTP. No-op when TURNSTILE_SECRET_KEY isn't configured.
+    if (!(await verifyTurnstile(turnstileToken, clientIpFrom(req) ?? ip))) {
+      return NextResponse.json({ error: "Verification failed — please try again." }, { status: 400 })
+    }
 
     const supabase = createServerClient()
 

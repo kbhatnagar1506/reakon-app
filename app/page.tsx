@@ -9,6 +9,9 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { ArrowLeft, Building2, Briefcase, Mail, Phone, Eye, EyeOff } from "lucide-react"
+import Turnstile from "@/app/_components/Turnstile"
+
+const TURNSTILE_ENABLED = !!process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY
 
 type View = "login" | "login-mfa" | "pilot-gate" | "credentials" | "role-select" | "ca-contact" | "phone-otp"
 type LoginMode = "email" | "phone"
@@ -22,6 +25,10 @@ export default function LoginPage() {
   const [loginEmail, setLoginEmail] = useState("")
   const [loginPassword, setLoginPassword] = useState("")
   const [loginPhone, setLoginPhone] = useState("")
+  // One slot, shared by the login-phone and register-phone screens — only one is
+  // ever visible at a time, and the widget resets (fresh token) on every screen
+  // mount, so there's no cross-flow leakage.
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null)
   const [showLoginPassword, setShowLoginPassword] = useState(false)
   const [loginLoading, setLoginLoading] = useState(false)
   const [loginError, setLoginError] = useState("")
@@ -93,7 +100,7 @@ export default function LoginPage() {
       const res = await fetch("/api/otp/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: loginPhone, purpose: "login" }),
+        body: JSON.stringify({ phone: loginPhone, purpose: "login", turnstileToken }),
       })
       const data = await res.json()
       if (!res.ok) {
@@ -230,7 +237,7 @@ export default function LoginPage() {
       const res = await fetch("/api/otp/send", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone, purpose: "register", role }),
+        body: JSON.stringify({ phone, purpose: "register", role, turnstileToken }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Failed to send OTP.")
@@ -435,9 +442,18 @@ export default function LoginPage() {
                     </div>
                   )}
 
+                  {!otpSent && TURNSTILE_ENABLED && (
+                    <div className="flex justify-center"><Turnstile onToken={setTurnstileToken} /></div>
+                  )}
+
                   <Button
                     className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-lg shadow-none cursor-pointer bg-black disabled:opacity-50 disabled:cursor-not-allowed"
-                    disabled={otpLoading || (!otpSent && loginPhone.length !== 10) || (otpSent && otp.length !== 6)}
+                    disabled={
+                      otpLoading ||
+                      (!otpSent && loginPhone.length !== 10) ||
+                      (!otpSent && TURNSTILE_ENABLED && !turnstileToken) ||
+                      (otpSent && otp.length !== 6)
+                    }
                     onClick={otpSent ? handlePhoneOtpVerify : handlePhoneOtpSend}
                   >
                     {otpLoading ? "Please wait…" : otpSent ? "Verify OTP" : "Send OTP on WhatsApp"}
@@ -873,9 +889,13 @@ export default function LoginPage() {
 
                   {otpError && <p className="text-sm text-red-500">{otpError}</p>}
 
+                  {TURNSTILE_ENABLED && (
+                    <div className="flex justify-center"><Turnstile onToken={setTurnstileToken} /></div>
+                  )}
+
                   <Button
                     className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-lg shadow-none cursor-pointer bg-black disabled:opacity-50 disabled:cursor-not-allowed"
-                    disabled={otpLoading || !allConsentsChecked}
+                    disabled={otpLoading || !allConsentsChecked || (TURNSTILE_ENABLED && !turnstileToken)}
                     onClick={handleSendRegistrationOtp}
                   >
                     {otpLoading ? "Please wait…" : "Send OTP on WhatsApp"}

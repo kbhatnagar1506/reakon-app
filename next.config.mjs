@@ -23,15 +23,20 @@ const nextConfig = {
     //   - the ONE cross-origin resource is Supabase Storage: document preview <img> and
     //     the PDF-preview <iframe> both load a signed URL directly from the Storage
     //     origin (NEXT_PUBLIC_SUPABASE_URL) — that's img-src/frame-src, not connect-src.
+    //   - Cloudflare Turnstile (app/_components/Turnstile.tsx, gates the OTP-send flow)
+    //     needs its own three additions, per Cloudflare's own CSP guidance: the widget
+    //     script itself (script-src), the interactive-challenge iframe it can render
+    //     (frame-src), and its own background verification calls (connect-src).
     const supabaseOrigin = process.env.NEXT_PUBLIC_SUPABASE_URL || ''
+    const turnstileOrigin = 'https://challenges.cloudflare.com'
     const csp = [
       `default-src 'self'`,
-      `script-src 'self' 'unsafe-inline'`,
+      `script-src 'self' 'unsafe-inline' ${turnstileOrigin}`,
       `style-src 'self' 'unsafe-inline'`,
       `img-src 'self' data: blob: ${supabaseOrigin}`.trim(),
       `font-src 'self' data:`,
-      `connect-src 'self'`,
-      `frame-src ${supabaseOrigin}`.trim(),
+      `connect-src 'self' ${turnstileOrigin}`,
+      `frame-src ${supabaseOrigin} ${turnstileOrigin}`.trim(),
       `object-src 'none'`,
       `base-uri 'self'`,
       `form-action 'self'`,
