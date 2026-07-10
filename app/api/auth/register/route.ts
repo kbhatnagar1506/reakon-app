@@ -5,12 +5,21 @@ import { hashPassword } from "@/lib/argon2"
 import { createSession } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
 import { emailToUserId } from "@/lib/user-id"
+import { rateLimit } from "@/lib/ratelimit"
+import { clientIpFrom } from "@/lib/gst/request-ip"
 
 const VALID_ROLES = new Set(["business_owner", "ca"])
 
 export async function POST(req: NextRequest) {
   try {
     const { name, email, password, role = "business_owner", consents } = await req.json()
+
+    // Public, unauthenticated account-creation endpoint — throttle per client IP
+    // before touching the DB to blunt spam / mass account creation.
+    const clientIp = clientIpFrom(req) ?? "unknown"
+    if (!rateLimit(`auth-register:${clientIp}`, 5, 10 * 60 * 1000)) {
+      return NextResponse.json({ error: "Too many requests — please wait a few minutes and try again." }, { status: 429 })
+    }
 
     if (!email || !password || !name) {
       return NextResponse.json({ error: "Name, email, and password are required." }, { status: 400 })

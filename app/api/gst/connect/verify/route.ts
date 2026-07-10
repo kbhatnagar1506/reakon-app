@@ -5,6 +5,7 @@ import { getSession } from "@/lib/session"
 import { completeConnection } from "@/lib/gst/auth"
 import { clientIpFrom } from "@/lib/gst/request-ip"
 import { GstError } from "@/lib/gst/errors"
+import { rateLimit } from "@/lib/ratelimit"
 
 export async function POST(req: NextRequest) {
   try {
@@ -12,6 +13,10 @@ export async function POST(req: NextRequest) {
     if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     const session = await getSession(token)
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+
+    if (!rateLimit(`gst-connect-verify:${session.user_id}`, 8, 10 * 60 * 1000)) {
+      return NextResponse.json({ error: "Too many requests — please wait a few minutes and try again." }, { status: 429 })
+    }
 
     const { otp } = await req.json()
     if (!otp) return NextResponse.json({ error: "OTP is required." }, { status: 400 })

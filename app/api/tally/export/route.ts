@@ -12,6 +12,7 @@ import { getSession } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
 import { normGstin } from "@/lib/gemini"
 import { buildTallyPurchaseXml, type TallyPurchaseVoucher } from "@/lib/tally/export"
+import { rateLimit } from "@/lib/ratelimit"
 
 export async function GET(req: NextRequest) {
   try {
@@ -21,6 +22,10 @@ export async function GET(req: NextRequest) {
     const session = await getSession(token)
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     const userId = session.user_id as string
+
+    if (!rateLimit(`tally-export:${userId}`, 20, 5 * 60 * 1000)) {
+      return NextResponse.json({ error: "Too many requests — please wait a few minutes and try again." }, { status: 429 })
+    }
 
     const supabase = createServerClient()
 

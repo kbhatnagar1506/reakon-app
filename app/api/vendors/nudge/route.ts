@@ -5,6 +5,7 @@ import { NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
 import { nudgeVendor } from "@/lib/gst/recovery"
+import { rateLimit } from "@/lib/ratelimit"
 
 const REASON_MSG: Record<string, string> = {
   not_found: "Add the vendor's WhatsApp number first.",
@@ -17,6 +18,13 @@ export async function POST(req: Request) {
   const token = (await cookies()).get("reakon_session")?.value
   const session = token ? await getSession(token) : null
   if (!session) return NextResponse.json({ error: "unauthorized" }, { status: 401 })
+
+  // Sends a real WhatsApp/SMS message to a third-party vendor — throttle harder
+  // than a normal read/write endpoint so a compromised session can't be used to
+  // spam a business's vendors.
+  if (!rateLimit(`vendors-nudge:${session.user_id}`, 20, 10 * 60 * 1000)) {
+    return NextResponse.json({ error: "Too many nudges sent — please wait before sending more." }, { status: 429 })
+  }
 
   const body = await req.json().catch(() => null)
   if (!body?.vendorName || !body?.invoiceNo) {

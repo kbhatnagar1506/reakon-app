@@ -7,6 +7,7 @@ export const runtime = "nodejs"
 import { NextRequest, NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
 import { getMonthInvoices } from "@/lib/gst/returns"
+import { rateLimit } from "@/lib/ratelimit"
 
 const PERIOD = /^\d{6}$/ // MMYYYY
 
@@ -19,6 +20,10 @@ export async function GET(
     if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     const session = await getSession(token)
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+
+    if (!rateLimit(`gst-returns-invoices:${session.user_id}`, 60, 5 * 60 * 1000)) {
+      return NextResponse.json({ error: "Too many requests — please wait a few minutes and try again." }, { status: 429 })
+    }
 
     const { period } = await params
     if (!PERIOD.test(period)) {

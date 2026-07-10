@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
 import { getCaPendingRequests, approveCaLink, rejectCaLink } from "@/lib/ca/portal"
+import { rateLimit } from "@/lib/ratelimit"
 
 async function requireCa(req: NextRequest): Promise<string | null> {
   const token = req.cookies.get("reakon_session")?.value
@@ -22,12 +23,18 @@ async function requireCa(req: NextRequest): Promise<string | null> {
 export async function GET(req: NextRequest) {
   const caUserId = await requireCa(req)
   if (!caUserId) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!rateLimit(`ca-requests:${caUserId}`, 30, 5 * 60 * 1000)) {
+    return NextResponse.json({ error: "Too many requests — please wait a few minutes and try again." }, { status: 429 })
+  }
   return NextResponse.json({ requests: await getCaPendingRequests(caUserId) })
 }
 
 export async function POST(req: NextRequest) {
   const caUserId = await requireCa(req)
   if (!caUserId) return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  if (!rateLimit(`ca-requests:${caUserId}`, 30, 5 * 60 * 1000)) {
+    return NextResponse.json({ error: "Too many requests — please wait a few minutes and try again." }, { status: 429 })
+  }
 
   const { linkId, action } = await req.json().catch(() => ({ linkId: "", action: "" }))
   if (!linkId || (action !== "approve" && action !== "reject")) {

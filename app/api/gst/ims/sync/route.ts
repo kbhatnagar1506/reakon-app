@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
 import { syncImsForUser } from "@/lib/gst/ims"
 import { GstError } from "@/lib/gst/errors"
+import { rateLimit } from "@/lib/ratelimit"
 
 export async function POST(req: NextRequest) {
   try {
@@ -15,6 +16,10 @@ export async function POST(req: NextRequest) {
     if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     const session = await getSession(token)
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+
+    if (!rateLimit(`gst-ims-sync:${session.user_id}`, 8, 5 * 60 * 1000)) {
+      return NextResponse.json({ error: "Too many requests — please wait a few minutes and try again." }, { status: 429 })
+    }
 
     const result = await syncImsForUser(session.user_id)
     return NextResponse.json(result)

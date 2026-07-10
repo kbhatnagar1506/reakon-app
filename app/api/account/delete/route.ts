@@ -17,6 +17,7 @@ export const runtime = "nodejs"
 import { NextRequest, NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
+import { rateLimit } from "@/lib/ratelimit"
 
 function normPhone(s: string | null | undefined): string {
   const d = (s ?? "").replace(/\D/g, "")
@@ -29,6 +30,12 @@ export async function POST(req: NextRequest) {
   const session = await getSession(token)
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
   const userId = session.user_id as string
+
+  // Sane backstop against a client-side retry bug triggering repeated delete
+  // attempts — this should almost never legitimately be called more than once.
+  if (!rateLimit(`account-delete:${userId}`, 3, 10 * 60 * 1000)) {
+    return NextResponse.json({ error: "Too many requests — please wait a few minutes and try again." }, { status: 429 })
+  }
 
   const supabase = createServerClient()
   const { data: user } = await supabase.from("users").select("phone, deleted_at").eq("id", userId).maybeSingle()

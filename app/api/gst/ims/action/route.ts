@@ -9,6 +9,7 @@ import { getSession } from "@/lib/session"
 import { stageImsActions, type ApplyActionInput } from "@/lib/gst/ims"
 import type { ImsActionCode } from "@/lib/gst/types"
 import { GstError } from "@/lib/gst/errors"
+import { rateLimit } from "@/lib/ratelimit"
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const VALID_ACTIONS: ImsActionCode[] = ["A", "R", "P"]
@@ -20,6 +21,10 @@ export async function POST(req: NextRequest) {
     if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     const session = await getSession(token)
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+
+    if (!rateLimit(`gst-ims-action:${session.user_id}`, 30, 5 * 60 * 1000)) {
+      return NextResponse.json({ error: "Too many requests — please wait a few minutes and try again." }, { status: 429 })
+    }
 
     const body = await req.json().catch(() => null)
     const rawActions = body?.actions

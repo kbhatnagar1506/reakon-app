@@ -7,6 +7,7 @@ export const runtime = "nodejs"
 import { NextRequest, NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
+import { rateLimit } from "@/lib/ratelimit"
 
 export async function DELETE(
   req: NextRequest,
@@ -17,6 +18,10 @@ export async function DELETE(
     if (!token) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
     const session = await getSession(token)
     if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+
+    if (!rateLimit(`documents-delete:${session.user_id}`, 20, 5 * 60 * 1000)) {
+      return NextResponse.json({ error: "Too many requests — please wait a few minutes and try again." }, { status: 429 })
+    }
 
     const { id } = await params
     const supabase = createServerClient()

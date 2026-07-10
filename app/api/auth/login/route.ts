@@ -6,10 +6,19 @@ import { createSession, isDeviceTrusted } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
 import { issueOtp, updateSendLogTwilioSid } from "@/lib/otp"
 import { sendOtpTemplate } from "@/lib/whatsapp"
+import { rateLimit } from "@/lib/ratelimit"
+import { clientIpFrom } from "@/lib/gst/request-ip"
 
 export async function POST(req: NextRequest) {
   try {
     const { email, password } = await req.json()
+
+    // Public, unauthenticated credential-check endpoint — throttle per client IP
+    // before touching the DB to blunt brute-force / credential-stuffing attempts.
+    const clientIp = clientIpFrom(req) ?? "unknown"
+    if (!rateLimit(`auth-login:${clientIp}`, 10, 5 * 60 * 1000)) {
+      return NextResponse.json({ error: "Too many requests — please wait a few minutes and try again." }, { status: 429 })
+    }
 
     if (!email || !password) {
       return NextResponse.json({ error: "Email and password are required." }, { status: 400 })

@@ -4,10 +4,19 @@ import { NextRequest, NextResponse } from "next/server"
 import { verifyOtp } from "@/lib/otp"
 import { createSession, createTrustedDevice } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
+import { rateLimit } from "@/lib/ratelimit"
+import { clientIpFrom } from "@/lib/gst/request-ip"
 
 export async function POST(req: NextRequest) {
   try {
     const { userId, code, rememberDevice } = await req.json()
+
+    // Public, unauthenticated OTP-verification endpoint — throttle per client IP
+    // before touching the DB. A 6-digit OTP has limited entropy, so keep this tight.
+    const clientIp = clientIpFrom(req) ?? "unknown"
+    if (!rateLimit(`auth-mfa:${clientIp}`, 8, 5 * 60 * 1000)) {
+      return NextResponse.json({ error: "Too many requests — please wait a few minutes and try again." }, { status: 429 })
+    }
 
     if (!userId || !code) {
       return NextResponse.json({ error: "Missing required fields." }, { status: 400 })
