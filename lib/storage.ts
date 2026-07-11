@@ -29,6 +29,7 @@ const MAGIC: Array<{ mime: string; bytes: number[]; offset?: number }> = [
 export const ALLOWED_MIMES = new Set([
   "application/pdf",
   "image/jpeg", "image/png", "image/tiff",
+  "text/csv",                  // bulk import (dashboard uploader)
   // OOXML (Office Open XML)
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",  // docx
   "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",         // xlsx
@@ -52,7 +53,7 @@ const OLE2_MIMES = new Set([
 ])
 
 
-function sniffMime(buf: Uint8Array, declaredMime?: string | null): string | null {
+function sniffMime(buf: Uint8Array, declaredMime?: string | null, filename?: string | null): string | null {
   for (const sig of MAGIC) {
     const off = sig.offset ?? 0
     if (buf.length < off + sig.bytes.length) continue
@@ -83,6 +84,25 @@ function sniffMime(buf: Uint8Array, declaredMime?: string | null): string | null
 
     return sig.mime
   }
+
+  // CSV has no magic bytes — heuristic gate. Only when the claim is plausible
+  // (declared text/csv, or a .csv filename under the loose types browsers/Excel
+  // use for CSVs), and the first 4KB looks like text with at least one delimiter.
+  // NUL bytes = binary → reject.
+  const claimsCsv =
+    declaredMime === "text/csv" ||
+    (/\.csv$/i.test(filename ?? "") &&
+      (!declaredMime || ["application/vnd.ms-excel", "application/octet-stream", "text/plain", "application/csv"].includes(declaredMime)))
+  if (claimsCsv && buf.length > 0) {
+    const head = buf.slice(0, Math.min(buf.length, 4096))
+    let hasDelimiter = false
+    for (const b of head) {
+      if (b === 0x00) return null // binary masquerading as CSV
+      if (b === 0x2c || b === 0x3b || b === 0x09) hasDelimiter = true // , ; \t
+    }
+    if (hasDelimiter) return "text/csv"
+  }
+
   return null
 }
 
@@ -132,7 +152,7 @@ export async function saveDocument(opts: {
 
   if (bytes.length > MAX_BYTES) throw new Error(`File too large (${bytes.length} bytes; max 25 MB)`)
 
-  const realMime = sniffMime(bytes, opts.declaredMime)
+  const realMime = sniffMime(bytes, opts.declaredMime, opts.filename)
   if (!realMime || !ALLOWED_MIMES.has(realMime)) {
     throw new Error(`Unsupported or unrecognised file type${opts.declaredMime ? ` (declared: ${opts.declaredMime})` : ""}`)
   }

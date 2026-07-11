@@ -8,6 +8,7 @@ import {
 } from "lucide-react"
 import type { DocRow, DocExtraction, LineItem } from "@/lib/documents"
 import { CARD_SHADOW as KIT_CARD_SHADOW, Reveal, StatTile, CountUp } from "@/app/dashboard/_components/ui"
+import UploadPanel from "./UploadPanel"
 
 // ── label maps ───────────────────────────────────────────────────────────────
 const DOC_TYPE_LABELS: Record<string, string> = {
@@ -216,8 +217,8 @@ export default function DocumentsView({ initialDocs, demo = false }: { initialDo
           <h1 className="text-2xl font-semibold text-gray-900">Documents</h1>
           <p className="mt-1 text-sm text-gray-500">
             {docs.length === 0
-              ? "Every bill you forward on WhatsApp lands here, extracted and classified."
-              : <>Every bill you forward on WhatsApp, extracted and classified · <span className="tabular-nums">{docs.length}</span> on file{stats.duplicates > 0 && <span className="tabular-nums"> · {stats.duplicates} duplicate{stats.duplicates !== 1 ? "s" : ""}</span>}</>}
+              ? "Every bill you forward on WhatsApp or upload here lands extracted and classified."
+              : <>Every bill you forward on WhatsApp or upload here, extracted and classified · <span className="tabular-nums">{docs.length}</span> on file{stats.duplicates > 0 && <span className="tabular-nums"> · {stats.duplicates} duplicate{stats.duplicates !== 1 ? "s" : ""}</span>}</>}
           </p>
         </div>
       </Reveal>
@@ -268,6 +269,11 @@ export default function DocumentsView({ initialDocs, demo = false }: { initialDo
             </div>
           </div>
         </section>
+      </Reveal>
+
+      {/* Universal uploader — drag-drop bills or bulk-import a purchase register */}
+      <Reveal delay={90}>
+        <UploadPanel demo={demo} />
       </Reveal>
 
       {/* Stat strip — metric tiles */}

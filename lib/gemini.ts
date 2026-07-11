@@ -1,4 +1,5 @@
 import { GoogleGenAI, Type } from "@google/genai"
+import { checkArithmetic } from "@/lib/extract-validate"
 
 // export const runtime = "nodejs" required in all consuming routes.
 //
@@ -285,9 +286,13 @@ export async function extractDocument(opts: {
   // perfectly; bouncing it told users to "resend a sharper photo" of a sharp photo.
   // Ambiguous direction / a missing invoice number are handled downstream by the
   // verdict engine (unknown direction is treated as a purchase) + a follow-up question.
+  // arithmetic_mismatch: taxable+taxes ≠ total beyond tolerance — either a misread
+  // digit (most likely) or a genuinely inconsistent invoice; both deserve eyes.
+  const arithmetic = checkArithmetic(fields)
   const review_reason =
     fields.confidence < 0.65 ? `low_confidence:${fields.confidence}` :
     fields.total_amount === null ? "no_total" :
+    !arithmetic.ok ? arithmetic.reason :
     null
   const needs_review = review_reason !== null
 

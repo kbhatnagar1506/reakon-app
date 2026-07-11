@@ -5,21 +5,12 @@ import twilio from "twilio"
 import { logInbound, sendMessage } from "@/lib/whatsapp"
 import { saveDocument } from "@/lib/storage"
 import { createServerClient } from "@/lib/supabase/server"
-import {
-  extractDocumentFields,
-  saveExtraction,
-  saveItcVerdict,
-  markExtractionFailed,
-  findDuplicateExtraction,
-} from "@/lib/extract"
-import { classifyItc } from "@/lib/itc/engine"
-import { scheduleReconcile } from "@/lib/gst/reconcile"
+import { runExtractionPipeline } from "@/lib/ingest"
 import { buildItcMessages, LOW_CONFIDENCE_MESSAGE } from "@/lib/itc/messages"
 import { pickFollowUp, markFollowupSent } from "@/lib/itc/followups"
 import { setPendingAction } from "@/lib/followups/state"
 import { handlePendingReply } from "@/lib/followups/replies"
 import { bumpIngestWindow, armBatchFlush, BURST_THRESHOLD } from "@/lib/followups/batch"
-import { getProvider, type GstinStatus } from "@/lib/gst"
 import { fetchConversationHistory } from "@/lib/assistant"
 import { runAgent } from "@/lib/agent/loop"
 import { handleVendorReply } from "@/lib/gst/recovery"
@@ -39,26 +30,6 @@ const EXTRACTABLE = new Set([
   "image/png",
 ])
 
-/** Live vendor-GSTIN registration check. Fail-open: any error/timeout → "Unknown"
- *  so a WhiteBooks blip never blocks or delays Message 2. */
-async function checkVendorGstinStatus(gstin: string): Promise<GstinStatus> {
-  try {
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new Error("gstin check timeout")), 6000)
-    })
-    try {
-      const res = await Promise.race([getProvider().searchGstin(gstin), timeout])
-      return res.status
-    } finally {
-      if (timer) clearTimeout(timer)
-    }
-  } catch (e) {
-    console.error("[itc] vendor GSTIN check failed:", e instanceof Error ? e.message : e)
-    return "Unknown"
-  }
-}
-
 /** Is the user's own GST account connected and live? (controls the claimable copy) */
 async function isGstConnected(userId: string): Promise<boolean> {
   const supabase = createServerClient()
@@ -71,10 +42,13 @@ async function isGstConnected(userId: string): Promise<boolean> {
   return !data.token_expires_at || new Date(data.token_expires_at).getTime() > Date.now()
 }
 
-/** Fire-and-forget extraction + ITC verdict pipeline. Never throws — errors sent to user via WhatsApp.
- *  When `hold` is set (batch mode), the verdict is still extracted/classified/persisted, but no
- *  per-doc message is sent — the batch flush sends one summary instead. The live GSTIN check is
- *  skipped under hold to avoid hammering WhiteBooks during a bulk dump. */
+/** WhatsApp-flavoured wrapper over the SHARED ingest pipeline (lib/ingest.ts).
+ *  The pipeline extracts/classifies/persists/schedules-reconcile; everything
+ *  channel-specific (Message 2/3, follow-up offers, batch holds, low-confidence
+ *  copy) lives in this notifier. When `hold` is set (batch mode) the verdict is
+ *  still computed + persisted, but no per-doc message goes out — the batch flush
+ *  sends one summary. The live GSTIN check is skipped under hold to avoid
+ *  hammering WhiteBooks during a bulk dump. */
 function runExtractionAsync(opts: {
   documentId: string
   userId: string
@@ -85,79 +59,44 @@ function runExtractionAsync(opts: {
   hold?: boolean
 }) {
   const { documentId, userId, phone, bytes, mimeType, userGstin, hold } = opts
-  const tag = `[whatsapp/extract] doc=${documentId}`
-  const t0 = Date.now()
-  ;(async () => {
-    try {
-      console.log(`${tag} start mime=${mimeType} bytes=${bytes.length} hold=${!!hold} userGstin=${userGstin ?? "none"}`)
-
-      const result = await extractDocumentFields({ bytes, mimeType, userGstin })
-      await saveExtraction({ documentId, userId, result })
-
-      console.log(
-        `${tag} extracted in ${Date.now() - t0}ms — type=${result.document_type} dir=${result.direction} ` +
-        `conf=${result.confidence} needs_review=${result.needs_review}` +
-        `${result.review_reason ? ` reason=${result.review_reason}` : ""} ` +
-        `vendor="${result.vendor_name ?? "?"}" vgstin=${result.vendor_gstin ?? "none"} ` +
-        `inv=${result.invoice_number ?? "?"} total=${result.total_amount ?? "?"} model=${result.model}`,
-      )
-
-      // Don't run the ITC verdict on figures we don't trust — ask for a clearer copy.
-      if (result.needs_review) {
-        console.warn(`${tag} BOUNCED — needs_review (${result.review_reason}); ${hold ? "batch: no msg" : "sent LOW_CONFIDENCE_MESSAGE"}`)
+  runExtractionPipeline({
+    documentId,
+    userId,
+    bytes,
+    mimeType,
+    userGstin,
+    checkGstin: !hold,
+    trigger: "new bill",
+    tag: "[whatsapp/extract]",
+    notify: {
+      async lowConfidence() {
         if (!hold) await sendMessage({ phone, body: LOW_CONFIDENCE_MESSAGE, userId })
-        return
-      }
+      },
+      async verdict({ result, verdict, duplicateOfDocId }) {
+        // Batch mode: the summary covers this doc — no per-doc message or offer.
+        if (hold) return
 
-      // Run the ITC decision engine BEFORE Message 2: the user gets the verdict
-      // (blocked / claimable / GSTIN issue / RCM / duplicate) without having to ask.
-      const duplicateOfDocId = await findDuplicateExtraction({ userId, documentId, result })
-      const verdict = await classifyItc(result, {
-        isDuplicate: !!duplicateOfDocId,
-        checkGstinStatus: hold ? undefined : checkVendorGstinStatus,
-      })
-      await saveItcVerdict({ documentId, result, verdict })
-      console.log(`${tag} verdict=${verdict.scenario}${verdict.category ? ` cat=${verdict.category.key}` : ""}${duplicateOfDocId ? ` dupOf=${duplicateOfDocId}` : ""}`)
+        const gstConnected = await isGstConnected(userId)
+        const { message2 } = buildItcMessages(result, verdict, { gstConnected })
+        const followUp = await pickFollowUp({ result, verdict, userId, gstConnected, duplicateOfDocId })
 
-      // A new purchase bill changes the reconciliation picture → re-match soon.
-      // Debounced (coalesces a bulk dump into one run) and mutex-safe. Skip sales
-      // receipts and duplicates (they don't reconcile). Backstopped by the daily cron.
-      if (result.direction !== "sales" && verdict.scenario !== "duplicate") {
-        scheduleReconcile(userId, "new bill")
-      }
-
-      // Batch mode: the summary covers this doc — no per-doc message or offer.
-      if (hold) { console.log(`${tag} batch hold — no per-doc message`); return }
-
-      const gstConnected = await isGstConnected(userId)
-      const { message2 } = buildItcMessages(result, verdict, { gstConnected })
-      const followUp = await pickFollowUp({ result, verdict, userId, gstConnected, duplicateOfDocId })
-
-      await sendMessage({ phone, body: message2, userId })
-      if (followUp) {
-        if (followUp.message3) await sendMessage({ phone, body: followUp.message3, userId })
-        await setPendingAction(userId, {
-          action_type: followUp.action,
-          document_id: documentId,
-          payload: followUp.payload,
-        })
-        if (followUp.isValueHook) await markFollowupSent(userId, followUp.action)
-      }
-      console.log(`${tag} sent message2${followUp?.message3 ? "+message3" : ""}${followUp ? ` followup=${followUp.action}` : ""} — total ${Date.now() - t0}ms`)
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      console.error(`${tag} FAILED after ${Date.now() - t0}ms:`, msg, err instanceof Error ? err.stack : "")
-      await markExtractionFailed({ documentId, userId, error: msg })
-      // In batch mode the summary reports unreadable docs; don't spam per-doc.
-      if (!hold) {
-        await sendMessage({
-          phone,
-          body: LOW_CONFIDENCE_MESSAGE,
-          userId,
-        }).catch(() => {})
-      }
-    }
-  })()
+        await sendMessage({ phone, body: message2, userId })
+        if (followUp) {
+          if (followUp.message3) await sendMessage({ phone, body: followUp.message3, userId })
+          await setPendingAction(userId, {
+            action_type: followUp.action,
+            document_id: documentId,
+            payload: followUp.payload,
+          })
+          if (followUp.isValueHook) await markFollowupSent(userId, followUp.action)
+        }
+      },
+      async failed() {
+        // In batch mode the summary reports unreadable docs; don't spam per-doc.
+        if (!hold) await sendMessage({ phone, body: LOW_CONFIDENCE_MESSAGE, userId }).catch(() => {})
+      },
+    },
+  })
 }
 
 export async function POST(req: NextRequest) {

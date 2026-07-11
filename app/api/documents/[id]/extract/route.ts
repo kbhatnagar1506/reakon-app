@@ -4,6 +4,7 @@ import { NextRequest, NextResponse } from "next/server"
 import { getSession } from "@/lib/session"
 import { createServerClient } from "@/lib/supabase/server"
 import { rateLimit } from "@/lib/ratelimit"
+import { checkArithmetic } from "@/lib/extract-validate"
 
 export async function GET(
   req: NextRequest,
@@ -93,11 +94,12 @@ export async function PATCH(
     if (!doc) return NextResponse.json({ error: "Document not found." }, { status: 404 })
     if (doc.user_id !== session.user_id) return NextResponse.json({ error: "Access denied." }, { status: 403 })
 
-    // Current verdict state — needed to validate the FINAL scenario/category when a
-    // PATCH touches only one of the two verdict fields.
+    // Current row state — needed to (a) validate the FINAL scenario/category when a
+    // PATCH touches only one of the two verdict fields, and (b) merge amounts for
+    // the cross-field arithmetic check below.
     const { data: current } = await supabase
       .from("document_extractions")
-      .select("itc_scenario, blocked_category")
+      .select("itc_scenario, blocked_category, taxable_amount, cgst_amount, sgst_amount, igst_amount, cess_amount, total_amount")
       .eq("document_id", id)
       .maybeSingle()
 
@@ -148,8 +150,24 @@ export async function PATCH(
       patch.itc_blocked = finalScenario === "blocked"
     }
 
-    // A manual correction clears the needs-review flag.
-    patch.needs_review = false
+    // A manual correction clears the needs-review flag — UNLESS the corrected
+    // figures still don't add up (taxable + taxes ≠ total beyond tolerance). We
+    // save anyway (the user may be faithfully copying a genuinely wrong invoice)
+    // but keep the row flagged so it isn't silently trusted downstream.
+    const amt = (k: string): number | null => {
+      if (k in patch) return patch[k] as number | null
+      const v = (current as Record<string, unknown> | null)?.[k]
+      return v == null ? null : Number(v)
+    }
+    const arithmetic = checkArithmetic({
+      taxable_amount: amt("taxable_amount"),
+      cgst_amount: amt("cgst_amount"),
+      sgst_amount: amt("sgst_amount"),
+      igst_amount: amt("igst_amount"),
+      cess_amount: amt("cess_amount"),
+      total_amount: amt("total_amount"),
+    })
+    patch.needs_review = !arithmetic.ok
 
     const { error } = await supabase.from("document_extractions").update(patch).eq("document_id", id)
     if (error) throw new Error(error.message)
