@@ -25,6 +25,7 @@
     "gst-reconcile": "node -e \"fetch(process.env.APP_URL+'/api/cron/gst-reconcile',{method:'POST',headers:{'Authorization':'Bearer '+process.env.CRON_SECRET}}).then(r=>r.json()).then(d=>{console.log(JSON.stringify(d));if(!d.ok)process.exit(1)}).catch(e=>{console.error(e);process.exit(1)})\"",
     "gst-reminders": "node -e \"fetch(process.env.APP_URL+'/api/cron/gst-reminders',{method:'POST',headers:{'Authorization':'Bearer '+process.env.CRON_SECRET}}).then(r=>r.json()).then(d=>{console.log(JSON.stringify(d));if(!d.ok)process.exit(1)}).catch(e=>{console.error(e);process.exit(1)})\"",
     "vendor-escalate": "node -e \"fetch(process.env.APP_URL+'/api/cron/vendor-escalate',{method:'POST',headers:{'Authorization':'Bearer '+process.env.CRON_SECRET}}).then(r=>r.json()).then(d=>{console.log(JSON.stringify(d));if(!d.ok)process.exit(1)}).catch(e=>{console.error(e);process.exit(1)})\"",
+    "notify-drain": "node -e \"fetch(process.env.APP_URL+'/api/cron/notify-drain',{method:'POST',headers:{'Authorization':'Bearer '+process.env.CRON_SECRET}}).then(r=>r.json()).then(d=>{console.log(JSON.stringify(d));if(!d.ok)process.exit(1)}).catch(e=>{console.error(e);process.exit(1)})\"",
     "verify-numbers": "tsx scripts/verify-numbers.ts"
   },
   "dependencies": {

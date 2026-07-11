@@ -4,13 +4,13 @@ import { NextRequest, NextResponse } from "next/server"
 import { createServerClient } from "@/lib/supabase/server"
 import { maybeSendDeadlineReminders } from "@/lib/gst/reminders"
 
-// Daily deadline reminders: for every live GST session, WhatsApp the owner about
-// their GST deadlines that are EXACTLY 7 / 3 / 1 / 0 days from due (in-window =
-// free-form, out-of-window = approved template; single vs digest for 2+). IMS is
-// handled separately by gst-ims. No GSP calls — reads the local deadline engine.
+// Daily deadline PRODUCER: for every live GST session, enqueue notification
+// events for deadlines EXACTLY 7 / 3 / 1 / 0 days from due. The notify-drain
+// bundles + sends them inside the allowed IST windows — this cron never sends.
+// IMS is handled separately by gst-ims. No GSP calls — reads the deadline engine.
 //
-// Schedule on Heroku Scheduler as ONE daily job, at a civil IST hour (reminders
-// should land in the morning, not the middle of the night). e.g. 03:30 UTC = 09:00 IST:
+// Schedule on Heroku Scheduler as ONE daily job (any hour — sending is windowed
+// by the drain, not by this producer):
 //   pnpm gst-reminders
 export async function POST(req: NextRequest) {
   const auth = req.headers.get("authorization") ?? ""
@@ -27,7 +27,7 @@ export async function POST(req: NextRequest) {
     .select("user_id")
     .eq("status", "active")
 
-  const report = { users: 0, sent: 0, freeform: 0, reminder: 0, digest: 0, skipped: 0, failed: 0 }
+  const report = { users: 0, enqueuedUsers: 0, events: 0, skipped: 0, failed: 0 }
   const results: Array<Record<string, unknown>> = []
 
   for (const c of creds ?? []) {
@@ -36,8 +36,8 @@ export async function POST(req: NextRequest) {
     try {
       const r = await maybeSendDeadlineReminders(userId, now)
       if (r.sent) {
-        report.sent++
-        if (r.mode) report[r.mode]++
+        report.enqueuedUsers++
+        report.events += r.count ?? 0
       } else {
         report.skipped++
       }
@@ -51,14 +51,13 @@ export async function POST(req: NextRequest) {
   }
 
   await supabase.from("cron_heartbeat").upsert(
-    { job_name: "gst-reminders", last_run_at: new Date().toISOString(), rows_affected: report.sent },
+    { job_name: "gst-reminders", last_run_at: new Date().toISOString(), rows_affected: report.events },
     { onConflict: "job_name" },
   )
 
   console.log(
-    `[cron/gst-reminders] users=${report.users} sent=${report.sent} ` +
-    `(freeform=${report.freeform} reminder=${report.reminder} digest=${report.digest}) ` +
-    `skipped=${report.skipped} failed=${report.failed} in ${Date.now() - t0}ms`,
+    `[cron/gst-reminders] users=${report.users} enqueued=${report.events} events ` +
+    `for ${report.enqueuedUsers} users, skipped=${report.skipped} failed=${report.failed} in ${Date.now() - t0}ms`,
   )
   return NextResponse.json({ ok: true, report, results })
 }

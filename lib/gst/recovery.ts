@@ -7,6 +7,7 @@ import { createServerClient } from "@/lib/supabase/server"
 import { normGstin, classifyVendorReply } from "@/lib/gemini"
 import { sendVendorReminder, sendMessage, sendOwnerReplyAlert } from "@/lib/whatsapp"
 import { upsertVendorContact, getVendors, vendorKey } from "@/lib/gst/vendors"
+import { enqueue } from "@/lib/notify/events"
 
 // Don't re-nudge the same vendor inside this window (anti-spam + WhatsApp quality).
 const RATE_LIMIT_DAYS = 7
@@ -154,6 +155,18 @@ export async function handleVendorReply(opts: { fromWaPhone: string; body: strin
           })
         } catch { /* best-effort */ }
       }
+
+      // Audit-only outbox entry (pre-marked sent, no batch_id → never counts
+      // against the daily proactive cap): the agent's get_notification_log and
+      // "what did you tell me?" queries see the reactive alert alongside briefs.
+      void enqueue(m.user_id as string, "vendor_replied", {
+        vendor: m.vendor_name ?? "A vendor",
+        intent: cls.intent ?? null,
+        detail,
+      }, {
+        dedupeKey: `vendor_replied:${m.user_id}:${opts.fromWaPhone}:${Date.now()}`,
+        preSent: true,
+      })
     }
 
     // Persist the reply so it surfaces in the Vendors dashboard.

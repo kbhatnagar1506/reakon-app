@@ -14,6 +14,7 @@ import { getCreditData, type CreditInvoice, type ImsStatus } from "@/lib/gst/inv
 import { matchInvoiceAI, normGstin, type AiMatchCandidate } from "@/lib/gemini"
 import { windowPeriods } from "@/lib/gst/window"
 import { is164Expired } from "@/lib/gst/fy"
+import { enqueue } from "@/lib/notify/events"
 
 // ── normalization ─────────────────────────────────────────────────────
 function normInum(s: string | null | undefined): string {
@@ -583,11 +584,63 @@ async function reconcileForUserInner(userId: string, gated: boolean, trigger: st
   })
   if (swapErr) throw new Error(`reconcile_record_run failed: ${swapErr.message}`)
 
+  // Notify on what CHANGED vs the previous run — new at-risk bills and credit
+  // that landed. Fire-and-forget: a notification hiccup never fails a reconcile.
+  if (typeof runId === "string") {
+    void emitReconChangeEvents(userId, runId).catch((e) =>
+      console.error(`${tag} change-event emit failed:`, e instanceof Error ? e.message : e))
+  }
+
   const byState: Record<string, number> = {}
   for (const f of findings) byState[f.state] = (byState[f.state] ?? 0) + 1
   const unbooked = byState["unbooked"] ?? 0
   console.log(`${tag} done in ${Date.now() - t0}ms — run=${runId} ${findings.length} findings, ${ctx.aiCalls} AI calls, states=${JSON.stringify(byState)}`)
   return { gstin: ownGstin, bills: bills.length, findings: findings.length, byState, aiCalls: ctx.aiCalls, unbooked }
+}
+
+/** Diff the just-finished run against its predecessor and enqueue notification
+ *  events for the changes worth telling the owner about: bills that NEWLY went
+ *  at-risk (vendor hasn't filed) and previously-at-risk credit that LANDED.
+ *  Dedupe keys carry the run id, so the same transition can't re-notify, while a
+ *  bill that flaps (lands, then goes missing again in a later run) legitimately can. */
+async function emitReconChangeEvents(userId: string, runId: string): Promise<void> {
+  const supabase = createServerClient()
+  const { data: runs } = await supabase
+    .from("reconciliation_runs")
+    .select("id")
+    .eq("user_id", userId)
+    .order("started_at", { ascending: false })
+    .limit(2)
+  const prevRunId = runs?.[1]?.id as string | undefined
+  if (!prevRunId || runs?.[0]?.id !== runId) return // first-ever run, or we lost a race — nothing to diff
+
+  const diff = await diffRuns(userId, runId, prevRunId)
+  if (!diff.newAtRisk.length && !diff.resolved.length) return
+
+  // Vendor/invoice context for the brief (one query for all changed bills).
+  const billIds = [...diff.newAtRisk, ...diff.resolved].map((x) => x.billId)
+  const { data: billRows } = await supabase
+    .from("document_extractions")
+    .select("id, vendor_name, invoice_number")
+    .in("id", billIds)
+  const billInfo = new Map((billRows ?? []).map((b) => [b.id as string, { vendor: b.vendor_name as string | null, invoiceNo: b.invoice_number as string | null }]))
+
+  for (const f of diff.newAtRisk) {
+    const info = billInfo.get(f.billId)
+    void enqueue(userId, "recon_risk_new", {
+      vendor: info?.vendor ?? null,
+      invoiceNo: info?.invoiceNo ?? null,
+      tax: f.tax,
+    }, { dedupeKey: `recon_risk:${userId}:${f.billId}:${runId}` })
+  }
+  for (const f of diff.resolved) {
+    const info = billInfo.get(f.billId)
+    void enqueue(userId, "itc_landed", {
+      vendor: info?.vendor ?? null,
+      invoiceNo: info?.invoiceNo ?? null,
+      tax: f.tax,
+    }, { dedupeKey: `itc_landed:${userId}:${f.billId}:${runId}` })
+  }
 }
 
 export async function reconcileByGstin(gstin: string): Promise<ReconcileResult> {

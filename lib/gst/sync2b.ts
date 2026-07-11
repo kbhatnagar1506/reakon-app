@@ -12,6 +12,8 @@ import { GstError } from "@/lib/gst/errors"
 import { loadContext } from "@/lib/gst/auth"
 import { lastNPeriodsIst } from "@/lib/ist"
 import { scheduleReconcile } from "@/lib/gst/reconcile"
+import { periodLabel } from "@/lib/gst/overview"
+import { enqueue } from "@/lib/notify/events"
 
 export type PeriodSyncStatus =
   | "ready"        // pulled + persisted
@@ -343,7 +345,23 @@ export async function sync2bForUser(userId: string, opts: { months?: number } = 
       const page = await fetchAll2B(provider, ctx, rtnprd)
       const roll = summarize2b(page.docdata)
       const outcome = await persistSnapshot(supabase, userId, ctx.gstin, rtnprd, page, roll)
-      if (outcome === "ready") readyCount++
+      if (outcome === "ready") {
+        readyCount++
+        // Notify: this period's 2B just landed/changed — "your May 2B is in:
+        // ₹X claimable". Deduped per (period, chksum): a re-sync of the SAME 2B
+        // can't re-notify; a genuinely regenerated 2B can. Urgent — the 2B
+        // landing anchors the month's claim.
+        void enqueue(userId, "twob_ready", {
+          period: rtnprd,
+          periodLabel: periodLabel(rtnprd),
+          itcAvailable: roll.itcAvailable,
+          docs: roll.totalDocs,
+          suppliers: roll.supplierCount,
+        }, {
+          dedupeKey: `twob_ready:${userId}:${rtnprd}:${page.chksum ?? "nochksum"}`,
+          priority: "urgent",
+        })
+      }
       results.push({ rtnprd, status: outcome, docs: roll.totalDocs, itcAvailable: roll.itcAvailable })
     } catch (e) {
       if (e instanceof GstError) {

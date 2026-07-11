@@ -210,64 +210,40 @@ export async function sendImsDigestTemplate(opts: {
   return msg.sid
 }
 
-// Approved WhatsApp Utility template "reakon_deadline_reminder" — a single upcoming
-// GST deadline for the account owner, delivered regardless of the 24h window.
-// Body: ⏰ Reakon deadline reminder \n\n {{1}} is due {{2}}. \n\n {{3}} \n\n Sort it now: https://app.reakon.in
-// {{1}} = subject ("Your GSTR-3B for May 2026") · {{2}} = timing ("in 3 days — 20 Jun 2026") · {{3}} = why
-const DEADLINE_REMINDER_SID = process.env.TWILIO_DEADLINE_REMINDER_SID ?? ""
+// Approved WhatsApp Utility template "reakon_owner_brief" — the proactive daily
+// brief from the notification drain, delivered outside the 24h session window.
+// Body: 📌 Reakon update\n\n{{1}}\n\nDetails: https://app.reakon.in/dashboard
+// {{1}} = the composed brief text. Replaces the never-configured
+// reakon_deadline_reminder / reakon_deadline_digest pair (their SIDs were empty
+// in prod, so that path silently failed) — ONE template, one approval, one voice.
+const OWNER_BRIEF_SID = process.env.TWILIO_OWNER_BRIEF_SID ?? ""
 
-export async function sendDeadlineReminder(opts: {
-  phone: string
-  subject: string
-  timing: string
-  why: string
-  userId?: string | null
-}): Promise<string> {
-  const to = waAddress(opts.phone)
-  const vars = { "1": opts.subject, "2": opts.timing, "3": opts.why }
-  const msg = await client.messages.create({
-    from: FROM,
-    to,
-    contentSid: DEADLINE_REMINDER_SID,
-    contentVariables: JSON.stringify(vars),
-  } as Parameters<typeof client.messages.create>[0])
-
-  console.log(`[sendDeadlineReminder] to=${to} sid=${msg.sid} status=${msg.status} errorCode=${msg.errorCode ?? "none"}`)
-
-  await logOutbound({
-    userId: opts.userId, waPhone: e164(opts.phone), twilioSid: msg.sid,
-    messageType: "template", templateSid: DEADLINE_REMINDER_SID, templateVariables: vars,
-    status: "queued", rawPayload: { sid: msg.sid, status: msg.status },
-  })
-  return msg.sid
+/** True when the out-of-window brief path is configured. The drain checks this
+ *  BEFORE claiming a batch so an unconfigured template defers instead of failing. */
+export function ownerBriefTemplateReady(): boolean {
+  return OWNER_BRIEF_SID !== ""
 }
 
-// Approved WhatsApp Utility template "reakon_deadline_digest" — 2+ clustered GST
-// deadlines for the account owner, delivered regardless of the 24h window.
-// Body: ⏰ Reakon: {{1}} GST deadlines need you \n\n {{2}} \n\n See them all: https://app.reakon.in/dashboard/deadlines
-// {{1}} = count · {{2}} = one-line summary ("Soonest: GSTR-3B for May 2026, due in 3 days. ₹1,20,000 of ITC at stake.")
-const DEADLINE_DIGEST_SID = process.env.TWILIO_DEADLINE_DIGEST_SID ?? ""
-
-export async function sendDeadlineDigestTemplate(opts: {
+export async function sendOwnerBriefTemplate(opts: {
   phone: string
-  count: number
-  summary: string
+  brief: string
   userId?: string | null
 }): Promise<string> {
+  if (!OWNER_BRIEF_SID) throw new Error("TWILIO_OWNER_BRIEF_SID not configured")
   const to = waAddress(opts.phone)
-  const vars = { "1": String(opts.count), "2": opts.summary }
+  const vars = { "1": opts.brief }
   const msg = await client.messages.create({
     from: FROM,
     to,
-    contentSid: DEADLINE_DIGEST_SID,
+    contentSid: OWNER_BRIEF_SID,
     contentVariables: JSON.stringify(vars),
   } as Parameters<typeof client.messages.create>[0])
 
-  console.log(`[sendDeadlineDigest] to=${to} sid=${msg.sid} status=${msg.status} errorCode=${msg.errorCode ?? "none"}`)
+  console.log(`[sendOwnerBrief] to=${to} sid=${msg.sid} status=${msg.status} errorCode=${msg.errorCode ?? "none"}`)
 
   await logOutbound({
     userId: opts.userId, waPhone: e164(opts.phone), twilioSid: msg.sid,
-    messageType: "template", templateSid: DEADLINE_DIGEST_SID, templateVariables: vars,
+    messageType: "template", templateSid: OWNER_BRIEF_SID, templateVariables: vars,
     status: "queued", rawPayload: { sid: msg.sid, status: msg.status },
   })
   return msg.sid
