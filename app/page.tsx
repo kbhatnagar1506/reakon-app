@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { ArrowLeft, Building2, Briefcase, Mail, Phone, Eye, EyeOff } from "lucide-react"
 import Turnstile from "@/app/_components/Turnstile"
+import OtpInput from "@/app/_components/OtpInput"
 
 const TURNSTILE_ENABLED = !!process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY
 
@@ -127,14 +128,14 @@ export default function LoginPage() {
     }
   }
 
-  async function handlePhoneOtpVerify() {
+  async function handlePhoneOtpVerify(code: string = otp) {
     setOtpLoading(true)
     setOtpError("")
     try {
       const res = await fetch("/api/otp/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: loginPhone, code: otp }),
+        body: JSON.stringify({ phone: loginPhone, code }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Verification failed.")
@@ -147,14 +148,14 @@ export default function LoginPage() {
   }
 
   // ── Login MFA (email path) ──────────────────────────────
-  async function handleLoginMfa() {
+  async function handleLoginMfa(code: string = otp) {
     setOtpLoading(true)
     setOtpError("")
     try {
       const res = await fetch("/api/auth/login/mfa", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ userId: loginUserId, code: otp, rememberDevice }),
+        body: JSON.stringify({ userId: loginUserId, code, rememberDevice }),
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || "Verification failed.")
@@ -261,7 +262,7 @@ export default function LoginPage() {
     }
   }
 
-  async function handleVerifyRegistrationOtp() {
+  async function handleVerifyRegistrationOtp(code: string = otp) {
     setOtpLoading(true)
     setOtpError("")
     setShowLoginLink(false)
@@ -269,7 +270,7 @@ export default function LoginPage() {
       const res = await fetch("/api/otp/verify", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone, code: otp, name, email, password, role, consents }),
+        body: JSON.stringify({ phone, code, name, email, password, role, consents }),
       })
       const data = await res.json()
       if (!res.ok) {
@@ -452,16 +453,7 @@ export default function LoginPage() {
                   {otpSent && (
                     <div className="space-y-2">
                       <Label htmlFor="login-phone-otp" className="text-sm font-medium text-foreground">Enter OTP</Label>
-                      <Input
-                        id="login-phone-otp"
-                        type="text"
-                        inputMode="numeric"
-                        maxLength={6}
-                        placeholder="• • • • • •"
-                        value={otp}
-                        onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
-                        className="h-12 border-gray-200 focus:ring-0 shadow-none rounded-lg bg-white focus:border-black tracking-[0.5em] text-center text-base focus-visible:ring-0 focus-visible:ring-offset-0"
-                      />
+                      <OtpInput value={otp} onChange={setOtp} autoFocus onComplete={handlePhoneOtpVerify} />
                     </div>
                   )}
 
@@ -493,7 +485,7 @@ export default function LoginPage() {
                       (!otpSent && TURNSTILE_ENABLED && !turnstileToken) ||
                       (otpSent && otp.length !== 6)
                     }
-                    onClick={otpSent ? handlePhoneOtpVerify : handlePhoneOtpSend}
+                    onClick={otpSent ? () => handlePhoneOtpVerify() : handlePhoneOtpSend}
                   >
                     {otpLoading ? "Please wait…" : otpSent ? "Verify OTP" : "Send OTP on WhatsApp"}
                   </Button>
@@ -539,16 +531,7 @@ export default function LoginPage() {
               <div className="space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="mfa-otp" className="text-sm font-medium text-foreground">One-time code</Label>
-                  <Input
-                    id="mfa-otp"
-                    type="text"
-                    inputMode="numeric"
-                    maxLength={6}
-                    placeholder="• • • • • •"
-                    value={otp}
-                    onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
-                    className="h-12 border-gray-200 focus:ring-0 shadow-none rounded-lg bg-white focus:border-black tracking-[0.5em] text-center text-base focus-visible:ring-0 focus-visible:ring-offset-0"
-                  />
+                  <OtpInput value={otp} onChange={setOtp} autoFocus onComplete={handleLoginMfa} />
                 </div>
 
                 <label className="flex items-center gap-2.5 cursor-pointer">
@@ -566,7 +549,7 @@ export default function LoginPage() {
                 <Button
                   className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-md shadow-none cursor-pointer bg-[#4f6bed] disabled:opacity-50 disabled:cursor-not-allowed"
                   disabled={otpLoading || otp.length !== 6}
-                  onClick={handleLoginMfa}
+                  onClick={() => handleLoginMfa()}
                 >
                   {otpLoading ? "Verifying…" : "Verify"}
                 </Button>
@@ -944,16 +927,7 @@ export default function LoginPage() {
                 <div className="space-y-4">
                   <div className="space-y-2">
                     <Label htmlFor="reg-otp" className="text-sm font-medium text-foreground">Enter OTP</Label>
-                    <Input
-                      id="reg-otp"
-                      type="text"
-                      inputMode="numeric"
-                      maxLength={6}
-                      placeholder="• • • • • •"
-                      value={otp}
-                      onChange={(e) => setOtp(e.target.value.replace(/\D/g, ""))}
-                      className="h-12 border-gray-200 focus:ring-0 shadow-none rounded-lg bg-white focus:border-black tracking-[0.5em] text-center text-base focus-visible:ring-0 focus-visible:ring-offset-0"
-                    />
+                    <OtpInput value={otp} onChange={setOtp} autoFocus onComplete={handleVerifyRegistrationOtp} />
                   </div>
 
                   {otpError && (
@@ -974,7 +948,7 @@ export default function LoginPage() {
                   <Button
                     className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-md shadow-none cursor-pointer bg-[#4f6bed] disabled:opacity-50 disabled:cursor-not-allowed"
                     disabled={otpLoading || otp.length !== 6}
-                    onClick={handleVerifyRegistrationOtp}
+                    onClick={() => handleVerifyRegistrationOtp()}
                   >
                     {otpLoading ? "Creating account…" : "Verify & Create Account"}
                   </Button>
