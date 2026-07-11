@@ -353,7 +353,7 @@ export default function LoginPage() {
               </div>
 
               {idleSignedOut && (
-                <div className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+                <div className="rounded-md border border-[#4f6bed]/25 bg-[#eef1fe] px-4 py-3 text-sm text-[#37408f]">
                   You were signed out due to inactivity. Please sign in again to continue.
                 </div>
               )}
