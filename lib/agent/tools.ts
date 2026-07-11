@@ -29,7 +29,8 @@ const readDecls: FunctionDeclaration[] = [
   {
     name: "get_month_snapshot",
     description:
-      "Month-to-date summary from forwarded bills: claimable total, blocked total, flagged count, bill count. " +
+      "Month-to-date summary of the bills the user FORWARDED (books-side): claimable/blocked totals, flagged " +
+      "count, bill count. This is NOT the portal 2B figure — for claimable ITC use get_claimable_itc. " +
       "Cheap catch-all for 'how's my month', 'this month', 'blocked this month'.",
     parameters: { type: Type.OBJECT, properties: {} },
   },
@@ -44,7 +45,8 @@ const readDecls: FunctionDeclaration[] = [
     name: "get_gst_returns",
     description:
       "GSTR-1 (sales) vs GSTR-3B (tax settled + ITC claimed) vs GSTR-2B (purchases) for the year, plus mismatches. " +
-      "Use for 'gstr1', 'what I sold', 'my sales', 'does my 1 match my 3b', 'returns', 'filed'.",
+      "Use for 'gstr1', 'what I sold', 'my sales', 'does my 1 match my 3b', 'returns', 'filed'. " +
+      "totals.filedGapRecoverable is the FILED-3B gap only — for the full 'recoverable now' use get_unclaimed_itc.",
     parameters: { type: Type.OBJECT, properties: {} },
   },
   {

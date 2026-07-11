@@ -13,6 +13,7 @@ import { createServerClient } from "@/lib/supabase/server"
 import { getCreditData, type CreditInvoice, type ImsStatus } from "@/lib/gst/invoices"
 import { matchInvoiceAI, normGstin, type AiMatchCandidate } from "@/lib/gemini"
 import { windowPeriods } from "@/lib/gst/window"
+import { is164Expired } from "@/lib/gst/fy"
 
 // ── normalization ─────────────────────────────────────────────────────
 function normInum(s: string | null | undefined): string {
@@ -586,19 +587,9 @@ export async function reconcileByGstin(gstin: string): Promise<ReconcileResult> 
 
 // ── Dashboard read ────────────────────────────────────────────────────
 
-/** True once the Section 16(4) claim window for a bill's invoice date has passed
- *  (30 Nov, EOD IST, of the FY following the bill's FY). Credit that missed this
- *  deadline is legally forfeit — it must NOT be shown as "at risk, recoverable by
- *  nudging the vendor". Shared by getReconciliation and getVendors. */
-export function is164Expired(invoiceDate: string | null | undefined, now: Date = new Date()): boolean {
-  if (!invoiceDate) return false
-  const m = /^(\d{4})-(\d{2})/.exec(invoiceDate)
-  if (!m) return false
-  const yyyy = Number(m[1]), mm = Number(m[2])
-  const fyStartYear = mm >= 4 ? yyyy : yyyy - 1
-  const deadline = Date.UTC(fyStartYear + 1, 10, 30, 18, 29, 59) // 30 Nov, EOD IST
-  return now.getTime() > deadline
-}
+// Canonical 16(4) math lives in lib/gst/fy.ts; re-exported here so existing
+// importers (vendors.ts) keep working without churn.
+export { is164Expired } from "@/lib/gst/fy"
 
 export interface ReconSide {
   name: string | null
@@ -665,7 +656,7 @@ export async function getReconciliation(userId: string): Promise<ReconView> {
   // filter excludes the parent, so we filter those rows out below.
   const { data } = await supabase
     .from("reconciliation_results")
-    .select("id, gstin, state, tier, match_source, matched_period, matched_supplier_gstin, matched_supplier_name, matched_inum, matched_date, matched_taxable, matched_tax, tax_amount, ai_reasoning, updated_at, bill_id, bill:document_extractions(vendor_name, vendor_gstin, invoice_number, invoice_date, taxable_amount, cgst_amount, sgst_amount, igst_amount, cess_amount, itc_blocked, documents!inner(deleted_at))")
+    .select("id, gstin, state, tier, match_source, matched_period, matched_supplier_gstin, matched_supplier_name, matched_inum, matched_date, matched_taxable, matched_tax, tax_amount, ai_reasoning, updated_at, bill_id, bill:document_extractions(vendor_name, vendor_gstin, invoice_number, invoice_date, taxable_amount, cgst_amount, sgst_amount, igst_amount, cess_amount, itc_blocked, itc_scenario, documents!inner(deleted_at))")
     .eq("user_id", userId)
 
   // Drop any already-persisted findings whose portal match is OUT of the rolling
@@ -690,7 +681,7 @@ export async function getReconciliation(userId: string): Promise<ReconView> {
     return true
   })
   const now = new Date()
-  const findings: (ReconFinding & { _state: ReconState; _blocked: boolean; _expired: boolean })[] = rows.map((r: Record<string, any>) => {
+  const findings: (ReconFinding & { _state: ReconState; _blocked: boolean; _expired: boolean; _rcm: boolean })[] = rows.map((r: Record<string, any>) => {
     const b = Array.isArray(r.bill) ? r.bill[0] : r.bill
     const billSide: ReconSide | null = b ? {
       name: b.vendor_name ?? null, gstin: b.vendor_gstin ?? null,
@@ -729,6 +720,7 @@ export async function getReconciliation(userId: string): Promise<ReconView> {
       aiReasoning: r.ai_reasoning ?? null,
       _blocked: !!b?.itc_blocked,
       _expired: is164Expired(b?.invoice_date, now),
+      _rcm: b?.itc_scenario === "reverse_charge",
     }
   })
 
@@ -736,15 +728,13 @@ export async function getReconciliation(userId: string): Promise<ReconView> {
   const atRiskArr: ReconFinding[] = [], reviewArr: ReconFinding[] = [], attentionArr: ReconFinding[] = [], unbookedArr: ReconFinding[] = [], duplicatesArr: ReconFinding[] = []
   for (const f of findings) {
     if (MATCHED.has(f._state)) matched++
-    // A 17(5)-blocked bill the vendor never filed is NOT recoverable-by-chasing
-    // money — its credit is legally unclaimable even if they file. Keep it out of
-    // the at-risk headline (vendors.totals.atRiskTax already excludes it; this
-    // makes the recon summary and unclaimed's C bucket agree) and show it under
-    // needs-attention instead.
-    // 17(5)-blocked (unclaimable by law) OR 16(4)-expired (deadline passed, credit
-    // forfeit) missing_in_2b bills are NOT recoverable by chasing the vendor — keep
-    // them out of the at-risk headline and show them under needs-attention instead.
-    else if (f._state === "missing_in_2b" && (f._blocked || f._expired)) { attention++; attentionArr.push(f) }
+    // CANONICAL at-risk rule (must stay byte-identical with getVendors):
+    //   at-risk = missing_in_2b AND NOT (17(5)-blocked OR 16(4)-expired OR reverse-charge).
+    // Blocked → legally unclaimable even if the vendor files. Expired → forfeit.
+    // Reverse charge → YOU pay the tax and claim it via your own 3B; the vendor's
+    // filing doesn't gate it, so chasing them is wrong advice. All three go to
+    // needs-attention, keeping recon.summary.atRiskTax === vendors.totals.atRiskTax.
+    else if (f._state === "missing_in_2b" && (f._blocked || f._expired || f._rcm)) { attention++; attentionArr.push(f) }
     else if (f._state === "missing_in_2b") { atRiskN++; atRiskTax += f.taxAmount; atRiskArr.push(f) }
     else if (f._state === "needs_review") { review++; reviewArr.push(f) }
     else if (f._state === "duplicate") { dupes++; duplicatesArr.push(f) }

@@ -209,11 +209,15 @@ export default function CreditDashboard({ data, history, gstin, demo = false }: 
                   </span>
                   <div>
                     <h2 className="text-sm font-semibold uppercase tracking-wide text-emerald-700">Claimable input credit</h2>
+                    {/* SAME source + window as the tables below (getCreditData, last 12
+                        months) — the hero previously read the 20-month 16(4) rollup
+                        while its own caption described the 12-month figure, so the
+                        headline never tallied with the invoices it sat above. */}
                     <p className="mt-1 text-3xl font-semibold tracking-tight text-gray-900 tabular-nums sm:text-4xl">
-                      <CountUp value={history.totals.claimable} />
+                      <CountUp value={kpis.totalItc} />
                     </p>
                     <p className="mt-2 max-w-xl text-sm leading-relaxed text-gray-600">
-                      Available across {kpis.invoiceCount} invoices over {kpis.months} months of GSTR-2B.
+                      Available across {kpis.invoiceCount} invoices over the last {kpis.months} months of GSTR-2B.
                     </p>
                   </div>
                 </div>
@@ -243,11 +247,14 @@ export default function CreditDashboard({ data, history, gstin, demo = false }: 
             )
           })()}
 
-          {/* Pillars — Claimed vs At risk vs Lost (Claimable is the hero above) */}
+          {/* Pillars — Claimed vs At risk vs Lost. These stay on the 16(4) window
+              (history, up to 20 months — every period still legally open), which is
+              WIDER than the hero's 12 months by design: the law keeps old periods
+              claimable longer than the browsing window. Captions say so. */}
           <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 mb-4">
             {([
-              { label: "Claimed", value: inrCompact(history.totals.claimed), sub: "filed in GSTR-3B", icon: CheckCircle2, tone: "emerald" as const, d: 180 },
-              { label: "At risk", value: inrCompact(history.totals.atRisk), sub: "unclaimed, still in time", icon: AlertTriangle, tone: "amber" as const, d: 240 },
+              { label: "Claimed", value: inrCompact(history.totals.claimed), sub: "filed in GSTR-3B · 16(4) window", icon: CheckCircle2, tone: "emerald" as const, d: 180 },
+              { label: "At risk", value: `${history.approx ? "≈" : ""}${inrCompact(history.totals.atRisk)}`, sub: history.approx ? "unclaimed, still in time · estimate" : "unclaimed, still in time", icon: AlertTriangle, tone: "amber" as const, d: 240 },
               { label: "Lost", value: inrCompact(history.totals.lost), sub: "deadline passed", icon: ShieldAlert, tone: "gray" as const, d: 300 },
             ]).map((s) => (
               <Reveal key={s.label} delay={s.d}>

@@ -39,6 +39,11 @@ export interface UnclaimedItc {
   atRisk: UnclaimedBucket | null
   lost: number
   asOf: string | null
+  /** True when bucket A (and so totalClaimable) is an ESTIMATE — inherited from
+   *  credit-history: for filed months the claimed side is the full 3B Table-4 net
+   *  (incl. imports/ISD/RCM), so the gap is approximate. Consumers must label the
+   *  figure "≈ / estimate", not exact. */
+  approx: boolean
 }
 
 export async function getUnclaimedItc(userId: string): Promise<UnclaimedItc> {
@@ -101,5 +106,6 @@ export async function getUnclaimedItc(userId: string): Promise<UnclaimedItc> {
     atRisk,
     lost: r2(history.totals.lost),
     asOf: history.lastSynced,
+    approx: history.approx,
   }
 }

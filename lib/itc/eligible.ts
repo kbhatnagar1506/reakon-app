@@ -20,6 +20,7 @@ import { createServerClient } from "@/lib/supabase/server"
 import { getItcOverview } from "@/lib/gst/overview"
 import { current2aPeriods } from "@/lib/gst/sync2a"
 import { getImsInbox } from "@/lib/gst/ims"
+import { get180DayWatch } from "@/lib/gst/reversal"
 import { windowPeriods } from "@/lib/gst/window"
 
 function r2(n: number): number {
@@ -39,10 +40,17 @@ export interface EligibleClaimable {
   locked: { available: number; from2b: number; from2aFallback: number }
   /** Current open month — derived from live 2A, less IMS rejections (no 2B yet). */
   current: { source2a: number; imsRejected: number; net: number; period: string | null }
-  /** What was taken OUT of the gross figure, with reasons. */
+  /** What was taken OUT of the gross figure, with reasons. `reversal180` stays 0
+   *  until payment tracking lands (Phase 2) — nothing is deducted yet. */
   reductions: { blockedInPortal: number; blockedCount: number; reversal180: number }
   /** In your 2B but no bill captured by us — kept claimable (visibility gap), flagged. */
-  flagged: { unbookedInWindow: number }
+  flagged: {
+    unbookedInWindow: number
+    /** INFORMATIONAL: ITC on bills near/past their 180-day payment deadline (the
+     *  reversal watch). NOT yet deducted from `eligible` — copy must say "not yet
+     *  deducted" so the headline and the deadlines page tell one story. */
+    reversal180AtRisk: number
+  }
 }
 
 /** GST on 17(5)-blocked bills that have a real portal match (so they sit in your 2B). */
@@ -106,12 +114,13 @@ export async function getEligibleClaimable(userId: string): Promise<EligibleClai
   // open month and as a fallback for completed months whose 2B hasn't generated.
   const twoaPeriods = curPeriod ? [...win, curPeriod] : win
 
-  const [overview, ims, blocked, unbooked, { data: twoaRows }] = await Promise.all([
+  const [overview, ims, blocked, unbooked, { data: twoaRows }, reversalWatch] = await Promise.all([
     getItcOverview(userId),
     getImsInbox(userId).catch(() => null),
     blockedInPortal(supabase, userId, blockedPeriods),
     unbookedInWindow(supabase, userId, win),
     supabase.from("gstr2a_snapshots").select("retperiod, total_tax").eq("user_id", userId).in("retperiod", twoaPeriods),
+    get180DayWatch(userId).catch(() => null),
   ])
 
   const twoaByPeriod = new Map<string, number>()
@@ -156,6 +165,9 @@ export async function getEligibleClaimable(userId: string): Promise<EligibleClai
     locked: { available: lockedAvailable, from2b, from2aFallback },
     current: { source2a, imsRejected, net: currentNet, period: curPeriod },
     reductions: { blockedInPortal: blocked.tax, blockedCount: blocked.count, reversal180: 0 },
-    flagged: { unbookedInWindow: unbooked },
+    flagged: {
+      unbookedInWindow: unbooked,
+      reversal180AtRisk: r2(reversalWatch?.totalAtRisk ?? 0),
+    },
   }
 }

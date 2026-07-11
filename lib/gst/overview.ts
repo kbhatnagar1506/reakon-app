@@ -21,7 +21,10 @@ export interface ItcOverview {
   periods: PeriodOverview[]   // newest first
   totals: {
     months: number
-    suppliers: number          // distinct count across periods is not computed; this is summed
+    /** Σ per-period supplier_count — a supplier active in 3 months counts 3 times.
+     *  Named to say so. For DISTINCT suppliers use getCreditData().kpis.supplierCount
+     *  (across 2B invoices) or getVendors().totals.vendors (recon activity). */
+    supplierMonths: number
     docs: number
     taxable: number
     itcAvailable: number
@@ -74,14 +77,14 @@ export const getItcOverview = cache(async (userId: string): Promise<ItcOverview>
 
   const totals = periods.reduce(
     (acc, p) => {
-      acc.suppliers += p.supplierCount
+      acc.supplierMonths += p.supplierCount
       acc.docs += p.totalDocs
       acc.taxable += p.totalTaxable
       acc.itcAvailable += p.itcAvailable
       acc.itcUnavailable += p.itcUnavailable
       return acc
     },
-    { months: periods.length, suppliers: 0, docs: 0, taxable: 0, itcAvailable: 0, itcUnavailable: 0 },
+    { months: periods.length, supplierMonths: 0, docs: 0, taxable: 0, itcAvailable: 0, itcUnavailable: 0 },
   )
 
   return { periods, totals, latestPeriod: periods[0]?.rtnprd ?? null }

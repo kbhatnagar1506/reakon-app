@@ -91,11 +91,12 @@ export default function GstView({ returns, gstin, legalName, demo = false, demoI
   const [invoicesPeriod, setInvoicesPeriod] = useState<string | null>(null)
   const openMonth = months.find((m) => m.period === invoicesPeriod) ?? null
 
-  // The money line: genuinely-recoverable ITC — per-period max(0, 2B available −
-  // 3B claimed), counting ONLY periods with a FILED 3B whose Section 16(4) deadline
-  // hasn't passed (computed in returns.ts). This is NOT the raw itcAvailable −
-  // itcClaimed gap, which would inflate the figure with not-yet-filed periods.
-  const recoverable = Math.max(0, returns.totals.recoverable)
+  // The money line: the FILED-3B gap — per-period max(0, 2B available − 3B claimed),
+  // counting ONLY periods with a FILED 3B whose Section 16(4) deadline hasn't passed
+  // (computed in returns.ts). A subset of the Overview's "Recoverable now", scoped to
+  // filed months — NOT the raw itcAvailable − itcClaimed gap, which would inflate the
+  // figure with not-yet-filed periods.
+  const recoverable = Math.max(0, returns.totals.filedGapRecoverable)
   const showGap = recoverable > 1000  // ignore rounding-level gaps; emphasize only when material
 
   // Chart: sales (output) vs credit available, per month, oldest→newest.

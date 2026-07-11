@@ -12,27 +12,12 @@
 import { createServerClient } from "@/lib/supabase/server"
 import { periodLabel } from "@/lib/gst/overview"
 import { windowPeriods } from "@/lib/gst/window"
+import { fiscalYear, deadline164 } from "@/lib/gst/fy"
 import { getPeriod2bInvoices, type CreditInvoice } from "@/lib/gst/invoices"
-
-/** Indian FY for an MMYYYY period (Apr–Mar). "012026" → "2025-26". */
-function fiscalYear(period: string): string {
-  const mm = Number(period.slice(0, 2))
-  const yyyy = Number(period.slice(2))
-  const startYear = mm >= 4 ? yyyy : yyyy - 1
-  return `${startYear}-${String(startYear + 1).slice(2)}`
-}
 
 function periodKey(p: string): number { return Number(p.slice(2) + p.slice(0, 2)) }
 function r2(n: number): number { return Math.round(n * 100) / 100 }
 const RECON_TOLERANCE = 1 // ₹ — within a rupee is a match (rounding noise)
-
-/** Section 16(4) deadline: 30 November of the FY following the one the period falls in. */
-function deadlineFor(period: string): Date {
-  const mm = Number(period.slice(0, 2))
-  const yyyy = Number(period.slice(2))
-  const startYear = mm >= 4 ? yyyy : yyyy - 1
-  return new Date(Date.UTC(startYear + 1, 10, 30)) // month 10 = November (0-based)
-}
 
 export interface GstSales {
   taxable: number      // GSTR-1 outward taxable value
@@ -75,12 +60,13 @@ export interface GstReturnsTotals {
   outputTax: number        // 12-mo sum of output tax
   itcAvailable: number     // 12-mo sum of 2B ITC available
   itcClaimed: number       // 12-mo sum of 3B claimed ITC
-  // Genuinely-recoverable ITC: per-period max(0, 2B available − 3B claimed),
-  // counting ONLY periods whose GSTR-3B is FILED and whose Section 16(4) deadline
-  // hasn't passed. This is the honest "still on the table" figure — NOT the raw
-  // itcAvailable − itcClaimed gap, which conflates not-yet-filed periods and
-  // already-forfeited credit with truly claimable credit.
-  recoverable: number
+  // The FILED-3B gap: per-period max(0, 2B available − 3B claimed), counting ONLY
+  // periods whose GSTR-3B is FILED and whose Section 16(4) deadline hasn't passed.
+  // Named to say what it is — this is a SUBSET of the canonical "Recoverable now"
+  // (getUnclaimedItc().totalClaimable), which also counts pending-3B months and
+  // IMS past-cutoff credit. The two are different business questions; do not
+  // present this one as "recoverable" without the filed-only qualifier.
+  filedGapRecoverable: number
 }
 
 export interface GstReturns {
@@ -326,7 +312,7 @@ export async function getGstReturns(userId: string): Promise<GstReturns> {
         recon = { comparable: true, taxableDiff: diff, match: Math.abs(diff) <= RECON_TOLERANCE }
       }
 
-      return { period, label: periodLabel(period), fy: fiscalYear(period), sales, return3b, purchases, recon }
+      return { period, label: periodLabel(period), fy: fiscalYear(period).fy, sales, return3b, purchases, recon }
     })
     .sort((a, b) => periodKey(b.period) - periodKey(a.period))
 
@@ -337,15 +323,16 @@ export async function getGstReturns(userId: string): Promise<GstReturns> {
       acc.outputTax = r2(acc.outputTax + (m.sales?.tax ?? 0))
       acc.itcAvailable = r2(acc.itcAvailable + (m.purchases?.itcAvailable ?? 0))
       acc.itcClaimed = r2(acc.itcClaimed + (m.return3b?.claimedItc ?? 0))
-      // Recoverable: only periods with a FILED 3B and an un-passed 16(4) deadline.
-      // (Periods are already in-window from the query filter above.)
-      if (m.return3b?.filed && nowMs <= deadlineFor(m.period).getTime()) {
+      // Filed-gap: only periods with a FILED 3B and an un-passed 16(4) deadline.
+      // deadline164 is EOD-IST — the same instant every other view uses (this used
+      // to be plain UTC midnight here, flipping ~18.5h earlier than the rest).
+      if (m.return3b?.filed && nowMs <= deadline164(m.period).getTime()) {
         const gap = (m.purchases?.itcAvailable ?? 0) - (m.return3b.claimedItc ?? 0)
-        if (gap > 0) acc.recoverable = r2(acc.recoverable + gap)
+        if (gap > 0) acc.filedGapRecoverable = r2(acc.filedGapRecoverable + gap)
       }
       return acc
     },
-    { salesTaxable: 0, outputTax: 0, itcAvailable: 0, itcClaimed: 0, recoverable: 0 },
+    { salesTaxable: 0, outputTax: 0, itcAvailable: 0, itcClaimed: 0, filedGapRecoverable: 0 },
   )
 
   const filingsComplete = months.filter((m) => m.sales?.filed && m.return3b?.filed).length

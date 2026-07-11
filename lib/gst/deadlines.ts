@@ -18,6 +18,7 @@ import { getFilingStatus } from "@/lib/gst/periods"
 import { getImsInbox, actionableImsItems } from "@/lib/gst/ims"
 import { getCreditHistory } from "@/lib/gst/credit-history"
 import { get180DayWatch } from "@/lib/gst/reversal"
+import { periodLabel } from "@/lib/gst/overview"
 import { istDaysUntil } from "@/lib/ist"
 
 export type DeadlineKind = "gstr1" | "gstr3b" | "ims" | "itc_164" | "reversal_180"
@@ -56,15 +57,7 @@ const FILING_DUE_DAY = { gstr1: 11, gstr3b: 20, ims: 14 } as const
 const DUE_SOON_DAYS = 7
 const UPCOMING_DAYS = 30
 
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-
 function r0(n: number | null | undefined): number { return Math.round(Number(n) || 0) }
-
-/** "May 2026" from MMYYYY. */
-function periodLabel(p: string): string {
-  if (!/^\d{6}$/.test(p)) return p
-  return `${MONTHS[Number(p.slice(0, 2)) - 1] ?? "?"} ${p.slice(2)}`
-}
 
 /** A due date = `day` of the month AFTER the given MMYYYY period, at EOD IST. */
 function dueDateForPeriod(period: string, day: number): Date | null {

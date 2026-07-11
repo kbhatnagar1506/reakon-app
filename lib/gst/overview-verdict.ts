@@ -26,6 +26,7 @@ import { getUnclaimedItc } from "@/lib/gst/unclaimed"
 import { getItcOverview, periodLabel } from "@/lib/gst/overview"
 import { getUserDocuments } from "@/lib/documents"
 import { getReconciliation } from "@/lib/gst/reconcile"
+import { nov30EodIst } from "@/lib/gst/fy"
 import { inr } from "@/lib/format"
 import { fmtIstDate, istDaysUntil } from "@/lib/ist"
 
@@ -71,6 +72,9 @@ export interface OverviewVerdict {
   needsYouCount: number
   /** unclaimed.totalClaimable (A + B). */
   recoverableNow: number
+  /** True when recoverableNow is an estimate (credit-history's approx flag — the
+   *  claimed side of filed months is the full 3B Table-4 net). Label with "≈". */
+  recoverableIsEstimate: boolean
   /** Vendor-unfiled at risk — shown separately, NOT in recoverableNow. */
   atRiskOutside: number
   /** Top at-risk vendor name (for the at-risk card + recoverable line). */
@@ -103,12 +107,11 @@ export interface OverviewVerdict {
  *  credit-history's deadlineFor). */
 function next164Deadline(now: Date): { fy: string; iso: string } {
   const y = now.getUTCFullYear()
-  const thisNov30Eod = Date.UTC(y, 10, 30, 18, 29, 59)
-  const deadlineYear = now.getTime() <= thisNov30Eod ? y : y + 1
+  const deadlineYear = now.getTime() <= nov30EodIst(y).getTime() ? y : y + 1
   const fyStart = deadlineYear - 1
   return {
     fy: `${fyStart}-${String(fyStart + 1).slice(2)}`,
-    iso: new Date(Date.UTC(deadlineYear, 10, 30, 18, 29, 59)).toISOString(),
+    iso: nov30EodIst(deadlineYear).toISOString(),
   }
 }
 
@@ -148,9 +151,11 @@ export async function getOverviewVerdict(userId: string): Promise<OverviewVerdic
   // ── Watching caption ──
   const latestPeriod = itcOverview?.latestPeriod ?? eligible?.current.period ?? null
   const latestPeriodLabel = latestPeriod ? periodLabel(latestPeriod) : null
-  // Distinct vendors across the window (vendors.totals.vendors), NOT the per-period
-  // supplier_count summed across months (which double-counts a supplier each month).
-  const suppliers = vendors?.totals.vendors ?? itcOverview?.totals.suppliers ?? 0
+  // Distinct vendors across the window (vendors.totals.vendors) — the ONLY supplier
+  // count shown here. No fallback to itcOverview.totals.supplierMonths: that figure
+  // sums per-month counts (a supplier active 3 months counts 3×), and showing it as
+  // "suppliers" was exactly the double-count defect this replaces. 0 is honest.
+  const suppliers = vendors?.totals.vendors ?? 0
   // Max fetched_at across the period snapshots, else IMS sync time, else null.
   const updatedAt =
     (itcOverview?.periods ?? []).reduce<string | null>(
@@ -176,7 +181,11 @@ export async function getOverviewVerdict(userId: string): Promise<OverviewVerdic
 
   // ── Recoverable / at-risk-outside ──
   const recoverableNow = r2(unclaimed?.totalClaimable ?? 0)
-  const atRiskOutside = r2(unclaimed?.atRisk?.amount ?? vendors?.totals.atRiskTax ?? 0)
+  // At-risk (vendor hasn't filed) — vendors.totals.atRiskTax is the canonical figure;
+  // recon.summary.atRiskTax is the fallback. Both MUST implement the same rule
+  // (missing_in_2b minus blocked/expired/RCM — see getReconciliation), so the card
+  // amount and this hero line can never disagree.
+  const atRiskOutside = r2(vendors?.totals.atRiskTax ?? unclaimed?.atRisk?.amount ?? 0)
 
   // ── Recon review / duplicates (gray cards) ──
   const reconReview = recon?.summary.review ?? 0
@@ -329,6 +338,7 @@ export async function getOverviewVerdict(userId: string): Promise<OverviewVerdic
     needsYou,
     needsYouCount: needsYou.length,
     recoverableNow,
+    recoverableIsEstimate: unclaimed?.approx ?? false,
     atRiskOutside,
     topVendorName,
     nearestDeadline,

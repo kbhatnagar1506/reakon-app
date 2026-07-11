@@ -7,13 +7,12 @@
 import { createServerClient } from "@/lib/supabase/server"
 import { normGstin } from "@/lib/gemini"
 import { windowPeriods } from "@/lib/gst/window"
+import { periodLabel } from "@/lib/gst/overview"
 import { is164Expired } from "@/lib/gst/reconcile"
 
 function r2(n: number): number {
   return Math.round(n * 100) / 100
 }
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
 /** Sortable numeric key from an invoice/portal date (YYYY-MM-DD or DD-MM-YYYY). */
 function dateKey(d?: string | null): number {
@@ -25,10 +24,9 @@ function dateKey(d?: string | null): number {
   return 0
 }
 
-/** "032026" → "Mar 2026". */
-function periodLabel(p?: string | null): string | null {
-  if (!p || !/^\d{6}$/.test(p)) return null
-  return `${MONTHS[Number(p.slice(0, 2)) - 1] ?? "?"} ${p.slice(2)}`
+/** Canonical "032026" → "Mar 2026" (lib/gst/overview), null-tolerant for this file. */
+function periodLabelOrNull(p?: string | null): string | null {
+  return p && /^\d{6}$/.test(p) ? periodLabel(p) : null
 }
 
 export type VendorStatus = "at_risk" | "blocked" | "unbooked_only" | "ok"
@@ -138,7 +136,7 @@ export async function getVendors(userId: string): Promise<VendorsView> {
     const tax = Number(r.tax_amount) || 0
     const date = (bill?.invoice_date as string) ?? (r.matched_date as string) ?? null
     const k = dateKey(date) || (r.matched_period ? Number((r.matched_period as string).slice(2) + (r.matched_period as string).slice(0, 2)) * 100 : 0)
-    const label = date ?? periodLabel(r.matched_period as string)
+    const label = date ?? periodLabelOrNull(r.matched_period as string)
     const invNo = (bill?.invoice_number as string) ?? (r.matched_inum as string) ?? null
 
     let v = byVendor.get(key)

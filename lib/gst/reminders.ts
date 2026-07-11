@@ -14,6 +14,7 @@
 import { createServerClient } from "@/lib/supabase/server"
 import { getDeadlines, type DeadlineItem } from "@/lib/gst/deadlines"
 import { sendMessage, sendDeadlineReminder, sendDeadlineDigestTemplate } from "@/lib/whatsapp"
+import { periodLabel as canonicalPeriodLabel } from "@/lib/gst/overview"
 import { fmtIstDate } from "@/lib/ist"
 import { inr } from "@/lib/format"
 
@@ -32,11 +33,9 @@ async function isInSessionWindow(userId: string): Promise<boolean> {
   return (count ?? 0) > 0
 }
 
-/** "May 2026" from MMYYYY. */
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+/** Canonical "May 2026" from MMYYYY (lib/gst/overview), null-tolerant for this file. */
 function periodLabel(p: string | null): string {
-  if (!p || !/^\d{6}$/.test(p)) return p ?? ""
-  return `${MONTHS[Number(p.slice(0, 2)) - 1] ?? "?"} ${p.slice(2)}`
+  return p ? canonicalPeriodLabel(p) : ""
 }
 
 /** A noun-phrase subject that fits the template's "{{1}} is due {{2}}." scaffold. */

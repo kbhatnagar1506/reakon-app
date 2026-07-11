@@ -12,6 +12,7 @@
 import { createServerClient } from "@/lib/supabase/server"
 import { periodLabel } from "@/lib/gst/overview"
 import { windowPeriods } from "@/lib/gst/window"
+import { fiscalYear, deadline164 } from "@/lib/gst/fy"
 
 export interface CreditMonth {
   period: string            // MMYYYY
@@ -50,23 +51,6 @@ export interface CreditHistory {
 
 function r2(n: number): number { return Math.round(n * 100) / 100 }
 function periodKey(p: string): number { return Number(p.slice(2) + p.slice(0, 2)) }
-
-/** Indian FY for an MMYYYY period: Apr–Mar. "012026" → "2025-26". */
-function fiscalYear(period: string): { fy: string; endYear: number } {
-  const mm = Number(period.slice(0, 2))
-  const yyyy = Number(period.slice(2))
-  const startYear = mm >= 4 ? yyyy : yyyy - 1
-  return { fy: `${startYear}-${String(startYear + 1).slice(2)}`, endYear: startYear + 1 }
-}
-
-/** Section 16(4) deadline: 30 November of the FY following the one the period falls
- *  in — INCLUSIVE of the 30th. Materialized as 23:59:59 IST on Nov 30 (18:29:59 UTC):
- *  a plain Nov-30-00:00-UTC would flip everything to "lost / passed" at 05:30 IST on
- *  the deadline MORNING, while the taxpayer legally has the whole day to file. */
-function deadlineFor(period: string): Date {
-  const { endYear } = fiscalYear(period)
-  return new Date(Date.UTC(endYear, 10, 30, 18, 29, 59)) // month 10 = November (0-based)
-}
 
 export async function getCreditHistory(userId: string, now: Date = new Date()): Promise<CreditHistory> {
   const supabase = createServerClient()
@@ -108,7 +92,7 @@ export async function getCreditHistory(userId: string, now: Date = new Date()): 
     // was 0, so a user with a 3B backlog saw "Recoverable now: ₹0" while lakhs of
     // generated-2B credit sat unclaimed.
     const gap = claimed === null ? Math.max(0, r2(claimable)) : (variance! > 0 ? variance! : 0)
-    const deadline = deadlineFor(period)
+    const deadline = deadline164(period)
     const deadlinePassed = now.getTime() > deadline.getTime()
 
     return {

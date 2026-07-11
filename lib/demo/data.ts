@@ -259,7 +259,7 @@ export const demoReturns: GstReturns = {
     itcClaimed: r2(RAW.reduce((s, m) => s + m.claimed, 0)),
     // Per-period max(0, 2B available − 3B claimed) for FILED 3B periods within 16(4):
     // only Mar (₹29,600) and Feb (₹25,800) are underclaimed → ₹55,400.
-    recoverable: r2(RAW.reduce((s, m) => s + (m.b3Filed ? Math.max(0, m.itcAvail - m.claimed) : 0), 0)),
+    filedGapRecoverable: r2(RAW.reduce((s, m) => s + (m.b3Filed ? Math.max(0, m.itcAvail - m.claimed) : 0), 0)),
   },
   latest: gstMonths[0],
   filingsComplete: gstMonths.filter((m) => m.sales?.filed && m.return3b?.filed).length,
@@ -679,6 +679,8 @@ export const demoUnclaimed: UnclaimedItc = (() => {
     },
     lost: demoCreditHistory.totals.lost,
     asOf: DEMO_SYNCED,
+    // Demo months include filed 3Bs, so mirror the real read's estimate flag.
+    approx: true,
   }
 })()
 
@@ -772,6 +774,7 @@ export const demoOverviewVerdict: OverviewVerdict = {
   ],
   needsYouCount: 2,
   recoverableNow: DEMO_RECOVERABLE,
+  recoverableIsEstimate: true,
   atRiskOutside: DEMO_AT_RISK,
   topVendorName: "Berger Logistics",
   nearestDeadline: { label: "30 Nov 2026", daysLeft: 153 },

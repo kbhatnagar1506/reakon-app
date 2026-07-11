@@ -47,6 +47,9 @@ export const toolImpls: Record<string, Impl> = {
         needsYouCount: v.needsYouCount,
         needsYou: (v.needsYou ?? []).slice(0, 4).map((c) => ({ title: c.title, detail: c.body })),
         recoverableNow: r0(v.recoverableNow),
+        // When true, say "≈" / "about" when quoting recoverableNow — the claimed side
+        // of filed months is the full 3B Table-4 net, so the gap is an estimate.
+        recoverableIsEstimate: v.recoverableIsEstimate,
         atRiskOutside: r0(v.atRiskOutside),
         topVendor: v.topVendorName ?? null,
         nearestDeadline: v.nearestDeadline ?? null,
@@ -75,10 +78,16 @@ export const toolImpls: Record<string, Impl> = {
     const s = await monthlySnapshot(userId)
     return {
       output: {
-        bills: s.bills,
-        claimable: { total: r0(s.claimable.total), count: s.claimable.count },
-        blocked: { total: r0(s.blocked.total), count: s.blocked.count },
-        flaggedGstinIssues: s.flagged,
+        // BOOKS-SIDE figures from bills the user forwarded this month — NOT the
+        // portal 2B. Keyed as forwardedBills so the model never quotes this as
+        // "your claimable ITC" (that's get_claimable_itc).
+        forwardedBills: {
+          bills: s.bills,
+          claimable: { total: r0(s.claimable.total), count: s.claimable.count },
+          blocked: { total: r0(s.blocked.total), count: s.blocked.count },
+          flaggedGstinIssues: s.flagged,
+        },
+        note: "books-side (from forwarded bills), not the portal 2B figure",
       },
     }
   },
@@ -106,7 +115,9 @@ export const toolImpls: Record<string, Impl> = {
           outputTax: r0(g.totals?.outputTax),
           itcAvailable: r0(g.totals?.itcAvailable),
           itcClaimed: r0(g.totals?.itcClaimed),
-          recoverable: r0(g.totals?.recoverable),
+          // Filed-3B gap only — a SUBSET of "recoverable now" (get_unclaimed_itc);
+          // keyed to say so, so the model never quotes it as the recoverable total.
+          filedGapRecoverable: r0(g.totals?.filedGapRecoverable),
         },
         filingsComplete: g.filingsComplete,
         filingsTracked: g.filingsTracked,
@@ -199,6 +210,8 @@ export const toolImpls: Record<string, Impl> = {
     return {
       output: {
         totalClaimable: r0(u.totalClaimable),
+        // When true, quote totalClaimable as "≈ / about" (filed-month gap is an estimate).
+        isEstimate: u.approx,
         buckets: (u.buckets ?? []).map((b) => ({ label: b.label, amount: r0(b.amount) })),
         atRisk: u.atRisk ? r0(u.atRisk.amount) : null,
         lost: r0(u.lost),
