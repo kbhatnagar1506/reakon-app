@@ -3,9 +3,9 @@
 import { useState } from "react"
 import { useRouter } from "next/navigation"
 import {
-  RefreshCw, Loader2, ShieldCheck, AlertTriangle, HelpCircle, FileWarning, ChevronDown, CopyCheck, Clock, Check, X, Info,
+  RefreshCw, Loader2, ShieldCheck, AlertTriangle, HelpCircle, FileWarning, ChevronDown, CopyCheck, Clock, Check, X, Info, History,
 } from "lucide-react"
-import type { ReconView, ReconFinding, ReconSide, MatchSignals } from "@/lib/gst/reconcile"
+import type { ReconView, ReconFinding, ReconSide, MatchSignals, ReconRunSummary } from "@/lib/gst/reconcile"
 import { CARD_SHADOW, CountUp, SectionHead, StatTile } from "@/app/dashboard/_components/ui"
 
 function money(n: number | null): string {
@@ -26,10 +26,13 @@ function relativeTime(iso: string): string | null {
   return `${days} day${days === 1 ? "" : "s"} ago`
 }
 
-export default function ReconcileView({ view, demo = false }: { view: ReconView; demo?: boolean }) {
+export default function ReconcileView({ view, demo = false, history = [], changedBillIds = [] }: {
+  view: ReconView; demo?: boolean; history?: ReconRunSummary[]; changedBillIds?: string[]
+}) {
   const router = useRouter()
   const [running, setRunning] = useState(false)
   const [err, setErr] = useState("")
+  const changed = new Set(changedBillIds)
 
   async function rerun() {
     if (demo) return
@@ -179,7 +182,7 @@ export default function ReconcileView({ view, demo = false }: { view: ReconView;
           title="Vendors haven't filed these"
           subtitle={`${money(s.atRiskTax)} of input credit is at risk — chase the vendor or it won't reach your 2B.`}
         >
-          {view.atRisk.map((f, i) => <ExceptionCard key={f.id} f={f} tone="red" i={i} rightEmpty="No matching invoice in your 2B/2A — this vendor hasn't filed it." />)}
+          {view.atRisk.map((f, i) => <ExceptionCard key={f.id} f={f} tone="red" i={i} rightEmpty="No matching invoice in your 2B/2A — this vendor hasn't filed it." changed={!!f.billId && changed.has(f.billId)} />)}
         </Section>
       )}
 
@@ -192,7 +195,7 @@ export default function ReconcileView({ view, demo = false }: { view: ReconView;
           title="Need your eyes"
           subtitle="We couldn't match these with confidence. A quick look settles it."
         >
-          {view.review.map((f, i) => <ExceptionCard key={f.id} f={f} tone="amber" i={i} rightEmpty="No confident match — is this invoice filed under a different number?" showReasoning />)}
+          {view.review.map((f, i) => <ExceptionCard key={f.id} f={f} tone="amber" i={i} rightEmpty="No confident match — is this invoice filed under a different number?" showReasoning changed={!!f.billId && changed.has(f.billId)} />)}
         </Section>
       )}
 
@@ -205,7 +208,7 @@ export default function ReconcileView({ view, demo = false }: { view: ReconView;
           title="Matched — but check these"
           subtitle="We found the invoice, but a detail doesn't line up."
         >
-          {view.attention.map((f, i) => <ExceptionCard key={f.id} f={f} tone="amber" i={i} highlightDiff />)}
+          {view.attention.map((f, i) => <ExceptionCard key={f.id} f={f} tone="amber" i={i} highlightDiff changed={!!f.billId && changed.has(f.billId)} />)}
         </Section>
       )}
 
@@ -214,6 +217,72 @@ export default function ReconcileView({ view, demo = false }: { view: ReconView;
 
       {/* UNBOOKED — 2B has it, we don't have the bill */}
       {view.unbooked.length > 0 && <Unbooked items={view.unbooked} delay={450} />}
+
+      {/* PREVIOUS RUNS — the reconciliation ledger: when, why, and what moved. */}
+      {history.length > 0 && <RunHistory runs={history} delay={510} />}
+    </div>
+  )
+}
+
+/** Human labels for run-count deltas — only states worth narrating. */
+const DELTA_LABEL: Record<string, string> = {
+  matched_exact: "matched", matched_fuzzy: "matched", matched_ai: "matched",
+  missing_in_2b: "at-risk", needs_review: "review", unbooked: "unbooked",
+  value_mismatch: "check", ims_rejected: "check", duplicate: "duplicate",
+}
+function deltaLine(deltas: Record<string, number> | null): string {
+  if (!deltas) return "first recorded run"
+  const agg = new Map<string, number>()
+  for (const [state, d] of Object.entries(deltas)) {
+    const label = DELTA_LABEL[state] ?? state
+    agg.set(label, (agg.get(label) ?? 0) + d)
+  }
+  const parts = [...agg.entries()].filter(([, d]) => d !== 0)
+    .map(([label, d]) => `${d > 0 ? "+" : "−"}${Math.abs(d)} ${label}`)
+  return parts.length ? parts.join(" · ") : "no changes"
+}
+
+const TRIGGER_LABEL: Record<string, string> = {
+  "new bill": "new bill", "2B update": "2B sync", "2A update": "2A sync",
+  manual: "re-run", agent: "WhatsApp", cron: "daily check", upload: "upload", backfill: "history start",
+}
+
+function RunHistory({ runs, delay }: { runs: ReconRunSummary[]; delay?: number }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <div
+      className="reveal mb-7 overflow-hidden rounded-2xl bg-white border border-gray-100"
+      style={{ boxShadow: CARD_SHADOW, animationDelay: `${delay ?? 0}ms` }}
+    >
+      <button onClick={() => setOpen((o) => !o)} className="flex w-full items-center gap-3 px-5 py-4 transition-colors hover:bg-gray-50/60">
+        <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-gray-50 ring-1 ring-gray-100">
+          <History className="h-4 w-4 text-gray-400" />
+        </span>
+        <div className="flex-1 text-left">
+          <p className="text-sm font-semibold text-gray-900">Previous runs</p>
+          <p className="mt-0.5 text-xs text-gray-500">
+            Every reconcile we&apos;ve run — what triggered it and what moved. Last {runs.length} kept.
+          </p>
+        </div>
+        <ChevronDown className={`h-4 w-4 flex-shrink-0 text-gray-400 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
+      </button>
+      {open && (
+        <div className="divide-y divide-gray-50 border-t border-gray-50">
+          {runs.map((r) => (
+            <div key={r.id} className="flex items-center gap-3 px-5 py-3">
+              <div className="min-w-0 flex-1">
+                <p className="text-sm text-gray-700">
+                  {new Date(r.startedAt).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}
+                </p>
+                <p className="mt-0.5 truncate text-xs text-gray-400">{deltaLine(r.deltas)}</p>
+              </div>
+              <span className="flex-shrink-0 rounded-full border border-gray-200 bg-gray-50 px-2 py-0.5 text-[11px] font-medium text-gray-500">
+                {TRIGGER_LABEL[r.trigger] ?? r.trigger}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -248,8 +317,8 @@ function Section({ icon, title, subtitle, count, delay, children }: {
 }
 
 /** One exception, shown as bill ↔ portal side-by-side so the match (or gap) is self-evident. */
-function ExceptionCard({ f, tone, i, rightEmpty, highlightDiff, showReasoning }: {
-  f: ReconFinding; tone: "red" | "amber"; i: number; rightEmpty?: string; highlightDiff?: boolean; showReasoning?: boolean
+function ExceptionCard({ f, tone, i, rightEmpty, highlightDiff, showReasoning, changed }: {
+  f: ReconFinding; tone: "red" | "amber"; i: number; rightEmpty?: string; highlightDiff?: boolean; showReasoning?: boolean; changed?: boolean
 }) {
   const ring = tone === "red" ? "border-red-100" : "border-amber-100"
   const diffs = highlightDiff && f.bill && f.matched ? fieldDiffs(f.bill, f.matched) : new Set<string>()
@@ -264,8 +333,15 @@ function ExceptionCard({ f, tone, i, rightEmpty, highlightDiff, showReasoning }:
       style={{ animationDelay: `${i * 60}ms` }}
     >
       <div className="flex items-center justify-between gap-3 border-b border-gray-50 px-5 py-3">
-        <span className="truncate text-xs font-semibold uppercase tracking-wide text-gray-500">
-          {f.bill?.name ?? f.matched?.name ?? f.bill?.gstin ?? "—"}
+        <span className="flex min-w-0 items-center gap-2">
+          <span className="truncate text-xs font-semibold uppercase tracking-wide text-gray-500">
+            {f.bill?.name ?? f.matched?.name ?? f.bill?.gstin ?? "—"}
+          </span>
+          {changed && (
+            <span className="flex-shrink-0 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-blue-600 ring-1 ring-blue-100" title="This finding changed in the latest reconcile run">
+              changed
+            </span>
+          )}
         </span>
         <span className={`flex-shrink-0 text-sm font-semibold tabular-nums ${tone === "red" ? "text-red-700" : "text-gray-900"}`}>{money(f.taxAmount)}</span>
       </div>

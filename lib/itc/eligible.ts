@@ -63,6 +63,8 @@ async function blockedInPortal(
     .from("reconciliation_results")
     .select("bill_id, matched_period")
     .eq("user_id", userId)
+    // CURRENT run only — results now retain superseded history rows.
+    .eq("is_current", true)
     .in("state", MATCHED_IN_PORTAL)
     .not("bill_id", "is", null)
 
@@ -95,6 +97,8 @@ async function unbookedInWindow(
     .from("reconciliation_results")
     .select("tax_amount, matched_period")
     .eq("user_id", userId)
+    // CURRENT run only — results now retain superseded history rows.
+    .eq("is_current", true)
     .eq("state", "unbooked")
 
   const allow = new Set(periods)

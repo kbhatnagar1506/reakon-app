@@ -113,7 +113,10 @@ export async function getVendors(userId: string): Promise<VendorsView> {
         "state, matched_period, matched_supplier_gstin, matched_supplier_name, matched_inum, matched_date, tax_amount, bill_id, " +
           "bill:document_extractions(vendor_name, vendor_gstin, invoice_number, invoice_date, itc_blocked, itc_scenario, documents!inner(deleted_at))",
       )
-      .eq("user_id", userId),
+      .eq("user_id", userId)
+      // CURRENT run only — reconciliation_results now retains superseded history
+      // rows; without this filter every vendor figure doubles as history accrues.
+      .eq("is_current", true),
     getVendorContactsMap(userId),
   ])
 

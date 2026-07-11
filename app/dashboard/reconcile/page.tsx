@@ -4,7 +4,7 @@ import { cookies } from "next/headers"
 import { Plug } from "lucide-react"
 import { getSession } from "@/lib/session"
 import { getConnectionView } from "@/lib/gst/auth"
-import { getReconciliation } from "@/lib/gst/reconcile"
+import { getReconciliation, getReconHistory, diffRuns } from "@/lib/gst/reconcile"
 import { GradientPanel, Pill, Reveal } from "@/app/dashboard/_components/ui"
 import ReconcileView from "./ReconcileView"
 
@@ -15,14 +15,26 @@ export default async function ReconcilePage() {
   const token = cookieStore.get("reakon_session")?.value!
   const session = await getSession(token)
 
-  // conn + reconciliation in parallel — connected users skip a serial round trip; the
-  // view is discarded when the account isn't active, so the disconnected UI is unchanged.
-  const [conn, viewRaw] = await Promise.all([
+  // conn + reconciliation + run history in parallel — connected users skip a serial
+  // round trip; results are discarded when the account isn't active, so the
+  // disconnected UI is unchanged.
+  const [conn, viewRaw, historyRaw] = await Promise.all([
     getConnectionView(session!.user_id).catch(() => null),
     getReconciliation(session!.user_id).catch(() => null),
+    getReconHistory(session!.user_id, 15).catch(() => []),
   ])
   const gstActive = conn?.status === "active"
   const view = gstActive ? viewRaw : null
+  const history = gstActive ? historyRaw : []
+
+  // "Changed since last run" chips: diff the latest two runs. Cheap (two runs'
+  // rows, set-diff in code) and only when there IS a previous run to compare.
+  let changedBillIds: string[] = []
+  if (view && history.length >= 2) {
+    changedBillIds = await diffRuns(session!.user_id, history[0].id, history[1].id)
+      .then((d) => d.changedBillIds)
+      .catch(() => [])
+  }
 
   if (!gstActive || !view) {
     return (
@@ -52,7 +64,7 @@ export default async function ReconcilePage() {
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl">
-      <ReconcileView view={view} />
+      <ReconcileView view={view} history={history} changedBillIds={changedBillIds} />
     </div>
   )
 }

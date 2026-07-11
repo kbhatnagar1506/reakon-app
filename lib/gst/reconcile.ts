@@ -355,13 +355,17 @@ export interface ReconcileResult {
   skipped?: boolean
 }
 
-// One reconcile per user at a time. The recompute swap (insert-then-delete on a
-// created_at boundary) is NOT safe under concurrency — two interleaved runs both
-// capture the same boundary and both survive the delete, exactly doubling every
-// dashboard number. The daily cron and the WhatsApp agent's refresh:true both hit
-// this path, so concurrent callers JOIN the in-flight run instead of starting a
-// second one. (In-memory: correct for the current single-web-dyno topology; a
-// multi-dyno future needs a DB-level advisory lock.)
+// One reconcile per user at a time — concurrent callers JOIN the in-flight run
+// (the daily cron and the WhatsApp agent's refresh:true both hit this path).
+//
+// MULTI-DYNO CAVEAT (this map is per-process): if a second dyno ever runs a
+// reconcile concurrently for the same user, this mutex does NOT stop it. That is
+// survivable by design: reconcile_record_run does supersede+insert in ONE
+// transaction, so two overlapping runs serialize on the row locks — the worst
+// case is two adjacent runs (the earlier instantly superseded), never duplicated
+// is_current rows and never a currentless state. The mutex exists to avoid the
+// WASTE (up to 120 AI calls per run), not for correctness; a multi-dyno future
+// should add a pg_advisory_xact_lock(user_id) inside the RPC to get both.
 const inflightReconciles = new Map<string, Promise<ReconcileResult>>()
 
 // Reactive-reconcile debounce: a burst of new-data events (bills forwarded, a 2A/2B
@@ -378,7 +382,7 @@ export function scheduleReconcile(userId: string, reason: string): void {
   const t = setTimeout(() => {
     reconcileTimers.delete(userId)
     console.log(`[reconcile] reactive run user=${userId} (${reason})`)
-    reconcileForUser(userId).catch((e) =>
+    reconcileForUser(userId, { trigger: reason }).catch((e) =>
       console.error(`[reconcile] reactive run failed user=${userId}:`, e instanceof Error ? e.message : e))
   }, RECONCILE_DEBOUNCE_MS)
   if (typeof t.unref === "function") t.unref() // don't hold the process open for this
@@ -394,10 +398,13 @@ export function scheduleReconcile(userId: string, reason: string): void {
 const RECONCILE_FRESH_FLOOR_MS = 23 * 60 * 60 * 1000
 
 async function isReconcileFresh(supabase: ReturnType<typeof createServerClient>, userId: string): Promise<boolean> {
+  // The runs ledger is authoritative for "when did we last reconcile" — a run that
+  // produced zero findings still counts (max(created_at) over rows would miss it).
   const { data: last } = await supabase
-    .from("reconciliation_results").select("created_at")
-    .eq("user_id", userId).order("created_at", { ascending: false }).limit(1).maybeSingle()
-  const lastRun = last?.created_at as string | undefined
+    .from("reconciliation_runs").select("finished_at")
+    .eq("user_id", userId).not("finished_at", "is", null)
+    .order("finished_at", { ascending: false }).limit(1).maybeSingle()
+  const lastRun = last?.finished_at as string | undefined
   if (!lastRun) return false // never reconciled → not fresh
   if (Date.now() - new Date(lastRun).getTime() > RECONCILE_FRESH_FLOOR_MS) return false // time floor → run
 
@@ -410,21 +417,23 @@ async function isReconcileFresh(supabase: ReturnType<typeof createServerClient>,
   return (bills.count ?? 0) === 0 && (twob.count ?? 0) === 0 // no new inputs → fresh → skip
 }
 
-export function reconcileForUser(userId: string, opts?: { gated?: boolean }): Promise<ReconcileResult> {
+export function reconcileForUser(userId: string, opts?: { gated?: boolean; trigger?: string }): Promise<ReconcileResult> {
   const existing = inflightReconciles.get(userId)
   if (existing) {
     console.log(`[reconcile] user=${userId} joining in-flight run`)
     return existing
   }
-  const run = reconcileForUserInner(userId, opts?.gated ?? false).finally(() => inflightReconciles.delete(userId))
+  const run = reconcileForUserInner(userId, opts?.gated ?? false, opts?.trigger ?? (opts?.gated ? "cron" : "manual"))
+    .finally(() => inflightReconciles.delete(userId))
   inflightReconciles.set(userId, run)
   return run
 }
 
-async function reconcileForUserInner(userId: string, gated: boolean): Promise<ReconcileResult> {
+async function reconcileForUserInner(userId: string, gated: boolean, trigger: string): Promise<ReconcileResult> {
   const supabase = createServerClient()
   const tag = `[reconcile] user=${userId}`
   const t0 = Date.now()
+  const startedAtIso = new Date(t0).toISOString()
 
   // Freshness gate (daily-cron backstop only): if a recent reactive run already
   // covered every input, skip the whole cascade — zero AI calls. The reactive path
@@ -538,12 +547,13 @@ async function reconcileForUserInner(userId: string, gated: boolean): Promise<Re
     })
   }
 
-  // Persist (recompute model) via the reconcile_replace_findings RPC: it deletes
-  // the prior set and inserts the new set in ONE transaction. A mid-swap failure
-  // rolls back, so the table is never transiently emptied (a silent "all clean")
-  // and never carries prior-run duplicates — replacing the code-only insert-then-
-  // delete swap that leaned on a created_at run boundary. An empty findings list
-  // deletes the prior set and inserts nothing (the old no-findings branch).
+  // Persist via the reconcile_record_run RPC: inserts a reconciliation_runs row,
+  // SUPERSEDES the prior finding set (is_current=false — history is kept, never
+  // deleted), inserts the new set with run_id + is_current=true, and applies
+  // retention (newest 30 runs / 90 days per user), all in ONE transaction. A
+  // mid-swap failure rolls back, so the table is never transiently emptied and
+  // never carries two "current" sets. An empty findings list supersedes the prior
+  // set and inserts nothing (a valid "all clean" run, still recorded).
   const rows = findings.map((f) => ({
     bill_id: f.bill_id,
     state: f.state,
@@ -564,17 +574,19 @@ async function reconcileForUserInner(userId: string, gated: boolean): Promise<Re
     ai_reasoning: f.reasoning ?? f.ai?.reasoning ?? null,
     ai_model: f.ai?.model ?? null,
   }))
-  const { error: swapErr } = await supabase.rpc("reconcile_replace_findings", {
+  const { data: runId, error: swapErr } = await supabase.rpc("reconcile_record_run", {
     p_user_id: userId,
     p_gstin: ownGstin,
+    p_trigger: trigger,
+    p_meta: { bills_in: bills.length, candidates_in: candidates.length, ai_calls: ctx.aiCalls, started_at: startedAtIso },
     p_rows: rows,
   })
-  if (swapErr) throw new Error(`reconcile_replace_findings failed: ${swapErr.message}`)
+  if (swapErr) throw new Error(`reconcile_record_run failed: ${swapErr.message}`)
 
   const byState: Record<string, number> = {}
   for (const f of findings) byState[f.state] = (byState[f.state] ?? 0) + 1
   const unbooked = byState["unbooked"] ?? 0
-  console.log(`${tag} done in ${Date.now() - t0}ms — ${findings.length} findings, ${ctx.aiCalls} AI calls, states=${JSON.stringify(byState)}`)
+  console.log(`${tag} done in ${Date.now() - t0}ms — run=${runId} ${findings.length} findings, ${ctx.aiCalls} AI calls, states=${JSON.stringify(byState)}`)
   return { gstin: ownGstin, bills: bills.length, findings: findings.length, byState, aiCalls: ctx.aiCalls, unbooked }
 }
 
@@ -601,6 +613,9 @@ export interface ReconSide {
 }
 export interface ReconFinding {
   id: string
+  /** The bill (document_extractions id) this finding is about — null for unbooked.
+   *  Stable across runs, so history diffs and "changed" chips key on it. */
+  billId: string | null
   state: ReconState
   tier: "exact" | "fuzzy" | "ai" | "none"
   bill: ReconSide | null         // the purchase bill (null for unbooked)
@@ -639,6 +654,9 @@ export interface ReconView {
   duplicates: ReconFinding[]     // same bill forwarded twice (bill-vs-bill, NOT a portal miss)
   unbooked: ReconFinding[]
   lastRun: string | null
+  /** The run that produced this view (null before the first post-history run). */
+  runId: string | null
+  runTrigger: string | null
 }
 
 const MATCHED = new Set<ReconState>(["matched_exact", "matched_fuzzy", "matched_ai"])
@@ -654,10 +672,22 @@ export async function getReconciliation(userId: string): Promise<ReconView> {
   // whose bill's parent document was deleted after the last recon run keeps
   // rendering as a ghost. PostgREST nulls (not drops) the embed when the !inner
   // filter excludes the parent, so we filter those rows out below.
-  const { data } = await supabase
-    .from("reconciliation_results")
-    .select("id, gstin, state, tier, match_source, matched_period, matched_supplier_gstin, matched_supplier_name, matched_inum, matched_date, matched_taxable, matched_tax, tax_amount, ai_reasoning, updated_at, bill_id, bill:document_extractions(vendor_name, vendor_gstin, invoice_number, invoice_date, taxable_amount, cgst_amount, sgst_amount, igst_amount, cess_amount, itc_blocked, itc_scenario, documents!inner(deleted_at))")
-    .eq("user_id", userId)
+  const [{ data }, { data: runRow }] = await Promise.all([
+    supabase
+      .from("reconciliation_results")
+      .select("id, gstin, state, tier, match_source, matched_period, matched_supplier_gstin, matched_supplier_name, matched_inum, matched_date, matched_taxable, matched_tax, tax_amount, ai_reasoning, updated_at, bill_id, bill:document_extractions(vendor_name, vendor_gstin, invoice_number, invoice_date, taxable_amount, cgst_amount, sgst_amount, igst_amount, cess_amount, itc_blocked, itc_scenario, documents!inner(deleted_at))")
+      .eq("user_id", userId)
+      // Only the CURRENT run's findings — history rows (is_current=false) exist now
+      // and would double every figure if they leaked in here.
+      .eq("is_current", true),
+    supabase
+      .from("reconciliation_runs")
+      .select("id, trigger, finished_at")
+      .eq("user_id", userId)
+      .order("started_at", { ascending: false })
+      .limit(1)
+      .maybeSingle(),
+  ])
 
   // Drop any already-persisted findings whose portal match is OUT of the rolling
   // window (e.g. seed 042025/052025 rows left in reconciliation_results from a
@@ -711,7 +741,7 @@ export async function getReconciliation(userId: string): Promise<ReconView> {
       return { invoice, dateDeltaDays, valueMatch, source: r.match_source ?? null }
     })()
     return {
-      id: r.id, state: r.state, _state: r.state, tier: r.tier,
+      id: r.id, billId: (r.bill_id as string) ?? null, state: r.state, _state: r.state, tier: r.tier,
       bill: billSide, matched: matchedSide,
       matchSource: r.match_source ?? null,
       taxAmount: Number(r.tax_amount ?? 0),
@@ -759,6 +789,159 @@ export async function getReconciliation(userId: string): Promise<ReconView> {
     attention: attentionArr.sort(sortByTax),
     duplicates: duplicatesArr.sort(sortByTax),
     unbooked: unbookedArr.sort(sortByTax),
-    lastRun,
+    lastRun: (runRow?.finished_at as string) ?? lastRun,
+    runId: (runRow?.id as string) ?? null,
+    runTrigger: (runRow?.trigger as string) ?? null,
   }
+}
+
+// ── Run history reads ─────────────────────────────────────────────────
+
+export interface ReconRunSummary {
+  id: string
+  trigger: string
+  startedAt: string
+  finishedAt: string | null
+  billsIn: number | null
+  aiCalls: number | null
+  counts: Record<string, number>
+  /** Per-state change vs the PREVIOUS run (newer − older); null for the oldest
+   *  run in the page (nothing to diff against). Only non-zero states included. */
+  deltas: Record<string, number> | null
+}
+
+/** The run ledger, newest first, with per-state deltas — "what changed each time". */
+export async function getReconHistory(userId: string, limit = 20): Promise<ReconRunSummary[]> {
+  const supabase = createServerClient()
+  // +1 so the oldest visible run still gets a delta against its predecessor.
+  const { data } = await supabase
+    .from("reconciliation_runs")
+    .select("id, trigger, started_at, finished_at, bills_in, ai_calls, counts")
+    .eq("user_id", userId)
+    .order("started_at", { ascending: false })
+    .limit(limit + 1)
+
+  const rows = data ?? []
+  const out: ReconRunSummary[] = rows.slice(0, limit).map((r, i) => {
+    const counts = (r.counts ?? {}) as Record<string, number>
+    const prev = rows[i + 1] ? ((rows[i + 1].counts ?? {}) as Record<string, number>) : null
+    let deltas: Record<string, number> | null = null
+    if (prev) {
+      deltas = {}
+      for (const k of new Set([...Object.keys(counts), ...Object.keys(prev)])) {
+        const d = (counts[k] ?? 0) - (prev[k] ?? 0)
+        if (d !== 0) deltas[k] = d
+      }
+    }
+    return {
+      id: r.id as string,
+      trigger: (r.trigger as string) ?? "unknown",
+      startedAt: r.started_at as string,
+      finishedAt: (r.finished_at as string) ?? null,
+      billsIn: r.bills_in === null ? null : Number(r.bills_in),
+      aiCalls: r.ai_calls === null ? null : Number(r.ai_calls),
+      counts,
+      deltas,
+    }
+  })
+  return out
+}
+
+export interface ReconRunDiff {
+  /** Bills newly missing_in_2b in the newer run (weren't in the older one). */
+  newAtRisk: { billId: string; tax: number }[]
+  /** Bills newly needs_review. */
+  newReview: { billId: string; tax: number }[]
+  /** Bills that were at-risk/review in the older run and are now matched — landed. */
+  resolved: { billId: string; tax: number }[]
+  /** 2B/2A refs newly unbooked (keyed on matched_ref — unbooked rows have no bill). */
+  newUnbooked: { ref: string; tax: number }[]
+  /** Every bill whose state changed between the runs (for "changed" UI chips). */
+  changedBillIds: string[]
+}
+
+/** Set-diff two runs' findings. This is the WS4 notification producer's input:
+ *  "2 new at-risk, 1 landed" — computed from history, not re-derived. */
+export async function diffRuns(userId: string, runId: string, prevRunId: string): Promise<ReconRunDiff> {
+  const supabase = createServerClient()
+  const { data } = await supabase
+    .from("reconciliation_results")
+    .select("run_id, bill_id, matched_ref, state, tax_amount")
+    .eq("user_id", userId)
+    .in("run_id", [runId, prevRunId])
+
+  type Slim = { state: ReconState; tax: number }
+  const cur = new Map<string, Slim>(), prev = new Map<string, Slim>()
+  const curUnbooked = new Map<string, number>(), prevUnbooked = new Set<string>()
+  for (const r of data ?? []) {
+    const slim: Slim = { state: r.state as ReconState, tax: Number(r.tax_amount ?? 0) }
+    const isCur = r.run_id === runId
+    if (r.bill_id) (isCur ? cur : prev).set(r.bill_id as string, slim)
+    else if (r.state === "unbooked" && r.matched_ref) {
+      if (isCur) curUnbooked.set(r.matched_ref as string, slim.tax)
+      else prevUnbooked.add(r.matched_ref as string)
+    }
+  }
+
+  const newAtRisk: ReconRunDiff["newAtRisk"] = [], newReview: ReconRunDiff["newReview"] = []
+  const resolved: ReconRunDiff["resolved"] = [], changed = new Set<string>()
+  for (const [billId, c] of cur) {
+    const p = prev.get(billId)
+    if (p && p.state === c.state) continue
+    if (p) changed.add(billId)
+    if (c.state === "missing_in_2b" && p?.state !== "missing_in_2b") newAtRisk.push({ billId, tax: c.tax })
+    if (c.state === "needs_review" && p?.state !== "needs_review") newReview.push({ billId, tax: c.tax })
+    if (MATCHED.has(c.state) && p && (p.state === "missing_in_2b" || p.state === "needs_review")) {
+      resolved.push({ billId, tax: c.tax })
+    }
+  }
+  const newUnbooked: ReconRunDiff["newUnbooked"] = []
+  for (const [ref, tax] of curUnbooked) if (!prevUnbooked.has(ref)) newUnbooked.push({ ref, tax })
+
+  return { newAtRisk, newReview, resolved, newUnbooked, changedBillIds: [...changed] }
+}
+
+export interface BillTimelineHop {
+  runId: string
+  at: string                 // run started_at
+  trigger: string
+  state: ReconState
+  reasoning: string | null
+  matchedRef: string | null
+}
+
+/** One bill's state TRANSITIONS across runs (consecutive same-state hops collapsed),
+ *  oldest first — "when did this go at-risk, and why". */
+export async function getBillTimeline(userId: string, billId: string): Promise<BillTimelineHop[]> {
+  const supabase = createServerClient()
+  const { data } = await supabase
+    .from("reconciliation_results")
+    .select("state, ai_reasoning, matched_ref, run:reconciliation_runs(id, started_at, trigger)")
+    .eq("user_id", userId)
+    .eq("bill_id", billId)
+    .not("run_id", "is", null)
+
+  const hops = (data ?? [])
+    .map((r: Record<string, any>) => {
+      const run = Array.isArray(r.run) ? r.run[0] : r.run
+      if (!run) return null
+      const hop: BillTimelineHop = {
+        runId: run.id as string,
+        at: run.started_at as string,
+        trigger: (run.trigger as string) ?? "unknown",
+        state: r.state as ReconState,
+        reasoning: (r.ai_reasoning ?? null) as string | null,
+        matchedRef: (r.matched_ref ?? null) as string | null,
+      }
+      return hop
+    })
+    .filter((h): h is BillTimelineHop => h !== null)
+    .sort((a, b) => a.at.localeCompare(b.at))
+
+  // Collapse runs where nothing changed — keep only the hop where a state began.
+  const transitions: BillTimelineHop[] = []
+  for (const h of hops) {
+    if (!transitions.length || transitions[transitions.length - 1].state !== h.state) transitions.push(h)
+  }
+  return transitions
 }
