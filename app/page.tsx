@@ -300,24 +300,36 @@ export default function LoginPage() {
   return (
     <div className="min-h-screen flex font-sans">
 
-      {/* Left panel */}
-      <div className="hidden lg:flex lg:w-1/2 relative overflow-hidden bg-black">
+      {/* Left panel — blue sky with soft clouds (matches the marketing site), black text */}
+      <div
+        className="hidden lg:flex lg:w-1/2 relative overflow-hidden"
+        style={{
+          background: `
+            radial-gradient(55% 45% at 24% 22%, rgba(255,255,255,0.92), transparent 62%),
+            radial-gradient(46% 40% at 80% 30%, rgba(255,255,255,0.78), transparent 60%),
+            radial-gradient(52% 46% at 66% 74%, rgba(255,255,255,0.72), transparent 62%),
+            radial-gradient(42% 36% at 14% 72%, rgba(255,255,255,0.62), transparent 60%),
+            linear-gradient(180deg, #e8f3ff 0%, #cfe4ff 46%, #b6d5fb 100%)
+          `,
+        }}
+      >
         <div className="relative z-10 flex flex-col justify-between w-full px-12 py-12">
           <div>
-            <Image src="/reakon-logo-white.png" alt="Reakon" width={220} height={64} className="object-contain" />
+            <Image src="/reakon-logo-black.png" alt="Reakon" width={220} height={64} className="object-contain" />
           </div>
           <div className="flex-1 flex flex-col justify-center">
-            <h2 className="text-4xl font-semibold text-white mb-6 leading-tight">
-              Save your money.<br />Get your money.
+            <h2 className="text-5xl font-semibold text-gray-900 mb-6 leading-tight">
+              Track it, Claim it, Save it!
             </h2>
-            <p className="text-white/75 text-lg leading-relaxed">
-              Forward your bills on WhatsApp. We protect your GST credit and chase what people owe you.
+            <p className="text-gray-700 text-lg leading-relaxed max-w-md">
+              The money-recovery layer for Indian business. Forward a bill on WhatsApp — we reconcile it,
+              flag the vendors risking your GST credit, and chase it before it&apos;s gone.
             </p>
           </div>
-          <div className="flex justify-between items-center text-white/40 text-xs">
-            <Link href="/terms" className="hover:text-white/70 transition-colors">Terms and Conditions</Link>
-            <span className="text-white/40">© Reakon Labs Private Limited</span>
-            <Link href="/privacy" className="hover:text-white/70 transition-colors">Privacy Policy</Link>
+          <div className="flex justify-between items-center text-gray-500 text-xs">
+            <Link href="/terms" className="hover:text-gray-900 transition-colors">Terms and Conditions</Link>
+            <span className="text-gray-500">© Reakon Labs Private Limited</span>
+            <Link href="/privacy" className="hover:text-gray-900 transition-colors">Privacy Policy</Link>
           </div>
         </div>
       </div>
@@ -346,16 +358,16 @@ export default function LoginPage() {
               )}
 
               {/* Mode tabs */}
-              <div className="flex rounded-lg border border-gray-200 overflow-hidden">
+              <div className="flex rounded-md border border-gray-200 overflow-hidden">
                 <button
                   onClick={() => switchLoginMode("email")}
-                  className={`flex-1 py-2.5 text-sm font-medium transition-colors ${loginMode === "email" ? "bg-black text-white" : "bg-white text-muted-foreground hover:bg-gray-50"}`}
+                  className={`flex-1 py-2.5 text-sm font-medium transition-colors ${loginMode === "email" ? "bg-[#4f6bed] text-white" : "bg-white text-muted-foreground hover:bg-gray-50"}`}
                 >
                   Email
                 </button>
                 <button
                   onClick={() => switchLoginMode("phone")}
-                  className={`flex-1 py-2.5 text-sm font-medium transition-colors border-l border-gray-200 ${loginMode === "phone" ? "bg-black text-white" : "bg-white text-muted-foreground hover:bg-gray-50"}`}
+                  className={`flex-1 py-2.5 text-sm font-medium transition-colors border-l border-gray-200 ${loginMode === "phone" ? "bg-[#4f6bed] text-white" : "bg-white text-muted-foreground hover:bg-gray-50"}`}
                 >
                   WhatsApp OTP
                 </button>
@@ -407,7 +419,7 @@ export default function LoginPage() {
                   )}
 
                   <Button
-                    className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-lg shadow-none cursor-pointer bg-black disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-md shadow-none cursor-pointer bg-[#4f6bed] disabled:opacity-50 disabled:cursor-not-allowed"
                     disabled={loginLoading || !loginEmail || !loginPassword || (TURNSTILE_ENABLED && !turnstileToken)}
                     onClick={handleEmailLogin}
                   >
@@ -432,7 +444,7 @@ export default function LoginPage() {
                         value={loginPhone}
                         onChange={(e) => setLoginPhone(e.target.value.replace(/\D/g, ""))}
                         disabled={otpSent}
-                        className="h-full border-0 rounded-none shadow-none focus:ring-0 bg-white focus-visible:ring-0 focus-visible:ring-offset-0 disabled:bg-gray-50 disabled:text-gray-400"
+                        className="h-full border-0 rounded-md shadow-none focus:ring-0 bg-white focus-visible:ring-0 focus-visible:ring-offset-0 disabled:bg-gray-50 disabled:text-gray-400"
                       />
                     </div>
                   </div>
@@ -474,7 +486,7 @@ export default function LoginPage() {
                   )}
 
                   <Button
-                    className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-lg shadow-none cursor-pointer bg-black disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-md shadow-none cursor-pointer bg-[#4f6bed] disabled:opacity-50 disabled:cursor-not-allowed"
                     disabled={
                       otpLoading ||
                       (!otpSent && loginPhone.length !== 10) ||
@@ -552,7 +564,7 @@ export default function LoginPage() {
                 {otpError && <p className="text-sm text-red-500">{otpError}</p>}
 
                 <Button
-                  className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-lg shadow-none cursor-pointer bg-black disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-md shadow-none cursor-pointer bg-[#4f6bed] disabled:opacity-50 disabled:cursor-not-allowed"
                   disabled={otpLoading || otp.length !== 6}
                   onClick={handleLoginMfa}
                 >
@@ -604,7 +616,7 @@ export default function LoginPage() {
                         value={phone}
                         onChange={(e) => setPhone(e.target.value.replace(/\D/g, ""))}
                         onKeyDown={(e) => e.key === "Enter" && handlePilotGate()}
-                        className="h-full border-0 rounded-none shadow-none focus:ring-0 bg-white focus-visible:ring-0 focus-visible:ring-offset-0"
+                        className="h-full border-0 rounded-md shadow-none focus:ring-0 bg-white focus-visible:ring-0 focus-visible:ring-offset-0"
                       />
                     </div>
                   </div>
@@ -612,7 +624,7 @@ export default function LoginPage() {
                   {gateError && <p className="text-sm text-red-500">{gateError}</p>}
 
                   <Button
-                    className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-lg shadow-none cursor-pointer bg-black disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-md shadow-none cursor-pointer bg-[#4f6bed] disabled:opacity-50 disabled:cursor-not-allowed"
                     disabled={gateLoading || phone.length !== 10}
                     onClick={handlePilotGate}
                   >
@@ -628,7 +640,7 @@ export default function LoginPage() {
                     </p>
                   </div>
                   <a href={SALES_CAL_URL} target="_blank" rel="noopener noreferrer" className="block">
-                    <Button className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-lg shadow-none cursor-pointer bg-black">
+                    <Button className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-md shadow-none cursor-pointer bg-[#4f6bed]">
                       Book a call with sales
                     </Button>
                   </a>
@@ -700,7 +712,7 @@ export default function LoginPage() {
                       type="tel"
                       readOnly
                       value={phone}
-                      className="h-full border-0 rounded-none shadow-none bg-gray-50 text-muted-foreground focus-visible:ring-0 focus-visible:ring-offset-0 cursor-not-allowed"
+                      className="h-full border-0 rounded-md shadow-none bg-gray-50 text-muted-foreground focus-visible:ring-0 focus-visible:ring-offset-0 cursor-not-allowed"
                     />
                   </div>
                   <p className="text-xs text-muted-foreground">Approved for the pilot. To use a different number, go back.</p>
@@ -754,7 +766,7 @@ export default function LoginPage() {
                 {credError && <p className="text-sm text-red-500">{credError}</p>}
 
                 <Button
-                  className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-lg shadow-none cursor-pointer bg-black"
+                  className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-md shadow-none cursor-pointer bg-[#4f6bed]"
                   onClick={goToRoleSelect}
                 >
                   Continue
@@ -921,7 +933,7 @@ export default function LoginPage() {
                   )}
 
                   <Button
-                    className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-lg shadow-none cursor-pointer bg-black disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-md shadow-none cursor-pointer bg-[#4f6bed] disabled:opacity-50 disabled:cursor-not-allowed"
                     disabled={otpLoading || !allConsentsChecked || (TURNSTILE_ENABLED && !turnstileToken)}
                     onClick={handleSendRegistrationOtp}
                   >
@@ -960,7 +972,7 @@ export default function LoginPage() {
                   )}
 
                   <Button
-                    className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-lg shadow-none cursor-pointer bg-black disabled:opacity-50 disabled:cursor-not-allowed"
+                    className="w-full h-12 text-sm font-medium text-white hover:opacity-90 rounded-md shadow-none cursor-pointer bg-[#4f6bed] disabled:opacity-50 disabled:cursor-not-allowed"
                     disabled={otpLoading || otp.length !== 6}
                     onClick={handleVerifyRegistrationOtp}
                   >
