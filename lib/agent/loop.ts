@@ -1,5 +1,32 @@
 // The WhatsApp GST superagent — a hand-rolled Gemini function-calling loop.
 //
+// ═══ REAKON AGENT ORCHESTRATION — the whole map ══════════════════════════════
+// Three roles, ONE persona (VOICE_BLOCK in prompt.ts), no framework:
+//
+//  1. Q&A AGENT (this file) — the only role with tools. Serves BOTH surfaces:
+//     · WhatsApp inbound (app/api/whatsapp/inbound) — allowActions: true.
+//       Action tools only ARM a pending `agent_confirm`; the COMMIT happens on
+//       the user's next-turn YES via execAgentConfirm (lib/followups/replies.ts).
+//       The agent can never send/push anything within a single turn.
+//     · Portal "Reakon AI" dock (/api/assistant → AssistantDock, owner dashboard
+//       + CA portal) — the SAME runAgent with allowActions: false (reads only).
+//
+//  2. INTENT CLASSIFIERS — tiny, temperature-0, single-purpose calls that never
+//     act on their own: classifyReplyIntent (yes/no on a pending offer,
+//     lib/followups/replies.ts) and classifyVendorReply (a vendor's reply to a
+//     filing nudge, lib/gemini.ts).
+//
+//  3. BRIEF COMPOSER (lib/notify/compose.ts) — writes the proactive daily brief
+//     from outbox events. Tool-free, read-free, commit-free: producers decide
+//     WHAT to say (lib/notify/events.ts), the drain decides WHEN (IST windows,
+//     daily cap, lib/notify/drain.ts), the composer only decides HOW it reads.
+//     Deterministic fallback — a model failure can never block a send.
+//
+// Shared state: whatsapp_messages (conversation memory, THREAD_DEPTH=10),
+// whatsapp_pending_actions (ONE armed offer per user, priority + TTL),
+// notification_events (the outbox the composer narrates from).
+// ══════════════════════════════════════════════════════════════════════════════
+//
 // Replaces the old routeQuestion→answerQuestion pipeline. The model picks from
 // the vetted read/action tools (lib/agent/tools.ts), we execute them
 // (lib/agent/impls.ts), feed results back, and repeat until it returns text.

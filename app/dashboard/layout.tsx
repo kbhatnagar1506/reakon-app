@@ -7,6 +7,7 @@ import { createServerClient } from "@/lib/supabase/server"
 import Sidebar from "./Sidebar"
 import { ToastProvider } from "./_components/Toast"
 import IdleTimeout from "./_components/IdleTimeout"
+import AssistantDock from "@/app/_components/AssistantDock"
 
 export default async function DashboardLayout({ children }: { children: React.ReactNode }) {
   const cookieStore = await cookies()
@@ -40,6 +41,9 @@ export default async function DashboardLayout({ children }: { children: React.Re
           {children}
         </div>
       </div>
+      {/* Reakon AI — the same runAgent brain as WhatsApp (read-only via
+          /api/assistant), now on the owner dashboard, not just the CA portal. */}
+      <AssistantDock mode="owner" />
     </ToastProvider>
   )
 }

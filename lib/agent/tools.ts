@@ -125,6 +125,36 @@ const readDecls: FunctionDeclaration[] = [
       "The connection state is already given to you at the top of the user's message — only call this if you need the GSTIN or exact expiry.",
     parameters: { type: Type.OBJECT, properties: {} },
   },
+  {
+    name: "get_recon_history",
+    description:
+      "The reconciliation RUN LEDGER: when each run happened, what triggered it (new bill / 2B sync / manual), and " +
+      "what CHANGED per run (+2 matched, +1 at-risk…). Pass bill_hint (vendor or invoice no) to get that ONE bill's " +
+      "state timeline across runs — when it went at-risk and why. Use for 'what changed', 'since yesterday', " +
+      "'when did this go at risk', 'why is this suddenly at risk'.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        bill_hint: { type: Type.STRING, description: "Vendor name or invoice number for a single bill's timeline.", nullable: true },
+      },
+    },
+  },
+  {
+    name: "get_notification_log",
+    description:
+      "What Reakon has proactively told this user and what's queued: recent WhatsApp briefs/alerts (with the events " +
+      "inside each) and pending not-yet-sent events. Use for 'what did you remind me about', 'why did you message me', " +
+      "'did you tell me about X', 'what's coming'.",
+    parameters: { type: Type.OBJECT, properties: {} },
+  },
+  {
+    name: "get_upload_status",
+    description:
+      "Recent dashboard uploads and bulk imports: per-file extraction status and per-import row counts " +
+      "(imported / needs-review / duplicates / failed). Use for 'did my upload work', 'how many rows imported', " +
+      "'what happened to my CSV'.",
+    parameters: { type: Type.OBJECT, properties: {} },
+  },
 ]
 
 // ---- Action tools (gated — stage/prepare only, commit on next turn) ----------

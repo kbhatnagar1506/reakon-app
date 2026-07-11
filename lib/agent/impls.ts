@@ -15,7 +15,8 @@ import { monthlySnapshot } from "@/lib/itc/stats"
 import { getItcOverview } from "@/lib/gst/overview"
 import { getGstReturns } from "@/lib/gst/returns"
 import { getLive2a } from "@/lib/gst/sync2a"
-import { getReconciliation, reconcileForUser } from "@/lib/gst/reconcile"
+import { getReconciliation, reconcileForUser, getReconHistory, getBillTimeline } from "@/lib/gst/reconcile"
+import { createServerClient } from "@/lib/supabase/server"
 import { getVendors } from "@/lib/gst/vendors"
 import { getImsInbox, stageImsActions, actionableImsItems, type ImsInboxItem } from "@/lib/gst/ims"
 import { getUnclaimedItc } from "@/lib/gst/unclaimed"
@@ -272,6 +273,102 @@ export const toolImpls: Record<string, Impl> = {
     return {
       output: { status: c.status, connected: c.status === "active", gstin: c.gstin ?? null, legalName: c.legalName ?? null, live: c.live ?? null, expiresAt: c.tokenExpiresAt ?? null },
     }
+  },
+
+  async get_recon_history(args, userId) {
+    const hint = typeof args.bill_hint === "string" ? args.bill_hint.trim().toLowerCase() : ""
+    if (hint) {
+      // Resolve the bill, then its state timeline across runs.
+      const supabase = createServerClient()
+      const { data: bills } = await supabase
+        .from("document_extractions")
+        .select("id, vendor_name, invoice_number, documents!inner(deleted_at)")
+        .eq("user_id", userId).is("deleted_at", null).eq("status", "done")
+        .is("documents.deleted_at", null)
+        .or(`vendor_name.ilike.%${hint}%,invoice_number.ilike.%${hint}%`)
+        .limit(3)
+      if (!bills?.length) return { output: { found: false, note: "No bill matched that vendor/invoice hint." } }
+      if (bills.length > 1) {
+        return { output: { found: true, ambiguous: true, candidates: bills.map((b) => ({ vendor: b.vendor_name, invoiceNo: b.invoice_number })), note: "Multiple bills match — ask which one." } }
+      }
+      const timeline = await getBillTimeline(userId, bills[0].id as string)
+      return {
+        output: {
+          vendor: bills[0].vendor_name ?? null,
+          invoiceNo: bills[0].invoice_number ?? null,
+          // Each hop = when the bill ENTERED that state, with the engine's reasoning.
+          timeline: timeline.map((h) => ({ at: h.at, state: h.state, trigger: h.trigger, why: h.reasoning })),
+        },
+      }
+    }
+    const runs = await getReconHistory(userId, 8)
+    return {
+      output: {
+        runs: runs.map((r) => ({
+          at: r.startedAt, trigger: r.trigger, bills: r.billsIn,
+          changes: r.deltas,      // per-state delta vs previous run; null = first run
+          counts: r.counts,
+        })),
+        note: "changes = what moved vs the run before (e.g. missing_in_2b:+1 = one bill newly at-risk).",
+      },
+    }
+  },
+
+  async get_notification_log(_args, userId) {
+    const supabase = createServerClient()
+    const [{ data: sent }, { data: pending }] = await Promise.all([
+      supabase
+        .from("notification_events")
+        .select("kind, payload, sent_at, batch_id")
+        .eq("user_id", userId).eq("status", "sent")
+        .order("sent_at", { ascending: false }).limit(20),
+      supabase
+        .from("notification_events")
+        .select("kind, payload, created_at, priority")
+        .eq("user_id", userId).eq("status", "pending")
+        .order("created_at", { ascending: false }).limit(10),
+    ])
+    // Group sent events by batch → one entry per actual WhatsApp brief.
+    const byBatch = new Map<string, { at: string; events: Array<Record<string, unknown>> }>()
+    const reactive: Array<Record<string, unknown>> = []
+    for (const e of sent ?? []) {
+      const item = { kind: e.kind, ...(e.payload as Record<string, unknown>) }
+      if (e.batch_id) {
+        const b = byBatch.get(e.batch_id as string) ?? { at: e.sent_at as string, events: [] }
+        b.events.push(item)
+        byBatch.set(e.batch_id as string, b)
+      } else {
+        reactive.push({ at: e.sent_at, ...item })
+      }
+    }
+    return {
+      output: {
+        briefs: [...byBatch.values()].slice(0, 6),                       // bundled proactive sends
+        reactiveAlerts: reactive.slice(0, 6),                            // e.g. vendor replied
+        queued: (pending ?? []).map((p) => ({ kind: p.kind, priority: p.priority, ...(p.payload as Record<string, unknown>) })).slice(0, 6),
+      },
+    }
+  },
+
+  async get_upload_status(_args, userId) {
+    const supabase = createServerClient()
+    const { data: docs } = await supabase
+      .from("documents")
+      .select("id, original_filename, mime_type, created_at, extraction:document_extractions(status, needs_review, itc_scenario, model, raw_ocr)")
+      .eq("user_id", userId).eq("source", "upload").is("deleted_at", null)
+      .order("created_at", { ascending: false })
+      .limit(12)
+    const items = (docs ?? [])
+      // Row-docs of a bulk import are internal detail — report files, not rows.
+      .filter((d) => !String(d.original_filename ?? "").includes("· row "))
+      .map((d) => {
+        const ex = Array.isArray(d.extraction) ? d.extraction[0] : d.extraction
+        const bulk = (ex?.raw_ocr as Record<string, any> | null)?.bulk_report
+        return bulk
+          ? { file: d.original_filename, type: "bulk_import", status: bulk.status, rows: bulk.totalRows, imported: bulk.imported, needsReview: bulk.needsReview, duplicates: bulk.duplicates, failed: bulk.failed?.length ?? 0 }
+          : { file: d.original_filename, type: "document", status: ex?.status ?? "pending", verdict: ex?.itc_scenario ?? null, needsReview: ex?.needs_review ?? false }
+      })
+    return { output: { uploads: items, note: items.length ? undefined : "No dashboard uploads yet — bills can be uploaded at app.reakon.in/dashboard/documents." } }
   },
 
   // ---- Actions (stage / arm only — never commit) ---------------------------
