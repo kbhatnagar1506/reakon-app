@@ -1,0 +1,29 @@
+name: CI
+
+# Runs on every PR into main — the check that branch protection requires before
+# a merge is allowed. Typecheck only for now: eslint isn't actually installed/
+# configured in this repo (the "lint" script has no eslint dependency or config),
+# so it can't be a CI gate yet without setting that up separately.
+on:
+  pull_request:
+    branches: [main]
+
+jobs:
+  typecheck:
+    name: typecheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.20.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: npx tsc --noEmit
