@@ -2,6 +2,7 @@
 // actually reaches Heroku via the GitHub integration. Safe to remove anytime.
 // Test #2 (2026-07-12): verifying CI + branch protection block merge until checks pass.
 // Test #3 (2026-07-12): confirming the Vercel check is gone after removing the integration.
+// Test #4 (2026-07-12): verifying only reakon-in's approval (CODEOWNERS + enforce_admins) can unblock merge.
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   typescript: {
