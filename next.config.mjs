@@ -1,3 +1,5 @@
+// PR + auto-deploy pipeline test (2026-07-12) — confirms a PR merged to main
+// actually reaches Heroku via the GitHub integration. Safe to remove anytime.
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   typescript: {
