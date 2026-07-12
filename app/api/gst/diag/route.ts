@@ -136,11 +136,13 @@ export async function GET(req: NextRequest) {
       const url = await signedUrl({ documentId: doc.id as string, requestingUserId: userId, ttlSeconds: 120 })
       const resp = await fetch(url)
       const bytes = Buffer.from(await resp.arrayBuffer())
-      const result = await extractDocumentFields({ bytes, mimeType: doc.mime_type as string, userGstin: (user?.gstin as string) ?? null })
+      const results = await extractDocumentFields({ bytes, mimeType: doc.mime_type as string, userGstin: (user?.gstin as string) ?? null })
+      const result = results[0]
 
       return NextResponse.json({
         document: { id: doc.id, filename: doc.original_filename, mime: doc.mime_type, received: doc.created_at },
         userGstin: user?.gstin ?? null,
+        billCount: results.length,
         result: {
           document_type: result.document_type, direction: result.direction,
           confidence: result.confidence, needs_review: result.needs_review,

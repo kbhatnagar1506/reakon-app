@@ -73,40 +73,57 @@ export function runExtractionPipeline(opts: {
     try {
       console.log(`${tag} start mime=${mimeType} bytes=${bytes.length} userGstin=${userGstin ?? "none"}`)
 
-      const result = await extractDocumentFields({ bytes, mimeType, userGstin })
-      await saveExtraction({ documentId, userId, result })
+      // One file can hold several distinct invoices — extract + persist every bill.
+      const results = await extractDocumentFields({ bytes, mimeType, userGstin })
+      const saved = await saveExtraction({ documentId, userId, results })
+      console.log(`${tag} extracted ${saved.length} bill(s) in ${Date.now() - t0}ms`)
 
-      console.log(
-        `${tag} extracted in ${Date.now() - t0}ms — type=${result.document_type} dir=${result.direction} ` +
-        `conf=${result.confidence} needs_review=${result.needs_review}` +
-        `${result.review_reason ? ` reason=${result.review_reason}` : ""} ` +
-        `vendor="${result.vendor_name ?? "?"}" vgstin=${result.vendor_gstin ?? "none"} ` +
-        `inv=${result.invoice_number ?? "?"} total=${result.total_amount ?? "?"} model=${result.model}`,
-      )
+      // Classify each bill on its own. A per-bill failure is logged and skipped so
+      // one bad invoice never sinks the others (its row stays saved, verdict-less).
+      const lowConf: ExtractionResult[] = []
+      const verdicts: Array<{ result: ExtractionResult; verdict: ItcVerdict; duplicateOfDocId: string | null }> = []
+      let reconcileWorthy = false
 
-      // Don't run the ITC verdict on figures we don't trust.
-      if (result.needs_review) {
-        console.warn(`${tag} BOUNCED — needs_review (${result.review_reason})`)
-        await notify?.lowConfidence?.(result.review_reason)
-        return
+      for (const { extractionId, billIndex, result } of saved) {
+        const bt = saved.length > 1 ? `${tag} bill#${billIndex}` : tag
+        console.log(
+          `${bt} type=${result.document_type} dir=${result.direction} conf=${result.confidence} ` +
+          `needs_review=${result.needs_review}${result.review_reason ? ` reason=${result.review_reason}` : ""} ` +
+          `vendor="${result.vendor_name ?? "?"}" vgstin=${result.vendor_gstin ?? "none"} ` +
+          `inv=${result.invoice_number ?? "?"} total=${result.total_amount ?? "?"} model=${result.model}`,
+        )
+
+        // Don't run the ITC verdict on figures we don't trust.
+        if (result.needs_review) {
+          console.warn(`${bt} BOUNCED — needs_review (${result.review_reason})`)
+          lowConf.push(result)
+          continue
+        }
+
+        try {
+          // ITC decision engine (duplicate check first — a re-send must not double-count).
+          const duplicateOfDocId = await findDuplicateExtraction({ userId, extractionId, result })
+          const verdict = await classifyItc(result, {
+            isDuplicate: !!duplicateOfDocId,
+            checkGstinStatus: checkGstin ? checkVendorGstinStatus : undefined,
+          })
+          await saveItcVerdict({ extractionId, result, verdict })
+          console.log(`${bt} verdict=${verdict.scenario}${verdict.category ? ` cat=${verdict.category.key}` : ""}${duplicateOfDocId ? ` dupOf=${duplicateOfDocId}` : ""}`)
+          if (result.direction !== "sales" && verdict.scenario !== "duplicate") reconcileWorthy = true
+          verdicts.push({ result, verdict, duplicateOfDocId })
+        } catch (e) {
+          console.error(`${bt} classify failed (bill skipped):`, e instanceof Error ? e.message : e)
+        }
       }
 
-      // ITC decision engine (duplicate check first — a re-send must not double-count).
-      const duplicateOfDocId = await findDuplicateExtraction({ userId, documentId, result })
-      const verdict = await classifyItc(result, {
-        isDuplicate: !!duplicateOfDocId,
-        checkGstinStatus: checkGstin ? checkVendorGstinStatus : undefined,
-      })
-      await saveItcVerdict({ documentId, result, verdict })
-      console.log(`${tag} verdict=${verdict.scenario}${verdict.category ? ` cat=${verdict.category.key}` : ""}${duplicateOfDocId ? ` dupOf=${duplicateOfDocId}` : ""}`)
+      // A new purchase bill changes the reconciliation picture → re-match once for
+      // the whole file. Debounced + mutex-safe; skipped for sales/duplicates only.
+      if (reconcileWorthy) scheduleReconcile(userId, trigger)
 
-      // A new purchase bill changes the reconciliation picture → re-match soon.
-      // Debounced + mutex-safe; skip sales receipts and duplicates.
-      if (result.direction !== "sales" && verdict.scenario !== "duplicate") {
-        scheduleReconcile(userId, trigger)
-      }
-
-      await notify?.verdict?.({ result, verdict, duplicateOfDocId })
+      // Notify. Single-bill: exactly one lowConfidence OR one verdict — unchanged.
+      // Multi-bill: one message per bill (the uploader passes no notifier and polls).
+      for (const result of lowConf) await notify?.lowConfidence?.(result.review_reason)
+      for (const v of verdicts) await notify?.verdict?.(v)
       console.log(`${tag} done — total ${Date.now() - t0}ms`)
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err)
