@@ -38,6 +38,26 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: npx tsc --noEmit
 
+  # 1b. Lint — eslint-config-next (core-web-vitals): @next/next + react +
+  #     react-hooks recommended. Catches real React/Next correctness bugs (async
+  #     client components, <a> for internal nav, hook misuse). Fails on errors
+  #     only; existing warnings are a visible, non-blocking backlog.
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.20.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec eslint .
+
   # 2. Real production build — catches exactly what Heroku's build would catch
   #    (bad imports, server/client boundary violations, route/RSC errors, failed
   #    static generation), but BEFORE the merge instead of after it's already live.
