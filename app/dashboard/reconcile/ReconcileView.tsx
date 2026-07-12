@@ -212,9 +212,20 @@ export default function ReconcileView({ view, demo = false, history = [], change
         </Section>
       )}
 
-      {/* MATCHED — the auto-reconciled bills. Collapsed by default (it's the "nothing
-          to do" list; the exception sections above already earned the open screen). */}
-      {view.matched.length > 0 && <Matched items={view.matched} delay={390} />}
+      {/* MATCHED — the auto-reconciled bills. Same open detail-card treatment as the
+          exception sections above (bill↔portal columns + why-it-matched reasoning),
+          not a flat collapsed accordion — this IS the "your credit, confirmed" evidence. */}
+      {view.matched.length > 0 && (
+        <Section
+          delay={390}
+          icon={<ShieldCheck className="h-4 w-4 text-emerald-500" />}
+          count={view.matched.length}
+          title="Matched against your 2B/2A"
+          subtitle={`${money(view.matched.reduce((s, f) => s + f.taxAmount, 0))} of credit confirmed — invoice, date and value all line up.`}
+        >
+          {view.matched.map((f, i) => <ExceptionCard key={f.id} f={f} tone="emerald" i={i} rightEmpty="No portal match on file." showReasoning changed={!!f.billId && changed.has(f.billId)} />)}
+        </Section>
+      )}
 
       {/* SENT TWICE — same bill forwarded twice; we counted it once. Reassuring, not an alarm. */}
       {view.duplicates.length > 0 && <Duplicates items={view.duplicates} delay={420} />}
@@ -322,15 +333,17 @@ function Section({ icon, title, subtitle, count, delay, children }: {
 
 /** One exception, shown as bill ↔ portal side-by-side so the match (or gap) is self-evident. */
 function ExceptionCard({ f, tone, i, rightEmpty, highlightDiff, showReasoning, changed }: {
-  f: ReconFinding; tone: "red" | "amber"; i: number; rightEmpty?: string; highlightDiff?: boolean; showReasoning?: boolean; changed?: boolean
+  f: ReconFinding; tone: "red" | "amber" | "emerald"; i: number; rightEmpty?: string; highlightDiff?: boolean; showReasoning?: boolean; changed?: boolean
 }) {
-  const ring = tone === "red" ? "border-red-100" : "border-amber-100"
+  const ring = tone === "red" ? "border-red-100" : tone === "emerald" ? "border-emerald-100" : "border-amber-100"
   const diffs = highlightDiff && f.bill && f.matched ? fieldDiffs(f.bill, f.matched) : new Set<string>()
   // Show the reasoning footer only when it adds something the two columns don't:
   // signal chips to scan, or an AI/review read. A pure at-risk finding (no match,
   // no signals) is already fully explained by the red "hasn't filed it" column.
+  // `showReasoning` forces it on for sections (Review, Matched) where the "why"
+  // is the point even without a strong signal to point at.
   const hasSignal = f.signals.invoice != null || f.signals.dateDeltaDays != null || f.signals.valueMatch != null
-  const showFooter = (f.reasoning || f.aiReasoning) && (hasSignal || f.tier === "ai")
+  const showFooter = (f.reasoning || f.aiReasoning) && (hasSignal || f.tier === "ai" || showReasoning)
   return (
     <div
       className={`reveal overflow-hidden rounded-2xl bg-white border ${ring} transition-all duration-200 hover:-translate-y-0.5 shadow-[0_1px_3px_rgba(16,24,40,0.04),0_8px_24px_-12px_rgba(16,24,40,0.10)] hover:shadow-[0_4px_14px_rgba(16,24,40,0.07),0_20px_40px_-14px_rgba(16,24,40,0.18)]`}
@@ -347,7 +360,7 @@ function ExceptionCard({ f, tone, i, rightEmpty, highlightDiff, showReasoning, c
             </span>
           )}
         </span>
-        <span className={`flex-shrink-0 text-sm font-semibold tabular-nums ${tone === "red" ? "text-red-700" : "text-gray-900"}`}>{money(f.taxAmount)}</span>
+        <span className={`flex-shrink-0 text-sm font-semibold tabular-nums ${tone === "red" ? "text-red-700" : tone === "emerald" ? "text-emerald-700" : "text-gray-900"}`}>{money(f.taxAmount)}</span>
       </div>
       <div className="grid grid-cols-1 divide-y divide-gray-50 sm:grid-cols-2 sm:divide-x sm:divide-y-0">
         {f.bill
@@ -453,51 +466,6 @@ function fieldDiffs(bill: ReconSide, matched: ReconSide): Set<string> {
 }
 
 /** Same bill forwarded twice. No portal side — it's bill-vs-bill. Calm + reassuring: we de-duped it. */
-const TIER_LABEL: Record<string, string> = { exact: "exact match", fuzzy: "fuzzy match", ai: "AI-matched", none: "matched" }
-
-function Matched({ items, delay }: { items: ReconFinding[]; delay?: number }) {
-  const [open, setOpen] = useState(false)
-  const total = items.reduce((s, f) => s + f.taxAmount, 0)
-  return (
-    <div
-      className="reveal mb-7 overflow-hidden rounded-2xl bg-white border border-gray-100"
-      style={{ boxShadow: CARD_SHADOW, animationDelay: `${delay ?? 0}ms` }}
-    >
-      <button onClick={() => setOpen((o) => !o)} className="flex w-full items-center gap-3 px-5 py-4 transition-colors hover:bg-gray-50/60">
-        <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl bg-emerald-50 ring-1 ring-emerald-100">
-          <ShieldCheck className="h-4 w-4 text-emerald-500" />
-        </span>
-        <div className="flex-1 text-left">
-          <p className="text-sm font-semibold text-gray-900">{items.length} bill{items.length === 1 ? "" : "s"} matched against your 2B/2A</p>
-          <p className="mt-0.5 text-xs text-gray-500">
-            Invoice, date and value all line up. <span className="tabular-nums">{money(total)}</span> of credit confirmed — nothing to do.
-          </p>
-        </div>
-        <ChevronDown className={`h-4 w-4 flex-shrink-0 text-gray-400 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
-      </button>
-      {open && (
-        <div className="divide-y divide-gray-50 border-t border-gray-50">
-          {items.slice(0, 100).map((f) => (
-            <div key={f.id} className="flex items-center gap-3 px-5 py-3">
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm text-gray-700">{f.bill?.name ?? f.matched?.name ?? f.bill?.gstin ?? "—"}</p>
-                <p className="truncate font-mono text-xs text-gray-400">{f.bill?.invoiceNo ?? f.matched?.invoiceNo}{(f.bill?.date ?? f.matched?.date) ? ` · ${f.bill?.date ?? f.matched?.date}` : ""}</p>
-              </div>
-              <span className="hidden flex-shrink-0 rounded-full border border-emerald-100 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 sm:inline-block">
-                {TIER_LABEL[f.tier] ?? "matched"}
-              </span>
-              <span className="text-sm font-semibold tabular-nums text-gray-700">{money(f.taxAmount)}</span>
-            </div>
-          ))}
-          {items.length > 100 && (
-            <p className="px-5 py-3 text-xs text-gray-400">+{items.length - 100} more, matched the same way.</p>
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
-
 function Duplicates({ items, delay }: { items: ReconFinding[]; delay?: number }) {
   const [open, setOpen] = useState(false)
   return (
