@@ -710,6 +710,13 @@ export const demoReconcile: ReconView = {
     },
   ],
   attention: [],
+  matched: [
+    { id: "rec-matched-1", billId: "demo-bill-matched-1", state: "matched_exact", tier: "exact", matchSource: "2b", taxAmount: 30240,
+      reasoning: "Invoice number, date and value all line up with your GSTR-2B.",
+      aiReasoning: null, signals: { invoice: "exact", dateDeltaDays: 0, valueMatch: true, source: "2b" },
+      bill: { name: "Asian Paints Ltd", gstin: "27AAACA1234N1Z2", invoiceNo: "AP/MH/55120", date: "2026-05-31", taxable: 168000, tax: 30240 },
+      matched: { name: "Asian Paints Ltd", gstin: "27AAACA1234N1Z2", invoiceNo: "AP/MH/55120", date: "31-05-2026", taxable: 168000, tax: 30240 } },
+  ],
   duplicates: [
     { id: "rec-dup-1", billId: "demo-bill-dup-1", state: "duplicate", tier: "none", matchSource: null, taxAmount: 540,
       reasoning: "Already on file — not double-counted.",

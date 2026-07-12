@@ -223,6 +223,9 @@ export const toolImpls: Record<string, Impl> = {
           reconciledPct: rc.summary.reconciledPct,
         },
         atRisk: (rc.atRisk ?? []).slice(0, 8).map((f) => ({ vendor: f.bill?.name ?? null, invoiceNo: f.bill?.invoiceNo ?? null, tax: r0(f.taxAmount) })),
+        // The auto-reconciled bills, so "which invoices ARE reconciled" is answerable
+        // (previously only a count was available).
+        matched: (rc.matched ?? []).slice(0, 10).map((f) => ({ vendor: f.bill?.name ?? f.matched?.name ?? null, invoiceNo: f.bill?.invoiceNo ?? f.matched?.invoiceNo ?? null, tax: r0(f.taxAmount), how: f.tier })),
       },
     }
   },

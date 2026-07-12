@@ -704,6 +704,7 @@ export interface ReconView {
   atRisk: ReconFinding[]
   review: ReconFinding[]
   attention: ReconFinding[]      // value_mismatch / ims_rejected (bill ↔ portal, detail differs)
+  matched: ReconFinding[]        // exact/fuzzy/ai — the auto-reconciled bills (bill ↔ portal both present)
   duplicates: ReconFinding[]     // same bill forwarded twice (bill-vs-bill, NOT a portal miss)
   unbooked: ReconFinding[]
   lastRun: string | null
@@ -808,9 +809,9 @@ export async function getReconciliation(userId: string): Promise<ReconView> {
   })
 
   let matched = 0, attention = 0, atRiskN = 0, atRiskTax = 0, review = 0, unbooked = 0, dupes = 0
-  const atRiskArr: ReconFinding[] = [], reviewArr: ReconFinding[] = [], attentionArr: ReconFinding[] = [], unbookedArr: ReconFinding[] = [], duplicatesArr: ReconFinding[] = []
+  const atRiskArr: ReconFinding[] = [], reviewArr: ReconFinding[] = [], attentionArr: ReconFinding[] = [], unbookedArr: ReconFinding[] = [], duplicatesArr: ReconFinding[] = [], matchedArr: ReconFinding[] = []
   for (const f of findings) {
-    if (MATCHED.has(f._state)) matched++
+    if (MATCHED.has(f._state)) { matched++; matchedArr.push(f) }
     // CANONICAL at-risk rule (must stay byte-identical with getVendors):
     //   at-risk = missing_in_2b AND NOT (17(5)-blocked OR 16(4)-expired OR reverse-charge).
     // Blocked → legally unclaimable even if the vendor files. Expired → forfeit.
@@ -840,6 +841,7 @@ export async function getReconciliation(userId: string): Promise<ReconView> {
     atRisk: atRiskArr.sort(sortByTax),
     review: reviewArr.sort(sortByTax),
     attention: attentionArr.sort(sortByTax),
+    matched: matchedArr.sort(sortByTax),
     duplicates: duplicatesArr.sort(sortByTax),
     unbooked: unbookedArr.sort(sortByTax),
     lastRun: (runRow?.finished_at as string) ?? lastRun,

@@ -688,7 +688,7 @@ function isCreditNote(r: Pick<ImsRow, "section" | "doc_type">): boolean {
   return r.section.includes("cn") || String(r.doc_type ?? "").toUpperCase() === "C"
 }
 
-function toItem(r: ImsRow, now: Date, member2b: Set<string>): ImsInboxItem {
+function toItem(r: ImsRow, now: Date, member2b: Set<string>, nameByGstin: Map<string, string>): ImsInboxItem {
   const igst = Number(r.igst ?? 0), cgst = Number(r.cgst ?? 0), sgst = Number(r.sgst ?? 0), cess = Number(r.cess ?? 0)
   // Credit notes reduce ITC → signed negative so every rollup that sums it.tax
   // (taxAtRisk / pastCutoffTax / settledTax) nets a settled CN instead of inflating.
@@ -702,7 +702,12 @@ function toItem(r: ImsRow, now: Date, member2b: Set<string>): ImsInboxItem {
     id: r.id,
     section: r.section,
     supplierGstin: r.supplier_gstin,
-    supplierName: r.supplier_name,
+    // The GSTN IMS API frequently omits the trade name (only the GSTIN is
+    // reliable). Backfill from the name we DO hold for that GSTIN — from a
+    // generated 2B (which carries trdnm) or a bill the user forwarded — so the
+    // inbox shows "Sharma Steel", not "Unknown". Falls back to null only for a
+    // brand-new supplier we've truly never seen named.
+    supplierName: r.supplier_name || (r.supplier_gstin ? nameByGstin.get(normGstin(r.supplier_gstin) ?? "") ?? null : null),
     docNumber: r.doc_number,
     docDate: r.doc_date,
     docType: r.doc_type,
@@ -759,14 +764,29 @@ export const getImsInbox = cache(async (userId: string): Promise<ImsInbox> => {
   // supplier), so which period it settled in is irrelevant. windowPeriods() excludes
   // the out-of-window seed 2B, so nothing is ever falsely marked accepted.
   const member2b = new Set<string>()
+  // GSTIN → trade name, harvested from the SAME 2B invoices we load for member2b
+  // (2B carries trdnm; IMS and 2A often don't). Zero extra 2B reads.
+  const nameByGstin = new Map<string, string>()
   await Promise.all(
     windowPeriods(now).map(async (period) => {
       const invoices = await getPeriod2bInvoices(userId, period)
-      for (const i of invoices) member2b.add(memberKey(i.supplierGstin, i.invoiceNo))
+      for (const i of invoices) {
+        member2b.add(memberKey(i.supplierGstin, i.invoiceNo))
+        const g = normGstin(i.supplierGstin)
+        if (g && i.supplierName && !nameByGstin.has(g)) nameByGstin.set(g, i.supplierName)
+      }
     }),
   )
+  // Second source: vendors the user has forwarded a bill from — we captured the
+  // printed name. Fills GSTINs with no 2B history (e.g. current-month IMS docs).
+  const { data: contacts } = await supabase
+    .from("vendor_contacts").select("vendor_gstin, vendor_name").eq("user_id", userId).not("vendor_gstin", "is", null)
+  for (const c of contacts ?? []) {
+    const g = normGstin(c.vendor_gstin as string)
+    if (g && c.vendor_name && !nameByGstin.has(g)) nameByGstin.set(g, c.vendor_name as string)
+  }
 
-  const items = rows.map((r) => toItem(r, now, member2b))
+  const items = rows.map((r) => toItem(r, now, member2b, nameByGstin))
 
   let accepted = 0, rejected = 0, pending = 0, noAction = 0, queued = 0, taxAtRisk = 0
   let pastCutoffCount = 0, pastCutoffTax = 0
