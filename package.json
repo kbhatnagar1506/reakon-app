@@ -91,12 +91,15 @@
     "zod": "3.25.76"
   },
   "devDependencies": {
+    "@eslint/eslintrc": "^3.3.6",
     "@tailwindcss/postcss": "^4.1.9",
     "@types/node": "^24",
     "@types/papaparse": "^5.5.2",
     "@types/pdf-parse": "^1.1.5",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "eslint": "^9.39.5",
+    "eslint-config-next": "15.5.18",
     "postcss": "^8.5",
     "tailwindcss": "^4.1.9",
     "tsx": "^4.23.0",
