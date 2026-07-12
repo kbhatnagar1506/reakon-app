@@ -71,10 +71,17 @@ export default function UploadPanel({ demo = false }: { demo?: boolean }) {
       try {
         const r = await fetch(`/api/documents/${documentId}/extract`)
         const d = await r.json()
-        const ex = d?.extraction
+        // One file can hold several bills — the endpoint returns them all.
+        const bills = Array.isArray(d?.extractions) ? d.extractions : d?.extraction ? [d.extraction] : []
+        const ex = bills[0]
         if (ex?.status === "done") {
-          const verdict = ex.itc_scenario ? String(ex.itc_scenario).replace(/_/g, " ") : "extracted"
-          patch(key, { status: "done", detail: ex.needs_review ? "extracted — needs a quick review" : verdict })
+          if (bills.length > 1) {
+            const nReview = bills.filter((b: { needs_review?: boolean }) => b?.needs_review).length
+            patch(key, { status: "done", detail: `${bills.length} bills extracted${nReview ? ` · ${nReview} need a quick review` : ""}` })
+          } else {
+            const verdict = ex.itc_scenario ? String(ex.itc_scenario).replace(/_/g, " ") : "extracted"
+            patch(key, { status: "done", detail: ex.needs_review ? "extracted — needs a quick review" : verdict })
+          }
           pollers.current.delete(key)
           router.refresh()
           return

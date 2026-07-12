@@ -106,7 +106,7 @@ const lineItemSchema = {
   },
 }
 
-const responseSchema = {
+const invoiceSchema = {
   type: Type.OBJECT,
   properties: {
     document_type: {
@@ -145,10 +145,22 @@ const responseSchema = {
   ],
 }
 
+// A single file may hold ONE invoice or SEVERAL distinct invoices (a batch scan /
+// a multi-invoice PDF). The model returns one entry per invoice under `documents`
+// — length 1 for the overwhelmingly common single-bill case.
+const responseSchema = {
+  type: Type.OBJECT,
+  properties: {
+    documents: { type: Type.ARRAY, items: invoiceSchema },
+  },
+  required: ["documents"],
+}
+
 const SYSTEM_PROMPT = `You are an expert at reading Indian GST tax documents (invoices, bills, credit/debit notes, receipts).
-Extract every field accurately from the document image/PDF.
+A single file may contain ONE invoice or SEVERAL genuinely distinct invoices (e.g. a batch scan, or several invoices in one PDF). Return one entry per invoice under "documents", and extract every field accurately from each.
 
 Rules:
+- ONE invoice vs MANY: create separate entries ONLY for genuinely DISTINCT invoices — different invoice numbers, or clearly separate invoice documents. A single invoice that spans multiple pages, or has many line items across pages under the SAME invoice number, is ONE invoice — do NOT split it. Never emit the same invoice as more than one entry. When in doubt, treat it as ONE invoice. (Splitting one invoice in two would double-count the tax — never do it.)
 - GSTIN is a 15-character code: 2 digits (state) + 5 letters + 4 digits + 1 letter + 1 alphanumeric + "Z" + 1 alphanumeric. Read it character by character; do not guess. Use null if no clear GSTIN is present.
 - There are usually TWO parties: the supplier/vendor (who issued it) and the buyer/recipient ("Bill To"). Map each GSTIN to the correct party. Do not swap them.
 - document_type: "tax_invoice" for a GST tax invoice, "bill_of_supply" for non-taxable/composition supply, "credit_note"/"debit_note" if the document says so, "receipt" for a simple payment receipt, "utility_bill" for electricity/telecom/etc., else "other".
@@ -197,7 +209,7 @@ export async function extractDocument(opts: {
   bytes: Uint8Array
   mimeType: string
   userGstin?: string | null
-}): Promise<ExtractionResult> {
+}): Promise<ExtractionResult[]> {
   const { bytes, mimeType, userGstin } = opts
 
   if (!VISION_MIMES.has(mimeType)) {
@@ -207,7 +219,7 @@ export async function extractDocument(opts: {
   const base64 = Buffer.from(bytes).toString("base64")
   const contents = [
     { inlineData: { mimeType, data: base64 } },
-    { text: "Extract all GST fields from this document as JSON." },
+    { text: "Extract every distinct invoice in this file as JSON — one entry per invoice under `documents`." },
   ]
 
   const config = {
@@ -239,6 +251,34 @@ export async function extractDocument(opts: {
     throw new Error("Gemini returned non-JSON output")
   }
 
+  // Schema returns { documents: [...] }. Be defensive: accept a bare single-invoice
+  // object too, and never return zero rows — a blank/junk scan still gets one
+  // needs_review row so the document is recorded, not silently dropped.
+  const rawInvoices = Array.isArray(parsed.documents)
+    ? (parsed.documents as Record<string, unknown>[])
+    : looksLikeInvoice(parsed) ? [parsed] : []
+  const invoices = rawInvoices.length ? rawInvoices : [{}]
+
+  const results = invoices.map((inv) => mapInvoice(inv ?? {}, userGstin ?? null, usedModel))
+
+  console.log(
+    `[gemini] extracted mime=${mimeType} bytes=${bytes.length} model=${usedModel} bills=${results.length} ` +
+    results.map((r, i) => `#${i}{type=${r.document_type},dir=${r.direction},conf=${r.confidence},nr=${r.needs_review}${r.review_reason ? `:${r.review_reason}` : ""}}`).join(" "),
+  )
+
+  return results
+}
+
+/** True if a parsed object looks like a bare single-invoice payload — a defensive
+ *  fallback for when the model ignores the `documents` array wrapper. */
+function looksLikeInvoice(o: Record<string, unknown> | null | undefined): boolean {
+  return !!o && ("invoice_number" in o || "vendor_gstin" in o || "line_items" in o || "total_amount" in o || "document_type" in o)
+}
+
+/** Map one raw invoice object from Gemini into a validated ExtractionResult (field
+ *  coercion + direction + needs_review). Run once per bill in a (possibly multi-
+ *  invoice) file. */
+function mapInvoice(parsed: Record<string, unknown>, userGstin: string | null, usedModel: string): ExtractionResult {
   const vendorGstinRaw =
     typeof parsed.vendor_gstin === "string" && parsed.vendor_gstin.trim()
       ? parsed.vendor_gstin.trim()
@@ -278,16 +318,12 @@ export async function extractDocument(opts: {
     confidence:     coerceNum(parsed.confidence) ?? 0,
   }
 
-  const direction = deriveDirection(userGstin ?? null, fields.vendor_gstin, fields.buyer_gstin)
+  const direction = deriveDirection(userGstin, fields.vendor_gstin, fields.buyer_gstin)
 
-  // needs_review gates the "couldn't read it clearly — resend" message, so it must
-  // mean the OCR is genuinely untrustworthy — NOT that the doc is merely ambiguous.
-  // A clear B2C retail receipt (no buyer GSTIN, so direction === "unknown") reads
-  // perfectly; bouncing it told users to "resend a sharper photo" of a sharp photo.
-  // Ambiguous direction / a missing invoice number are handled downstream by the
-  // verdict engine (unknown direction is treated as a purchase) + a follow-up question.
-  // arithmetic_mismatch: taxable+taxes ≠ total beyond tolerance — either a misread
-  // digit (most likely) or a genuinely inconsistent invoice; both deserve eyes.
+  // needs_review gates the "couldn't read it — resend" message, so it must mean the
+  // OCR is genuinely untrustworthy, NOT merely ambiguous. Ambiguous direction / a
+  // missing invoice number are handled downstream (unknown → treated as purchase +
+  // a follow-up). arithmetic_mismatch: taxable+taxes ≠ total beyond tolerance.
   const arithmetic = checkArithmetic(fields)
   const review_reason =
     fields.confidence < 0.65 ? `low_confidence:${fields.confidence}` :
@@ -295,12 +331,6 @@ export async function extractDocument(opts: {
     !arithmetic.ok ? arithmetic.reason :
     null
   const needs_review = review_reason !== null
-
-  console.log(
-    `[gemini] extracted mime=${mimeType} bytes=${bytes.length} model=${usedModel} ` +
-    `type=${fields.document_type} conf=${fields.confidence} needs_review=${needs_review}` +
-    `${review_reason ? ` reason=${review_reason}` : ""}`,
-  )
 
   return { ...fields, direction, needs_review, review_reason, model: usedModel }
 }

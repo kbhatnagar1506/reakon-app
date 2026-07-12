@@ -14,6 +14,7 @@ export interface LineItem {
 }
 
 export interface DocExtraction {
+  bill_index: number
   status: "pending" | "processing" | "done" | "failed"
   document_type: string | null
   direction: "purchase" | "sales" | "unknown"
@@ -47,11 +48,14 @@ export interface DocRow {
   size_bytes: number
   source: string
   created_at: string
+  /** The file's first bill — kept for callers that expect a single extraction. */
   extraction: DocExtraction | null
+  /** Every bill extracted from the file, ordered by bill_index (≥1). */
+  bills: DocExtraction[]
 }
 
 const EXTRACTION_COLS =
-  "status, document_type, direction, vendor_name, vendor_gstin, buyer_name, buyer_gstin, " +
+  "bill_index, status, document_type, direction, vendor_name, vendor_gstin, buyer_name, buyer_gstin, " +
   "invoice_number, invoice_date, place_of_supply, line_items, taxable_amount, cgst_amount, " +
   "sgst_amount, igst_amount, cess_amount, total_amount, confidence, needs_review, " +
   "itc_scenario, itc_blocked, itc_amount, blocked_category, flagged_for_review"
@@ -122,7 +126,13 @@ export async function getUserDocuments(userId: string): Promise<DocRow[]> {
   if (error) throw new Error(`getUserDocuments failed: ${error.message}`)
 
   return (data ?? []).map((d) => {
-    const ext = Array.isArray(d.document_extractions) ? d.document_extractions[0] : d.document_extractions
+    // A file may hold several bills — normalise to an ordered array.
+    const raw = Array.isArray(d.document_extractions)
+      ? d.document_extractions
+      : d.document_extractions ? [d.document_extractions] : []
+    const bills: DocExtraction[] = (raw as DocExtraction[])
+      .map((e) => ({ ...e, line_items: Array.isArray(e.line_items) ? e.line_items : [] }))
+      .sort((a, b) => (a.bill_index ?? 0) - (b.bill_index ?? 0))
     return {
       id: d.id as string,
       original_filename: (d.original_filename as string) ?? null,
@@ -130,7 +140,8 @@ export async function getUserDocuments(userId: string): Promise<DocRow[]> {
       size_bytes: Number(d.size_bytes ?? 0),
       source: (d.source as string) ?? "whatsapp",
       created_at: d.created_at as string,
-      extraction: ext ? ({ ...(ext as DocExtraction), line_items: Array.isArray((ext as DocExtraction).line_items) ? (ext as DocExtraction).line_items : [] }) : null,
+      extraction: bills[0] ?? null,
+      bills,
     }
   })
 }

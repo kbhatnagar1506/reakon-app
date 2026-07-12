@@ -278,6 +278,7 @@ export const demoMonthInvoices: Record<string, MonthInvoices> = {}
 // ─────────────────────────────────────────────────────────────────────────────
 function ext(p: Partial<DocExtraction>): DocExtraction {
   return {
+    bill_index: 0,
     status: "done",
     document_type: "tax_invoice",
     direction: "purchase",
@@ -293,7 +294,7 @@ function ext(p: Partial<DocExtraction>): DocExtraction {
 function doc(
   id: string, mime: string, size: number, created: string, e: DocExtraction,
 ): DocRow {
-  return { id, original_filename: `${id}.${mime === "application/pdf" ? "pdf" : "jpg"}`, mime_type: mime, size_bytes: size, source: "whatsapp", created_at: created, extraction: e }
+  return { id, original_filename: `${id}.${mime === "application/pdf" ? "pdf" : "jpg"}`, mime_type: mime, size_bytes: size, source: "whatsapp", created_at: created, extraction: e, bills: [e] }
 }
 
 export const demoDocs: DocRow[] = [
