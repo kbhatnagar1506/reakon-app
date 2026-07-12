@@ -1,0 +1,4 @@
+# Every merge into main requires an approving review from a code owner.
+# reakon-in is the sole reviewer/merger identity — see branch protection on
+# main (required_pull_request_reviews.require_code_owner_reviews: true).
+* @reakon-in
