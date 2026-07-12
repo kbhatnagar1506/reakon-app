@@ -95,11 +95,27 @@ export async function composeBrief(events: BriefEvent[], ownerName?: string | nu
             (extra > 0 ? `\nPlus ${extra} more minor events — mention only as "and ${extra} more".` : ""),
         }],
       }],
-      config: { systemInstruction: COMPOSER_SYSTEM, temperature: 0.4, maxOutputTokens: 400 },
+      config: {
+        systemInstruction: COMPOSER_SYSTEM,
+        temperature: 0.4,
+        maxOutputTokens: 500,
+        // 2.5-flash's adaptive thinking is on by default and its tokens count
+        // AGAINST maxOutputTokens — for a short deterministic writing task like
+        // this, invisible reasoning tokens can eat the whole budget and cut the
+        // visible reply off mid-sentence (finishReason:MAX_TOKENS, but res.text
+        // still non-empty, so the naive length check below waved it through).
+        // This IS what shipped a truncated brief ("Your ITC of ₹1,17,871 from")
+        // to a real user. No reasoning is needed to write a 2-6 line note.
+        thinkingConfig: { thinkingBudget: 0 },
+      },
     })
+    const finishReason = res.candidates?.[0]?.finishReason
     const text = res.text?.trim()
-    if (text && text.length > 10) return text
-    console.warn("[notify/compose] empty model output — using fallback")
+    // finishReason must be STOP (a natural end) — MAX_TOKENS/SAFETY/etc. mean the
+    // text is truncated or suspect even if non-empty. This is the guard that was
+    // missing: never send a reply the model didn't actually finish.
+    if (text && text.length > 10 && finishReason === "STOP") return text
+    console.warn(`[notify/compose] rejecting model output (finishReason=${finishReason}, len=${text?.length ?? 0}) — using fallback`)
     return fallbackBrief(urgentFirst)
   } catch (e) {
     console.error("[notify/compose] model failed — using fallback:", e instanceof Error ? e.message : e)
