@@ -13,6 +13,7 @@ import { getOverviewVerdict } from "@/lib/gst/overview-verdict"
 import { getEligibleClaimable } from "@/lib/itc/eligible"
 import { monthlySnapshot } from "@/lib/itc/stats"
 import { getItcOverview } from "@/lib/gst/overview"
+import { getCreditData, getPeriod2bInvoices } from "@/lib/gst/invoices"
 import { getGstReturns } from "@/lib/gst/returns"
 import { getLive2a } from "@/lib/gst/sync2a"
 import { getReconciliation, reconcileForUser, getReconHistory, getBillTimeline } from "@/lib/gst/reconcile"
@@ -30,6 +31,29 @@ type ToolResult = { output: Record<string, unknown> } | { error: string }
 type Impl = (args: Record<string, unknown>, userId: string) => Promise<ToolResult>
 
 const r0 = (n: number | null | undefined) => Math.round(Number(n) || 0)
+
+const MONTHS3 = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"]
+/** Resolve a loose month string ("feb", "February 2026", "022026") to an MMYYYY
+ *  period that actually has data. No year → the most recent matching month. */
+function resolveMonth(input: string, available: { value: string; label: string }[]): string | null {
+  const s = input.trim().toLowerCase()
+  if (/^\d{6}$/.test(s)) return available.find((p) => p.value === s)?.value ?? s
+  const m = /([a-z]{3,})\s*'?\s*(\d{2,4})?/.exec(s)
+  if (!m) return null
+  const mi = MONTHS3.indexOf(m[1].slice(0, 3))
+  if (mi < 0) return null
+  const mm = String(mi + 1).padStart(2, "0")
+  if (m[2]) {
+    const yr = m[2].length === 2 ? `20${m[2]}` : m[2]
+    const cand = `${mm}${yr}`
+    return available.find((p) => p.value === cand)?.value ?? null
+  }
+  // No year: newest available period for that month.
+  const matches = available
+    .filter((p) => p.value.slice(0, 2) === mm)
+    .sort((a, b) => Number(b.value.slice(2) + b.value.slice(0, 2)) - Number(a.value.slice(2) + a.value.slice(0, 2)))
+  return matches[0]?.value ?? null
+}
 
 /** Numbering base shared with the WhatsApp digest and stage_ims_decision —
  *  the ONE canonical actionable set (lib/gst/ims.ts). */
@@ -102,6 +126,45 @@ export const toolImpls: Record<string, Impl> = {
         months: (o.periods ?? []).slice(0, 12).map((p) => ({
           period: p.label, itcAvailable: r0(p.itcAvailable), suppliers: p.supplierCount, docs: p.totalDocs,
         })),
+        // These are LOCKED GSTR-2B figures — they will NOT sum to get_claimable_itc's
+        // "claimable now", which also adds the current open month's live 2A and
+        // subtracts 17(5)-blocked credit. If the user notices the gap, explain that.
+        note: "locked 2B per month; differs from 'claimable now' (adds current-month 2A, minus blocked).",
+      },
+    }
+  },
+
+  async get_month_detail(args, userId) {
+    const monthArg = typeof args.month === "string" ? args.month.trim() : ""
+    if (!monthArg) return { error: "month is required (e.g. 'Feb 2026' or 'feb')." }
+    const credit = await getCreditData(userId)
+    const period = resolveMonth(monthArg, credit.periods)
+    if (!period) {
+      return { output: { found: false, availableMonths: credit.periods.map((p) => p.label), note: "Couldn't resolve that month — offer the available ones above." } }
+    }
+    const label = credit.periods.find((p) => p.value === period)?.label ?? period
+    const invoices = await getPeriod2bInvoices(userId, period)
+
+    // Aggregate the period's 2B invoices per supplier (the breakdown behind the
+    // month's ITC total — the piece get_itc_by_month only counts, never names).
+    const bySupplier = new Map<string, { name: string; gstin: string; itc: number; unavailable: number; invoices: number }>()
+    for (const inv of invoices) {
+      const key = inv.supplierGstin || inv.supplierName
+      const s = bySupplier.get(key) ?? { name: inv.supplierName, gstin: inv.supplierGstin, itc: 0, unavailable: 0, invoices: 0 }
+      s.invoices += 1
+      if (inv.itcAvailable) s.itc += inv.totalTax
+      else s.unavailable += inv.totalTax
+      bySupplier.set(key, s)
+    }
+    const suppliers = [...bySupplier.values()].sort((a, b) => b.itc - a.itc)
+    const shown = suppliers.slice(0, 15)
+    return {
+      output: {
+        period: label,
+        totalItcAvailable: r0(suppliers.reduce((s, x) => s + x.itc, 0)),
+        supplierCount: suppliers.length,
+        suppliers: shown.map((s) => ({ name: s.name, gstin: s.gstin, itc: r0(s.itc), invoices: s.invoices, ...(s.unavailable > 0 ? { itcUnavailable: r0(s.unavailable) } : {}) })),
+        overflow: suppliers.length > shown.length ? suppliers.length - shown.length : 0,
       },
     }
   },

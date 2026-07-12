@@ -42,6 +42,21 @@ const readDecls: FunctionDeclaration[] = [
     parameters: { type: Type.OBJECT, properties: {} },
   },
   {
+    name: "get_month_detail",
+    description:
+      "The SUPPLIER-LEVEL breakdown of one past month's GSTR-2B ITC: which vendors contributed, how much ITC each, " +
+      "and invoice counts — the detail get_itc_by_month only counts. Use when the user asks 'which suppliers', " +
+      "'tell me all', 'name them', 'break down <month>', 'who's in Feb' after a monthly figure. Pass the month as " +
+      "'Feb 2026', 'feb', or MMYYYY ('022026'); no year = the most recent such month.",
+    parameters: {
+      type: Type.OBJECT,
+      properties: {
+        month: { type: Type.STRING, description: "Month to break down: 'Feb 2026', 'feb', or MMYYYY like '022026'." },
+      },
+      required: ["month"],
+    },
+  },
+  {
     name: "get_gst_returns",
     description:
       "GSTR-1 (sales) vs GSTR-3B (tax settled + ITC claimed) vs GSTR-2B (purchases) for the year, plus mismatches. " +
