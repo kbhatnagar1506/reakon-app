@@ -1,29 +1,89 @@
 name: CI
 
-# Runs on every PR into main — the check that branch protection requires before
-# a merge is allowed. Typecheck only for now: eslint isn't actually installed/
-# configured in this repo (the "lint" script has no eslint dependency or config),
-# so it can't be a CI gate yet without setting that up separately.
+# Every PR into main must pass these before branch protection allows a merge.
+# Three independent jobs run in parallel, so total wall-clock ≈ the slowest one
+# (build), not the sum.
 on:
   pull_request:
     branches: [main]
 
+# A new push to the same PR cancels the previous, still-running CI — don't burn
+# Actions minutes finishing a run whose commit is already obsolete.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Least privilege: the whole workflow can only read the repo. No job here needs
+# write access to contents, issues, or deployments.
+permissions:
+  contents: read
+
 jobs:
+  # 1. Type safety. This is the ONLY thing enforcing TS correctness — next.config
+  #    sets typescript.ignoreBuildErrors:true, so `next build` (the build job) will
+  #    happily bundle code with type errors. Without this job they'd reach prod.
   typecheck:
     name: typecheck
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-
       - uses: pnpm/action-setup@v4
         with:
           version: 10.20.0
-
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: pnpm
-
       - run: pnpm install --frozen-lockfile
-
       - run: npx tsc --noEmit
+
+  # 2. Real production build — catches exactly what Heroku's build would catch
+  #    (bad imports, server/client boundary violations, route/RSC errors, failed
+  #    static generation), but BEFORE the merge instead of after it's already live.
+  #    Verified secret-free: every real secret is read at request time, so the
+  #    build only needs the two NEXT_PUBLIC_* client vars to be well-formed. The
+  #    dummy values below are fake by design and never touch a real backend.
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.20.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # Persist Next.js's build cache across runs for faster incremental builds.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.next/cache
+          key: nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.sha }}
+          restore-keys: |
+            nextjs-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}-
+      - run: pnpm build
+        env:
+          NODE_ENV: production
+          NEXT_PUBLIC_SUPABASE_URL: https://ci-dummy.supabase.co
+          NEXT_PUBLIC_TURNSTILE_SITE_KEY: 1x00000000000000000000AA
+          SUPABASE_SERVICE_ROLE_KEY: ci-dummy-service-role-key
+          APP_URL: https://ci.example.com
+
+  # 3. Secret scan — this is a financial platform; a committed Supabase service
+  #    key, Twilio token or GST credential would be a live breach. gitleaks scans
+  #    the commits introduced by the PR and fails if any match a secret pattern.
+  secret-scan:
+    name: secret-scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # gitleaks needs history to diff the PR's commits
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
