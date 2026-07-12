@@ -32,6 +32,7 @@ function fmtDate(s: string | null): string {
 const BUCKET: Record<string, string> = {
   at_risk: "bg-red-100 text-red-700", attention: "bg-amber-100 text-amber-700",
   review: "bg-blue-100 text-blue-700", unbooked: "bg-slate-200 text-slate-600", duplicate: "bg-gray-200 text-gray-500",
+  matched: "bg-emerald-100 text-emerald-700",
 }
 
 const VENDOR_TONE: Record<string, string> = {

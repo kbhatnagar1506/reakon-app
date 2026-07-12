@@ -300,7 +300,7 @@ export async function getCaPortfolio(caUserId: string): Promise<CaClientRow[]> {
 // ── one client's full detail (the CA drill-through "Excel sheet") ───────
 export interface CaClientInvoiceRow {
   id: string
-  bucket: "at_risk" | "attention" | "review" | "unbooked" | "duplicate"
+  bucket: "at_risk" | "attention" | "review" | "unbooked" | "duplicate" | "matched"
   statusLabel: string
   vendor: string
   gstin: string
@@ -376,6 +376,7 @@ export interface CaClientDetail {
 const STATUS_LABEL: Record<string, string> = {
   missing_in_2b: "At risk", value_mismatch: "Value mismatch", ims_rejected: "IMS rejected",
   needs_review: "Needs review", unbooked: "Unbooked", duplicate: "Duplicate",
+  matched_exact: "Reconciled", matched_fuzzy: "Reconciled", matched_ai: "Reconciled",
 }
 
 function toInvoiceRow(f: ReconFinding, bucket: CaClientInvoiceRow["bucket"]): CaClientInvoiceRow {
@@ -424,6 +425,7 @@ async function buildWorkspaceDetail(userId: string): Promise<CaClientDetail | nu
       ...recon.review.map((f) => toInvoiceRow(f, "review")),
       ...recon.unbooked.map((f) => toInvoiceRow(f, "unbooked")),
       ...recon.duplicates.map((f) => toInvoiceRow(f, "duplicate")),
+      ...recon.matched.map((f) => toInvoiceRow(f, "matched")),
     ] : []
 
     const deadlines: CaDeadlineRow[] = (dl?.items ?? []).map((d) => ({
