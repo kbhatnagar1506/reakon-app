@@ -465,8 +465,14 @@ async function reconcileForUserInner(userId: string, gated: boolean, trigger: st
       // candidate (or land as a phantom missing_in_2b, inflating at-risk tax).
       if (b.itc_scenario === "superseded") return false
       const v = normGstin(b.vendor_gstin)
-      if (b.buyer_gstin && normGstin(b.buyer_gstin) === ownGstin) return true
-      return !!v && v !== ownGstin     // has a vendor that isn't us → a purchase
+      const buyer = normGstin(b.buyer_gstin)
+      if (buyer === ownGstin) return true              // buyer is us → our purchase
+      // Buyer is a VALID other GSTIN → billed to someone else, so it is NOT our ITC
+      // (a bill forwarded for reference / by mistake). Exclude — but only when the
+      // buyer parses to a real GSTIN, so an uncaptured/malformed buyer still gets the
+      // benefit of the doubt and is kept as a purchase below (e.g. NIMIK, buyer null).
+      if (buyer && buyer !== ownGstin) return false
+      return !!v && v !== ownGstin     // buyer unknown, vendor isn't us → a purchase
     })
     .map((b) => {
       const tax = Number(b.cgst_amount ?? 0) + Number(b.sgst_amount ?? 0) + Number(b.igst_amount ?? 0) + Number(b.cess_amount ?? 0)

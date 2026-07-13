@@ -13,7 +13,7 @@ import { getVendors } from "@/lib/gst/vendors"
 import { getUnclaimedItc } from "@/lib/gst/unclaimed"
 import { getCreditHistory } from "@/lib/gst/credit-history"
 import { getCreditData } from "@/lib/gst/invoices"
-import { getImsInbox } from "@/lib/gst/ims"
+import { getImsInbox, actionableImsItems } from "@/lib/gst/ims"
 
 export interface InvariantFailure {
   invariant: string
@@ -44,6 +44,14 @@ export async function checkInvariants(userId: string): Promise<InvariantFailure[
       failures.push({ invariant, expected, actual, delta: Math.round((actual - expected) * 100) / 100 })
     }
   }
+  // value must be ≤ upper (a bound, not an equality — e.g. claimed ≤ claimable).
+  const checkLte = (invariant: string, upper: number, value: number) => {
+    if (value - upper > TOL) failures.push({ invariant, expected: upper, actual: value, delta: Math.round((value - upper) * 100) / 100 })
+  }
+  // exact integer equality (counts — TOL would mask an off-by-one).
+  const checkExact = (invariant: string, expected: number, actual: number) => {
+    if (expected !== actual) failures.push({ invariant, expected, actual, delta: actual - expected })
+  }
 
   // 1. The breakdown panel reconciles to the headline.
   check("grossAvailable − blockedInPortal = eligible",
@@ -68,6 +76,26 @@ export async function checkInvariants(userId: string): Promise<InvariantFailure[
 
   // 6. eligible's locked 2B slice === the overview rollup total.
   check("eligible.locked.from2b = itcOverview.itcAvailable", itcOverview.totals.itcAvailable, eligible.locked.from2b)
+
+  // ── Audit-remediation invariants (the cross-page rules the July-2026 audit found violated) ──
+
+  // 7. Claimed (12-mo) never exceeds Claimable (12-mo hero). The ITC page used to
+  //    show "Claimed ₹2.81L > Claimable ₹2.16L" by mixing a 20-mo and a 12-mo figure.
+  checkLte("currentClaimed ≤ claimable(12mo)", creditData.kpis.totalItc, history.currentClaimed)
+
+  // 8. Overview "matched a bill to X" === the reconcile engine's matched credit (was a
+  //    fabricated eligible−unbooked residual, ~25× the real figure).
+  if (recon) check("overview.confirmedSlice = recon matched credit",
+    recon.matched.reduce((s, f) => s + f.taxAmount, 0), overview.confirmedSlice)
+
+  // 9. The IMS "act now" set === the inbox's own no-action bucket (no past-cutoff leak
+  //    inflating the count / WhatsApp urgency).
+  if (ims) checkExact("actionableImsItems = counts.noAction", ims.counts.noAction, actionableImsItems(ims.items).length)
+
+  // 10. Every "Matched — but check these" item genuinely has a portal match (blocked/
+  //     expired no-match findings must live in the separate "Not claimable" bucket).
+  if (recon) checkExact("attention items all have a portal match",
+    recon.attention.length, recon.attention.filter((f) => f.matched != null).length)
 
   return failures
 }
