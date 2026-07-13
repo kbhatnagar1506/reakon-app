@@ -509,6 +509,7 @@ const creditMonths: CreditMonth[] = RAW.map((m) => {
     deadline: dl,
     deadlinePassed: passed,
     status: m.b3Filed ? "filed" : "pending",
+    notSynced: false,
     invoiceCount: m.docs,
   }
 })
@@ -524,6 +525,7 @@ const deadlines: FyDeadline[] = [...fySet.values()].sort((a, b) => a.daysLeft - 
 
 export const demoCreditHistory: CreditHistory = {
   months: creditMonths,
+  currentClaimed: r2(creditMonths.reduce((s, m) => s + (m.claimed ?? 0), 0)),
   totals: {
     claimable: r2(creditMonths.reduce((s, m) => s + m.claimable, 0)),
     claimed: r2(creditMonths.reduce((s, m) => s + (m.claimed ?? 0), 0)),

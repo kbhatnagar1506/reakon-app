@@ -11,7 +11,7 @@
 
 import { createServerClient } from "@/lib/supabase/server"
 import { periodLabel } from "@/lib/gst/overview"
-import { windowPeriods } from "@/lib/gst/window"
+import { windowPeriods, currentWindow } from "@/lib/gst/window"
 import { buildFilingStates } from "@/lib/gst/filing-state"
 import { fiscalYear, deadline164 } from "@/lib/gst/fy"
 
@@ -27,6 +27,9 @@ export interface CreditMonth {
   deadline: string          // ISO date — 30 Nov of the following FY
   deadlinePassed: boolean
   status: "filed" | "pending"
+  /** No 3B for this period AND it predates our 3B coverage — a data gap, not a
+   *  real filing state. Excluded from the current-picture month table. */
+  notSynced: boolean
   invoiceCount: number
 }
 
@@ -41,6 +44,9 @@ export interface FyDeadline {
 export interface CreditHistory {
   months: CreditMonth[]     // newest first
   totals: { claimable: number; claimed: number; atRisk: number; lost: number }
+  /** 12-month "claimed" (current window) — for co-locating with the 12-month
+   *  claimable hero so Claimed ≤ Claimable and both match My-GST. */
+  currentClaimed: number
   deadlines: FyDeadline[]   // upcoming first
   lastSynced: string | null
   /** True when the at-risk/lost SPLIT is an estimate: for filed months we compare
@@ -84,6 +90,12 @@ export async function getCreditHistory(userId: string, now: Date = new Date()): 
   // boundary) is inside this window.
   const filing = buildFilingStates((threeb ?? []).map((r) => ({ retperiod: r.retperiod as string, filed: !!r.filed })))
 
+  // 12-month claimed, for the pillar that sits beside the 12-month claimable hero.
+  // (totals.claimed stays on the full 16(4) window for the deadline section.)
+  const curWin = new Set(currentWindow(now))
+  let currentClaimed = 0
+  for (const [p, c] of claimedByPeriod) if (curWin.has(p)) currentClaimed = r2(currentClaimed + c)
+
   let lastSynced: string | null = null
   const months: CreditMonth[] = (twob ?? []).map((r) => {
     const period = r.rtnprd as string
@@ -122,6 +134,7 @@ export async function getCreditHistory(userId: string, now: Date = new Date()): 
       deadline: deadline.toISOString(),
       deadlinePassed,
       status: (claimed === null ? "pending" : "filed") as CreditMonth["status"],
+      notSynced: state === "not_synced",
       invoiceCount: Number(r.total_docs ?? 0),
     }
   }).sort((a, b) => periodKey(b.period) - periodKey(a.period))
@@ -159,5 +172,5 @@ export async function getCreditHistory(userId: string, now: Date = new Date()): 
   // (exact), so they don't make it approximate.
   const approx = months.some((m) => m.status === "filed")
 
-  return { months, totals, deadlines, lastSynced, approx }
+  return { months, totals, currentClaimed, deadlines, lastSynced, approx }
 }
