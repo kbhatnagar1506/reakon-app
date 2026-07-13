@@ -363,10 +363,14 @@ function ExceptionCard({ f, tone, i, rightEmpty, highlightDiff, showReasoning, c
   // is the point even without a strong signal to point at.
   const hasSignal = f.signals.invoice != null || f.signals.dateDeltaDays != null || f.signals.valueMatch != null
   const showFooter = (f.reasoning || f.aiReasoning) && (hasSignal || f.tier === "ai" || showReasoning)
+  const toneLabel = tone === "red" ? "at risk — vendor hasn't filed" : tone === "emerald" ? "matched against portal" : "needs review"
+  const aiRef = `Recon: ${f.bill?.name ?? f.matched?.name ?? f.bill?.gstin ?? "unknown"} — ${toneLabel}, tax ${money(f.taxAmount)}${f.bill?.invoiceNo ? `, invoice ${f.bill.invoiceNo}` : ""}${(f.reasoning || f.aiReasoning) ? `. ${f.reasoning ?? f.aiReasoning}` : ""}`
   return (
     <div
       className={`reveal overflow-hidden rounded-2xl bg-white border ${ring} transition-all duration-200 hover:-translate-y-0.5 shadow-[0_1px_3px_rgba(16,24,40,0.04),0_8px_24px_-12px_rgba(16,24,40,0.10)] hover:shadow-[0_4px_14px_rgba(16,24,40,0.07),0_20px_40px_-14px_rgba(16,24,40,0.18)]`}
       style={{ animationDelay: `${i * 60}ms` }}
+      data-ai-ref={aiRef}
+      title="Click to reference in Reakon AI"
     >
       <div className="flex items-center justify-between gap-3 border-b border-gray-50 px-5 py-3">
         <span className="flex min-w-0 items-center gap-2">
@@ -515,7 +519,12 @@ function Duplicates({ items, delay }: { items: ReconFinding[]; delay?: number })
       {open && (
         <div className="divide-y divide-gray-50 border-t border-gray-50">
           {items.map((f) => (
-            <div key={f.id} className="flex items-center gap-3 px-5 py-3">
+            <div
+              key={f.id}
+              className="flex items-center gap-3 px-5 py-3"
+              data-ai-ref={`Duplicate bill ${f.bill?.name ?? f.bill?.gstin ?? "unknown"} — invoice ${f.bill?.invoiceNo ?? "—"}${f.bill?.date ? ` dated ${f.bill.date}` : ""}, ${money(f.taxAmount)} counted once, not double-counted`}
+              title="Click to reference in Reakon AI"
+            >
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm text-gray-700">{f.bill?.name ?? f.bill?.gstin ?? "—"}</p>
                 <p className="truncate font-mono text-xs text-gray-400">{f.bill?.invoiceNo}{f.bill?.date ? ` · ${f.bill.date}` : ""}{f.bill?.gstin ? ` · ${f.bill.gstin}` : ""}</p>
@@ -551,7 +560,12 @@ function Unbooked({ items, delay }: { items: ReconFinding[]; delay?: number }) {
       {open && (
         <div className="divide-y divide-gray-50 border-t border-gray-50">
           {items.slice(0, 100).map((f) => (
-            <div key={f.id} className="flex items-center gap-3 px-5 py-3">
+            <div
+              key={f.id}
+              className="flex items-center gap-3 px-5 py-3"
+              data-ai-ref={`Unbooked invoice from ${f.matched?.name ?? f.matched?.gstin ?? "unknown vendor"} — invoice ${f.matched?.invoiceNo ?? "—"}${f.matched?.date ? ` dated ${f.matched.date}` : ""}, ${money(f.taxAmount)} filed by vendor, no bill sent to us yet`}
+              title="Click to reference in Reakon AI"
+            >
               <div className="min-w-0 flex-1">
                 <p className="truncate text-sm text-gray-700">{f.matched?.name ?? f.matched?.gstin ?? "—"}</p>
                 <p className="truncate font-mono text-xs text-gray-400">{f.matched?.invoiceNo}{f.matched?.date ? ` · ${f.matched.date}` : ""}{f.matched?.gstin ? ` · ${f.matched.gstin}` : ""}</p>

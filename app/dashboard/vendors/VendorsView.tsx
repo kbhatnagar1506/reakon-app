@@ -456,11 +456,14 @@ export default function VendorsView({ view, demo = false }: { view: VendorsView;
             <div className="divide-y divide-gray-50">
               {vendors.map((v, i) => {
                 const st = STATUS[v.status]
+                const aiRef = `Vendor ${v.name}${v.gstin ? ` (${v.gstin})` : ""} — ${st.label}, ${v.invoiceCount} invoice${v.invoiceCount === 1 ? "" : "s"}${v.atRiskTax > 0 ? `, ${inr(v.atRiskTax)} at risk` : `, ${inr(v.totalTax)} credit`}${v.blockedTax > 0 ? `, ${inr(v.blockedTax)} blocked` : ""}${v.lastActivity ? `, last activity ${fmtDate(v.lastActivity)}` : ""}`
                 return (
                   <div
                     key={(v.gstin ?? v.name) + i}
                     className="reveal flex flex-wrap items-center gap-x-4 gap-y-3 px-5 py-3.5 transition-colors hover:bg-gray-50/60 sm:flex-nowrap"
                     style={{ animationDelay: `${Math.min(i, 12) * 60}ms` }}
+                    data-ai-ref={aiRef}
+                    title="Click to reference in Reakon AI"
                   >
                     <div className="min-w-0 flex-1 basis-full sm:basis-auto">
                       <p className="truncate text-sm font-medium text-gray-900">{v.name}</p>

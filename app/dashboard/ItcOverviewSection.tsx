@@ -165,7 +165,12 @@ export default function ItcOverviewSection({ initial, eligible, demo = false, ba
               </thead>
               <tbody className="divide-y divide-gray-50">
                 {periods.slice(0, 3).map((p) => (
-                  <tr key={p.rtnprd} className="transition-colors hover:bg-gray-50/50">
+                  <tr
+                    key={p.rtnprd}
+                    className="transition-colors hover:bg-gray-50/50"
+                    data-ai-ref={`${p.label} — ${p.totalDocs} invoice${p.totalDocs === 1 ? "" : "s"} across ${p.supplierCount} supplier${p.supplierCount === 1 ? "" : "s"}, ITC available ${inr(p.itcAvailable)}${p.itcUnavailable > 0 ? `, ${inr(p.itcUnavailable)} not available` : ""}`}
+                    title="Click to reference in Reakon AI"
+                  >
                     <td className="px-5 py-3 font-medium text-gray-900">{p.label}</td>
                     <td className="px-5 py-3 text-right tabular-nums text-gray-600">{p.totalDocs}</td>
                     <td className="px-5 py-3 text-right font-medium tabular-nums text-emerald-700">{inr(p.itcAvailable)}</td>

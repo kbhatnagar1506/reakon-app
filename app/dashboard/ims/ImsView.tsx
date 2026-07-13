@@ -515,6 +515,7 @@ function Row({
   const pushFailed = !changed && it.pushState === "failed"
   // Settled (already in a generated 2B) recedes — muted text, no hover emphasis.
   const settled = !changed && !queued && it.portalStatus === "no_action" && it.settledIn2b === true
+  const aiRef = `IMS invoice ${it.docNumber} from ${it.supplierName ?? it.supplierGstin ?? "unknown supplier"}${it.supplierGstin ? ` (${it.supplierGstin})` : ""} — ${SECTION_LABEL[it.section] ?? it.section}, tax ${money(it.tax)}, taxable ${money(it.taxable)}, status ${meta.label}${settled ? " (already in 2B)" : ""}${it.pastCutoff ? ", past cut-off" : ""}`
 
   return (
     <div
@@ -522,6 +523,8 @@ function Row({
         changed ? "bg-amber-50/50" : queued ? "bg-blue-50/30" : settled ? "bg-gray-50/30 hover:bg-gray-50/60" : "hover:bg-gray-50/70"
       }`}
       style={{ animationDelay: `${Math.min(index, 12) * 60}ms` }}
+      data-ai-ref={aiRef}
+      title="Click to reference in Reakon AI"
     >
       {/* Supplier + doc */}
       <div className="min-w-0 flex-1">

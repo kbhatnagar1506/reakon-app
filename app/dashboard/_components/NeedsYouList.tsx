@@ -87,6 +87,8 @@ export default function NeedsYouList({
               href={card.ctaHref}
               className="reveal group flex flex-col gap-3 rounded-2xl bg-white border border-gray-100 px-5 py-4 shadow-[0_1px_3px_rgba(16,24,40,0.04),0_8px_24px_-12px_rgba(16,24,40,0.10)] transition-all duration-200 hover:-translate-y-0.5 hover:border-gray-200 hover:shadow-[0_4px_14px_rgba(16,24,40,0.07),0_20px_40px_-14px_rgba(16,24,40,0.18)] sm:flex-row sm:items-center sm:gap-4"
               style={{ animationDelay: `${120 + i * 70}ms` }}
+              data-ai-ref={`${card.title} — ${card.body}`}
+              title="Click to reference in Reakon AI"
             >
               {/* Tile + text stay side-by-side on every breakpoint */}
               <div className="flex min-w-0 flex-1 items-center gap-4">
