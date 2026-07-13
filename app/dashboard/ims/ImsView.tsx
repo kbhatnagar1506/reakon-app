@@ -95,7 +95,10 @@ export default function ImsView({ inbox, demo = false }: { inbox: ImsInbox; demo
     return inbox.items.filter((it) => {
       if (sectionFilter !== "all" && it.section !== sectionFilter) return false
       if (statusFilter === "all") return true
-      if (statusFilter === "needs_action") return it.portalStatus === "no_action"
+      // "Awaiting" must match the tile's counts.noAction (the genuinely-upcoming set),
+      // NOT every no_action row — settled-into-2B and past-cutoff rows are no_action too
+      // but aren't awaiting your action (see counts loop in lib/gst/ims.ts).
+      if (statusFilter === "needs_action") return it.portalStatus === "no_action" && !it.settledIn2b && !it.pastCutoff
       return it.portalStatus === statusFilter
     })
   }, [inbox.items, statusFilter, sectionFilter])
