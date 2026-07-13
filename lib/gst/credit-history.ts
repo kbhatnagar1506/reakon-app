@@ -12,6 +12,7 @@
 import { createServerClient } from "@/lib/supabase/server"
 import { periodLabel } from "@/lib/gst/overview"
 import { windowPeriods } from "@/lib/gst/window"
+import { buildFilingStates } from "@/lib/gst/filing-state"
 import { fiscalYear, deadline164 } from "@/lib/gst/fy"
 
 export interface CreditMonth {
@@ -77,6 +78,12 @@ export async function getCreditHistory(userId: string, now: Date = new Date()): 
     if (r.filed) claimedByPeriod.set(r.retperiod as string, Number(r.claimed_total ?? 0))
   }
 
+  // Distinguish a GENUINELY pending 3B (real unclaimed) from a period we simply
+  // never synced a 3B for (a data gap — must NOT be booked as recoverable). Built
+  // from the 3B rows already fetched; the newest filed period (the backlog
+  // boundary) is inside this window.
+  const filing = buildFilingStates((threeb ?? []).map((r) => ({ retperiod: r.retperiod as string, filed: !!r.filed })))
+
   let lastSynced: string | null = null
   const months: CreditMonth[] = (twob ?? []).map((r) => {
     const period = r.rtnprd as string
@@ -91,7 +98,15 @@ export async function getCreditHistory(userId: string, now: Date = new Date()): 
     // nothing has been taken yet and the 16(4) clock is running. Previously this
     // was 0, so a user with a 3B backlog saw "Recoverable now: ₹0" while lakhs of
     // generated-2B credit sat unclaimed.
-    const gap = claimed === null ? Math.max(0, r2(claimable)) : (variance! > 0 ? variance! : 0)
+    // Only book unclaimed credit we can actually stand behind:
+    //   filed      → claimable − claimed (the real variance)
+    //   pending    → the whole generated 2B (unfiled; the 16(4) clock is running)
+    //   not_synced → 0 — no 3B for this period AND it predates our 3B coverage,
+    //                so it's a data gap, NOT ₹X of recoverable credit (Apr-2025).
+    const state = filing.stateOf(period)
+    const gap = state === "not_synced" ? 0
+      : state === "pending" ? Math.max(0, r2(claimable))
+      : (variance !== null && variance > 0 ? variance : 0)
     const deadline = deadline164(period)
     const deadlinePassed = now.getTime() > deadline.getTime()
 
