@@ -133,7 +133,9 @@ export async function getVendors(userId: string): Promise<VendorsView> {
 
     const bill = r.bill as { vendor_name?: string; vendor_gstin?: string; invoice_number?: string; invoice_date?: string; itc_blocked?: boolean; itc_scenario?: string | null } | null
     const rawGstin = (bill?.vendor_gstin as string) ?? (r.matched_supplier_gstin as string) ?? null
-    const name = (bill?.vendor_name as string) ?? (r.matched_supplier_name as string) ?? "Unknown vendor"
+    // `||` not `??`: matched_supplier_name is often an empty STRING (2A-derived rows),
+    // which `??` would keep as a blank name → the vendor renders as a bare GSTIN.
+    const name = ((bill?.vendor_name as string) || (r.matched_supplier_name as string) || "").trim() || "Unknown vendor"
     const key = vendorKey(rawGstin, name)
 
     const tax = Number(r.tax_amount) || 0
@@ -172,6 +174,9 @@ export async function getVendors(userId: string): Promise<VendorsView> {
     else if (ATTENTION_OK.has(state)) v.matchedCount += 1
     if (k > v.lastKey) { v.lastKey = k; v.lastLabel = label }
     if (rawGstin && !v.gstin) v.gstin = rawGstin
+    // Backfill a real name if the vendor was first seen nameless (rows for one GSTIN
+    // group by key, and a 2A-derived row may be seen before the bill row that names it).
+    if (v.name === "Unknown vendor" && name !== "Unknown vendor") v.name = name
   }
 
   const vendors: VendorRow[] = [...byVendor.values()].map((v) => ({

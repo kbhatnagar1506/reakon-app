@@ -434,7 +434,7 @@ export default function VendorsView({ view, demo = false }: { view: VendorsView;
                     Latest
                   </>
                 ) : (
-                  "At risk"
+                  "By risk"
                 )}
               </button>
             ))}
