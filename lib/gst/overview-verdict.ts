@@ -51,7 +51,8 @@ export interface ExceptionCard {
 export interface OverviewVerdict {
   /** Honest claimable headline (net of 17(5) + reversals). */
   eligible: number
-  /** eligible − unbookedInWindow, clamped ≥ 0 — the slice we've matched a bill to. */
+  /** Credit confirmed via a forwarded bill that reconciled to the portal (the
+   *  reconcile matched findings) — the slice "we've matched a bill to". */
   confirmedSlice: number
   /** In your 2B but no bill captured by us. */
   unbookedInWindow: number
@@ -146,7 +147,12 @@ export async function getOverviewVerdict(userId: string): Promise<OverviewVerdic
   // ── Headline ──
   const eligibleAmt = r2(eligible?.eligible ?? 0)
   const unbookedInWindow = r2(eligible?.flagged.unbookedInWindow ?? 0)
-  const confirmedSlice = Math.max(0, r2(eligibleAmt - unbookedInWindow))
+  // "Matched a bill to X": the credit actually confirmed by a forwarded bill that
+  // reconciled to the portal — the reconcile engine's matched findings, NOT the
+  // eligible−unbooked residual (which swept in 2B credit never turned into an
+  // unbooked finding, plus whole 2A-fallback months with no bills). Cross-page
+  // consistent with the Reconciliation page's "Matched" total.
+  const confirmedSlice = recon ? r2(recon.matched.reduce((s, f) => s + f.taxAmount, 0)) : 0
 
   // ── Watching caption ──
   const latestPeriod = itcOverview?.latestPeriod ?? eligible?.current.period ?? null
