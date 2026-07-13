@@ -34,6 +34,9 @@ export interface DeadlineItem {
   daysLeft: number            // whole days; negative = overdue
   urgency: DeadlineUrgency
   amount: number | null       // ₹ at stake, when known
+  /** # of underlying returns a grouped overdue row collapses (absent/1 when ungrouped).
+   *  So counts reflect actual returns, not grouped rows. */
+  groupSize?: number
   ctaLabel: string
   ctaHref: string
 }
@@ -99,6 +102,7 @@ function groupOverdueFilings(filingItems: DeadlineItem[]): DeadlineItem[] {
       ...oldest, // inherits the oldest due date → most-overdue daysLeft, sorts to top
       id: `${kind}:overdue-group`,
       period: null,
+      groupSize: arr.length,
       title: `${arr.length} overdue ${label} returns`,
       subtitle: kind === "gstr3b"
         ? `Oldest ${periodLabel(oldest.period ?? "")} — a 3B backlog pauses your 2B.`
@@ -227,7 +231,13 @@ export async function getDeadlines(userId: string, now: Date = new Date()): Prom
     items,
     buckets,
     next,
-    counts: { overdue: buckets.overdue.length, dueSoon: buckets.dueSoon.length, total: items.length },
+    // Count actual RETURNS, not grouped rows — a "4 overdue GSTR-1 returns" row is
+    // one item but four returns, so the tile must read 4 (+3) = 7, matching the rows.
+    counts: {
+      overdue: buckets.overdue.reduce((s, i) => s + (i.groupSize ?? 1), 0),
+      dueSoon: buckets.dueSoon.reduce((s, i) => s + (i.groupSize ?? 1), 0),
+      total: items.length,
+    },
     totalAtStake,
     asOf: now.toISOString(),
   }
