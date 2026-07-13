@@ -437,6 +437,16 @@ function SignalChips({ s }: { s: MatchSignals }) {
   )
 }
 
+/** Normalise a date to DD-MM-YYYY (the GST/Indian convention) whether it arrives as
+ *  ISO YYYY-MM-DD (bill side, from document_extractions) or already DD-MM-YYYY (portal
+ *  side, from reconciliation_results) — the two sides of the card must not disagree. */
+function fmtDate(v: unknown): string {
+  if (typeof v !== "string" || !v.trim()) return "—"
+  const s = v.trim()
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/)
+  return iso ? `${iso[3]}-${iso[2]}-${iso[1]}` : s
+}
+
 const FIELD_ROWS: { key: keyof ReconSide; label: string; money?: boolean }[] = [
   { key: "invoiceNo", label: "Invoice #" },
   { key: "date", label: "Date" },
@@ -457,7 +467,7 @@ function Column({ label, side, diffs, matchedSide }: { label: string; side: Reco
             <div key={key} className="flex items-baseline justify-between gap-3">
               <dt className="text-[11px] text-gray-400">{label}</dt>
               <dd className={`text-xs tabular-nums truncate ${diff ? "text-amber-700 font-semibold" : "text-gray-700"} ${key === "gstin" || key === "invoiceNo" ? "font-mono" : ""}`}>
-                {isMoney ? money(v as number | null) : (v ?? "—")}
+                {isMoney ? money(v as number | null) : key === "date" ? fmtDate(v) : (v ?? "—")}
               </dd>
             </div>
           )
