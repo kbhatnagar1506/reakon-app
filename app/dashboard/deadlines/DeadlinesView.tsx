@@ -42,8 +42,9 @@ function DeadlineRow({ item }: { item: DeadlineItem }) {
   const km = KIND_META[item.kind]
   const um = URGENCY_META[item.urgency]
   const Icon = km.icon
+  const aiRef = `${km.tag} deadline: ${item.title} — due ${fmtIstDate(item.dueDate)} (${relDays(item.daysLeft)})${item.amount != null && item.amount > 0 ? `, ${inr(item.amount)} at stake` : ""}. ${item.subtitle}`
   return (
-    <div className="flex items-start gap-3 px-4 py-3.5 sm:px-5">
+    <div className="flex items-start gap-3 px-4 py-3.5 sm:px-5" data-ai-ref={aiRef} title="Click to reference in Reakon AI">
       <span className={`mt-0.5 flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-gray-50 ${um.iconCls}`}>
         <Icon className="h-5 w-5" />
       </span>
