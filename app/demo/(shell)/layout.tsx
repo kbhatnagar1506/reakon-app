@@ -4,6 +4,7 @@
 import Sidebar from "@/app/dashboard/Sidebar"
 import { ToastProvider } from "@/app/dashboard/_components/Toast"
 import { demoUser } from "@/lib/demo/data"
+import AssistantDock from "@/app/_components/AssistantDock"
 
 export default function DemoLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -17,6 +18,7 @@ export default function DemoLayout({ children }: { children: React.ReactNode }) 
           {children}
         </div>
       </div>
+      <AssistantDock mode="owner" demo />
     </ToastProvider>
   )
 }
