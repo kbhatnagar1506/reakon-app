@@ -690,7 +690,7 @@ export const demoUnclaimed: UnclaimedItc = (() => {
 // ── Reconciliation (bill ↔ 2B/2A) — showcase: mostly matched + a couple exceptions ──
 export const demoReconcile: ReconView = {
   gstin: demoGstin,
-  summary: { totalBills: 14, matched: 12, needsAttention: 0, atRisk: 1, atRiskTax: 14400, review: 1, unbooked: 2, duplicates: 1, reconciledPct: 86 },
+  summary: { totalBills: 14, matched: 12, needsAttention: 0, notClaimable: 0, atRisk: 1, atRiskTax: 14400, review: 1, unbooked: 2, duplicates: 1, reconciledPct: 86 },
   atRisk: [
     {
       id: "rec-atrisk-1", billId: "demo-bill-atrisk-1", state: "missing_in_2b", tier: "none", matchSource: null,
@@ -713,6 +713,7 @@ export const demoReconcile: ReconView = {
     },
   ],
   attention: [],
+  notClaimable: [],
   matched: [
     { id: "rec-matched-1", billId: "demo-bill-matched-1", state: "matched_exact", tier: "exact", matchSource: "2b", taxAmount: 30240,
       reasoning: "Invoice number, date and value all line up with your GSTR-2B.",
