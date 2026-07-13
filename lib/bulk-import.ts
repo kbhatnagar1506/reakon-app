@@ -218,6 +218,7 @@ async function writeReport(parentDocId: string, userId: string, report: BulkImpo
   await supabase.from("document_extractions").upsert(
     {
       document_id: parentDocId,
+      bill_index: 0,
       user_id: userId,
       status: "done",
       document_type: "other",
@@ -228,7 +229,7 @@ async function writeReport(parentDocId: string, userId: string, report: BulkImpo
       raw_ocr: { bulk_report: report } as unknown as Record<string, unknown>,
       error_message: null,
     },
-    { onConflict: "document_id" },
+    { onConflict: "document_id,bill_index" },
   ).then(({ error }) => { if (error) console.error(`[bulk-import] report write failed: ${error.message}`) })
 }
 
@@ -344,13 +345,15 @@ export async function runBulkImport(opts: {
           model: "bulk-import",
         }
 
-        await saveExtraction({ documentId: rowDocId, userId, result })
+        // One CSV row = one bill = one document (a single-element array here).
+        const [saved] = await saveExtraction({ documentId: rowDocId, userId, results: [result] })
+        if (!saved) { report.failed.push({ row: rowNo, reason: "extraction save returned no row" }); continue }
 
         // Same downstream as WhatsApp: duplicate check (catches the same invoice
         // forwarded as a photo earlier) → ITC verdict. No live GSTIN check in bulk.
-        const duplicateOfDocId = await findDuplicateExtraction({ userId, documentId: rowDocId, result })
+        const duplicateOfDocId = await findDuplicateExtraction({ userId, extractionId: saved.extractionId, result })
         const verdict = await classifyItc(result, { isDuplicate: !!duplicateOfDocId })
-        await saveItcVerdict({ documentId: rowDocId, result, verdict })
+        await saveItcVerdict({ extractionId: saved.extractionId, result, verdict })
 
         report.imported++
         if (result.needs_review) report.needsReview++

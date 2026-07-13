@@ -639,12 +639,17 @@ export interface ImsInbox {
  * THE canonical "needs a decision" set, in the inbox's stable order. Every surface
  * that numbers invoices for the user (WhatsApp digest, agent get_ims_inbox,
  * stage_ims_decision) MUST derive from this one helper, or "A 2" can hit a
- * different invoice than the one the user was shown. Excludes settled
- * (deemed-accepted into a generated 2B) and already-queued (desiredAction set)
- * rows — acting on those would push a redundant decision to the portal.
+ * different invoice than the one the user was shown. This is the PRE-DEADLINE
+ * actionable set — the invoices genuinely due before their 14th deemed-acceptance
+ * cutoff. Excludes: settled (deemed-accepted into a generated 2B), already-queued
+ * (desiredAction set), AND past-cutoff rows (their 14th has passed and their 2B is
+ * paused behind a pending 3B — those are surfaced separately as the "stuck" bucket
+ * via counts.pastCutoff*, not as an "act by the 14th" urgent item). Keeping past-
+ * cutoff rows here made every downstream surface (deadline row, WhatsApp digest,
+ * agent, CA console) overstate the urgent count/amount by the whole stuck backlog.
  */
 export function actionableImsItems(items: ImsInboxItem[]): ImsInboxItem[] {
-  return items.filter((it) => it.portalStatus === "no_action" && !it.settledIn2b && it.desiredAction == null)
+  return items.filter((it) => it.portalStatus === "no_action" && !it.settledIn2b && !it.pastCutoff && it.desiredAction == null)
 }
 
 /** Deemed-acceptance cut-off for an IMS period: 14th of the following month,

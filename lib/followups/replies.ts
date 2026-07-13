@@ -8,7 +8,7 @@
 import { GoogleGenAI, Type } from "@google/genai"
 import { getPendingAction, clearPendingAction, type PendingAction } from "@/lib/followups/state"
 import { classifyItc } from "@/lib/itc/engine"
-import { saveItcVerdict, loadExtractionResult, markSuperseded } from "@/lib/extract"
+import { saveItcVerdict, loadPrimaryBill, markSuperseded } from "@/lib/extract"
 import { inr } from "@/lib/itc/format"
 import {
   monthlyClaimableItc,
@@ -244,10 +244,10 @@ async function execConfirmDuplicate(p: PendingAction): Promise<string> {
   if (supersedes) await markSuperseded(supersedes)
   // Promote the re-sent bill from "duplicate" to its real verdict so it counts.
   if (p.document_id) {
-    const res = await loadExtractionResult(p.document_id)
-    if (res) {
-      const verdict = await classifyItc(res, {}) // no live GSTIN check on a correction
-      await saveItcVerdict({ documentId: p.document_id, result: res, verdict })
+    const bill = await loadPrimaryBill(p.document_id)
+    if (bill) {
+      const verdict = await classifyItc(bill.result, {}) // no live GSTIN check on a correction
+      await saveItcVerdict({ extractionId: bill.extractionId, result: bill.result, verdict })
     }
   }
   return "👍 Updated — I'll use the new bill and drop the earlier one."

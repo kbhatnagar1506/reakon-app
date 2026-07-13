@@ -247,13 +247,14 @@ export default function CreditDashboard({ data, history, gstin, demo = false }: 
             )
           })()}
 
-          {/* Pillars — Claimed vs At risk vs Lost. These stay on the 16(4) window
-              (history, up to 20 months — every period still legally open), which is
-              WIDER than the hero's 12 months by design: the law keeps old periods
-              claimable longer than the browsing window. Captions say so. */}
+          {/* Pillars. "Claimed" is the 12-month current window so it sits directly
+              beside the 12-month claimable hero (Claimed ≤ Claimable, and both agree
+              with My-GST). "At risk" / "Lost" stay on the wider 16(4) window — the law
+              keeps old periods claimable past the 12-month browsing window. Captions
+              say which span each figure uses. */}
           <div className="grid grid-cols-2 lg:grid-cols-3 gap-3 mb-4">
             {([
-              { label: "Claimed", value: inrCompact(history.totals.claimed), sub: "filed in GSTR-3B · 16(4) window", icon: CheckCircle2, tone: "emerald" as const, d: 180 },
+              { label: "Claimed", value: inrCompact(history.currentClaimed), sub: "filed in GSTR-3B · last 12 months", icon: CheckCircle2, tone: "emerald" as const, d: 180 },
               { label: "At risk", value: `${history.approx ? "≈" : ""}${inrCompact(history.totals.atRisk)}`, sub: history.approx ? "unclaimed, still in time · estimate" : "unclaimed, still in time", icon: AlertTriangle, tone: "amber" as const, d: 240 },
               { label: "Lost", value: inrCompact(history.totals.lost), sub: "deadline passed", icon: ShieldAlert, tone: "gray" as const, d: 300 },
             ]).map((s) => (
@@ -474,7 +475,7 @@ function CreditHistoryTable({ history, invoices }: { history: CreditHistory; inv
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-50">
-              {months.map((m) => {
+              {months.filter((m) => !m.notSynced).map((m) => {
                 const isOpen = open.has(m.period)
                 const periodInvoices = isOpen ? invoices.filter((i) => i.period === m.period) : []
                 return (

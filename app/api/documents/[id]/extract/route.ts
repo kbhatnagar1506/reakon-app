@@ -34,14 +34,16 @@ export async function GET(
     if (docErr || !doc) return NextResponse.json({ error: "Document not found." }, { status: 404 })
     if (doc.user_id !== session.user_id) return NextResponse.json({ error: "Access denied." }, { status: 403 })
 
-    // Return extraction result if it exists
-    const { data: extraction } = await supabase
+    // Return every bill extracted from the file, ordered. `extraction` (the first
+    // bill) is kept for backward-compatible callers that expect a single object.
+    const { data: extractions } = await supabase
       .from("document_extractions")
       .select("*")
       .eq("document_id", id)
-      .single()
+      .order("bill_index", { ascending: true })
 
-    return NextResponse.json({ extraction: extraction ?? null })
+    const list = extractions ?? []
+    return NextResponse.json({ extractions: list, extraction: list[0] ?? null })
   } catch (err) {
     console.error("[documents/extract]", err)
     return NextResponse.json({ error: "Failed to get extraction." }, { status: 500 })
@@ -94,6 +96,10 @@ export async function PATCH(
     if (!doc) return NextResponse.json({ error: "Document not found." }, { status: 404 })
     if (doc.user_id !== session.user_id) return NextResponse.json({ error: "Access denied." }, { status: 403 })
 
+    const body = (await req.json()) as Record<string, unknown>
+    // Which bill in the file to edit — a file may hold several. Defaults to the first.
+    const billIndex = Number.isInteger(body.bill_index) ? (body.bill_index as number) : 0
+
     // Current row state — needed to (a) validate the FINAL scenario/category when a
     // PATCH touches only one of the two verdict fields, and (b) merge amounts for
     // the cross-field arithmetic check below.
@@ -101,9 +107,9 @@ export async function PATCH(
       .from("document_extractions")
       .select("itc_scenario, blocked_category, taxable_amount, cgst_amount, sgst_amount, igst_amount, cess_amount, total_amount")
       .eq("document_id", id)
+      .eq("bill_index", billIndex)
       .maybeSingle()
 
-    const body = (await req.json()) as Record<string, unknown>
     const patch: Record<string, unknown> = {}
     for (const [k, v] of Object.entries(body)) {
       if (!EDITABLE.has(k)) continue
@@ -169,11 +175,11 @@ export async function PATCH(
     })
     patch.needs_review = !arithmetic.ok
 
-    const { error } = await supabase.from("document_extractions").update(patch).eq("document_id", id)
+    const { error } = await supabase.from("document_extractions").update(patch).eq("document_id", id).eq("bill_index", billIndex)
     if (error) throw new Error(error.message)
 
     const { data: extraction } = await supabase
-      .from("document_extractions").select("*").eq("document_id", id).single()
+      .from("document_extractions").select("*").eq("document_id", id).eq("bill_index", billIndex).single()
     return NextResponse.json({ extraction })
   } catch (err) {
     console.error("[documents/extract PATCH]", err)

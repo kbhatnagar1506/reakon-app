@@ -694,6 +694,7 @@ export interface ReconView {
     totalBills: number
     matched: number              // exact+fuzzy+ai (auto-resolved)
     needsAttention: number       // value_mismatch + ims_rejected (real portal match, detail off)
+    notClaimable: number         // missing_in_2b but 17(5)-blocked / 16(4)-expired / reverse-charge — nothing to chase
     atRisk: number               // missing_in_2b (vendor didn't file)
     atRiskTax: number
     review: number               // needs_review (the only human queue)
@@ -704,6 +705,7 @@ export interface ReconView {
   atRisk: ReconFinding[]
   review: ReconFinding[]
   attention: ReconFinding[]      // value_mismatch / ims_rejected (bill ↔ portal, detail differs)
+  notClaimable: ReconFinding[]   // missing_in_2b but blocked/expired/reverse-charge — not "found", not chaseable
   matched: ReconFinding[]        // exact/fuzzy/ai — the auto-reconciled bills (bill ↔ portal both present)
   duplicates: ReconFinding[]     // same bill forwarded twice (bill-vs-bill, NOT a portal miss)
   unbooked: ReconFinding[]
@@ -808,8 +810,8 @@ export async function getReconciliation(userId: string): Promise<ReconView> {
     }
   })
 
-  let matched = 0, attention = 0, atRiskN = 0, atRiskTax = 0, review = 0, unbooked = 0, dupes = 0
-  const atRiskArr: ReconFinding[] = [], reviewArr: ReconFinding[] = [], attentionArr: ReconFinding[] = [], unbookedArr: ReconFinding[] = [], duplicatesArr: ReconFinding[] = [], matchedArr: ReconFinding[] = []
+  let matched = 0, attention = 0, atRiskN = 0, atRiskTax = 0, review = 0, unbooked = 0, dupes = 0, notClaimable = 0
+  const atRiskArr: ReconFinding[] = [], reviewArr: ReconFinding[] = [], attentionArr: ReconFinding[] = [], unbookedArr: ReconFinding[] = [], duplicatesArr: ReconFinding[] = [], matchedArr: ReconFinding[] = [], notClaimableArr: ReconFinding[] = []
   for (const f of findings) {
     if (MATCHED.has(f._state)) { matched++; matchedArr.push(f) }
     // CANONICAL at-risk rule (must stay byte-identical with getVendors):
@@ -818,7 +820,7 @@ export async function getReconciliation(userId: string): Promise<ReconView> {
     // Reverse charge → YOU pay the tax and claim it via your own 3B; the vendor's
     // filing doesn't gate it, so chasing them is wrong advice. All three go to
     // needs-attention, keeping recon.summary.atRiskTax === vendors.totals.atRiskTax.
-    else if (f._state === "missing_in_2b" && (f._blocked || f._expired || f._rcm)) { attention++; attentionArr.push(f) }
+    else if (f._state === "missing_in_2b" && (f._blocked || f._expired || f._rcm)) { notClaimable++; notClaimableArr.push(f) }
     else if (f._state === "missing_in_2b") { atRiskN++; atRiskTax += f.taxAmount; atRiskArr.push(f) }
     else if (f._state === "needs_review") { review++; reviewArr.push(f) }
     else if (f._state === "duplicate") { dupes++; duplicatesArr.push(f) }
@@ -834,13 +836,14 @@ export async function getReconciliation(userId: string): Promise<ReconView> {
     // The user's OWN GSTIN (stored on every row), not a vendor's derived from findings.
     gstin: (rows[0]?.gstin as string) ?? null,
     summary: {
-      totalBills, matched, needsAttention: attention,
+      totalBills, matched, needsAttention: attention, notClaimable,
       atRisk: atRiskN, atRiskTax: r2(atRiskTax), review, unbooked, duplicates: dupes,
       reconciledPct: totalBills > 0 ? Math.round((matched / totalBills) * 100) : 100,
     },
     atRisk: atRiskArr.sort(sortByTax),
     review: reviewArr.sort(sortByTax),
     attention: attentionArr.sort(sortByTax),
+    notClaimable: notClaimableArr.sort(sortByTax),
     matched: matchedArr.sort(sortByTax),
     duplicates: duplicatesArr.sort(sortByTax),
     unbooked: unbookedArr.sort(sortByTax),

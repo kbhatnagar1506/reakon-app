@@ -278,6 +278,7 @@ export const demoMonthInvoices: Record<string, MonthInvoices> = {}
 // ─────────────────────────────────────────────────────────────────────────────
 function ext(p: Partial<DocExtraction>): DocExtraction {
   return {
+    bill_index: 0,
     status: "done",
     document_type: "tax_invoice",
     direction: "purchase",
@@ -293,7 +294,7 @@ function ext(p: Partial<DocExtraction>): DocExtraction {
 function doc(
   id: string, mime: string, size: number, created: string, e: DocExtraction,
 ): DocRow {
-  return { id, original_filename: `${id}.${mime === "application/pdf" ? "pdf" : "jpg"}`, mime_type: mime, size_bytes: size, source: "whatsapp", created_at: created, extraction: e }
+  return { id, original_filename: `${id}.${mime === "application/pdf" ? "pdf" : "jpg"}`, mime_type: mime, size_bytes: size, source: "whatsapp", created_at: created, extraction: e, bills: [e] }
 }
 
 export const demoDocs: DocRow[] = [
@@ -508,6 +509,7 @@ const creditMonths: CreditMonth[] = RAW.map((m) => {
     deadline: dl,
     deadlinePassed: passed,
     status: m.b3Filed ? "filed" : "pending",
+    notSynced: false,
     invoiceCount: m.docs,
   }
 })
@@ -523,6 +525,7 @@ const deadlines: FyDeadline[] = [...fySet.values()].sort((a, b) => a.daysLeft - 
 
 export const demoCreditHistory: CreditHistory = {
   months: creditMonths,
+  currentClaimed: r2(creditMonths.reduce((s, m) => s + (m.claimed ?? 0), 0)),
   totals: {
     claimable: r2(creditMonths.reduce((s, m) => s + m.claimable, 0)),
     claimed: r2(creditMonths.reduce((s, m) => s + (m.claimed ?? 0), 0)),
@@ -687,7 +690,7 @@ export const demoUnclaimed: UnclaimedItc = (() => {
 // ── Reconciliation (bill ↔ 2B/2A) — showcase: mostly matched + a couple exceptions ──
 export const demoReconcile: ReconView = {
   gstin: demoGstin,
-  summary: { totalBills: 14, matched: 12, needsAttention: 0, atRisk: 1, atRiskTax: 14400, review: 1, unbooked: 2, duplicates: 1, reconciledPct: 86 },
+  summary: { totalBills: 14, matched: 12, needsAttention: 0, notClaimable: 0, atRisk: 1, atRiskTax: 14400, review: 1, unbooked: 2, duplicates: 1, reconciledPct: 86 },
   atRisk: [
     {
       id: "rec-atrisk-1", billId: "demo-bill-atrisk-1", state: "missing_in_2b", tier: "none", matchSource: null,
@@ -710,6 +713,7 @@ export const demoReconcile: ReconView = {
     },
   ],
   attention: [],
+  notClaimable: [],
   matched: [
     { id: "rec-matched-1", billId: "demo-bill-matched-1", state: "matched_exact", tier: "exact", matchSource: "2b", taxAmount: 30240,
       reasoning: "Invoice number, date and value all line up with your GSTR-2B.",

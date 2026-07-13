@@ -1,0 +1,25 @@
+version: 2
+
+# Dependabot opens PRs for outdated / vulnerable dependencies. Each one flows
+# through the same gate as any other PR (CI green + reakon-in review), so nothing
+# updates silently. Grouped into one PR per ecosystem per week to avoid a flood.
+updates:
+  # App dependencies (pnpm — the "npm" ecosystem covers pnpm-lock.yaml).
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      production:
+        dependency-type: production
+      development:
+        dependency-type: development
+
+  # The GitHub Actions pinned in .github/workflows/* (keeps checkout/setup-node/
+  # pnpm/gitleaks current, including security patches to the actions themselves).
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5

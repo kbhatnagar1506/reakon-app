@@ -11,7 +11,8 @@
 
 import { createServerClient } from "@/lib/supabase/server"
 import { periodLabel } from "@/lib/gst/overview"
-import { windowPeriods } from "@/lib/gst/window"
+import { windowPeriods, currentWindow } from "@/lib/gst/window"
+import { buildFilingStates } from "@/lib/gst/filing-state"
 import { fiscalYear, deadline164 } from "@/lib/gst/fy"
 
 export interface CreditMonth {
@@ -26,6 +27,9 @@ export interface CreditMonth {
   deadline: string          // ISO date — 30 Nov of the following FY
   deadlinePassed: boolean
   status: "filed" | "pending"
+  /** No 3B for this period AND it predates our 3B coverage — a data gap, not a
+   *  real filing state. Excluded from the current-picture month table. */
+  notSynced: boolean
   invoiceCount: number
 }
 
@@ -40,6 +44,9 @@ export interface FyDeadline {
 export interface CreditHistory {
   months: CreditMonth[]     // newest first
   totals: { claimable: number; claimed: number; atRisk: number; lost: number }
+  /** 12-month "claimed" (current window) — for co-locating with the 12-month
+   *  claimable hero so Claimed ≤ Claimable and both match My-GST. */
+  currentClaimed: number
   deadlines: FyDeadline[]   // upcoming first
   lastSynced: string | null
   /** True when the at-risk/lost SPLIT is an estimate: for filed months we compare
@@ -77,6 +84,18 @@ export async function getCreditHistory(userId: string, now: Date = new Date()): 
     if (r.filed) claimedByPeriod.set(r.retperiod as string, Number(r.claimed_total ?? 0))
   }
 
+  // Distinguish a GENUINELY pending 3B (real unclaimed) from a period we simply
+  // never synced a 3B for (a data gap — must NOT be booked as recoverable). Built
+  // from the 3B rows already fetched; the newest filed period (the backlog
+  // boundary) is inside this window.
+  const filing = buildFilingStates((threeb ?? []).map((r) => ({ retperiod: r.retperiod as string, filed: !!r.filed })))
+
+  // 12-month claimed, for the pillar that sits beside the 12-month claimable hero.
+  // (totals.claimed stays on the full 16(4) window for the deadline section.)
+  const curWin = new Set(currentWindow(now))
+  let currentClaimed = 0
+  for (const [p, c] of claimedByPeriod) if (curWin.has(p)) currentClaimed = r2(currentClaimed + c)
+
   let lastSynced: string | null = null
   const months: CreditMonth[] = (twob ?? []).map((r) => {
     const period = r.rtnprd as string
@@ -91,7 +110,15 @@ export async function getCreditHistory(userId: string, now: Date = new Date()): 
     // nothing has been taken yet and the 16(4) clock is running. Previously this
     // was 0, so a user with a 3B backlog saw "Recoverable now: ₹0" while lakhs of
     // generated-2B credit sat unclaimed.
-    const gap = claimed === null ? Math.max(0, r2(claimable)) : (variance! > 0 ? variance! : 0)
+    // Only book unclaimed credit we can actually stand behind:
+    //   filed      → claimable − claimed (the real variance)
+    //   pending    → the whole generated 2B (unfiled; the 16(4) clock is running)
+    //   not_synced → 0 — no 3B for this period AND it predates our 3B coverage,
+    //                so it's a data gap, NOT ₹X of recoverable credit (Apr-2025).
+    const state = filing.stateOf(period)
+    const gap = state === "not_synced" ? 0
+      : state === "pending" ? Math.max(0, r2(claimable))
+      : (variance !== null && variance > 0 ? variance : 0)
     const deadline = deadline164(period)
     const deadlinePassed = now.getTime() > deadline.getTime()
 
@@ -107,6 +134,7 @@ export async function getCreditHistory(userId: string, now: Date = new Date()): 
       deadline: deadline.toISOString(),
       deadlinePassed,
       status: (claimed === null ? "pending" : "filed") as CreditMonth["status"],
+      notSynced: state === "not_synced",
       invoiceCount: Number(r.total_docs ?? 0),
     }
   }).sort((a, b) => periodKey(b.period) - periodKey(a.period))
@@ -144,5 +172,5 @@ export async function getCreditHistory(userId: string, now: Date = new Date()): 
   // (exact), so they don't make it approximate.
   const approx = months.some((m) => m.status === "filed")
 
-  return { months, totals, deadlines, lastSynced, approx }
+  return { months, totals, currentClaimed, deadlines, lastSynced, approx }
 }

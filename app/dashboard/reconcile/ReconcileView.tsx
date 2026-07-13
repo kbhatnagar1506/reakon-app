@@ -164,6 +164,9 @@ export default function ReconcileView({ view, demo = false, history = [], change
           {s.needsAttention > 0 && (
             <StatTile label="To check" value={s.needsAttention} tone="amber" icon={FileWarning} sub="detail off" />
           )}
+          {s.notClaimable > 0 && (
+            <StatTile label="Not claimable" value={s.notClaimable} tone="gray" icon={FileWarning} sub="nothing to chase" />
+          )}
           {s.duplicates > 0 && (
             <StatTile label="Sent twice" value={s.duplicates} tone="gray" icon={CopyCheck} sub="counted once" />
           )}
@@ -209,6 +212,22 @@ export default function ReconcileView({ view, demo = false, history = [], change
           subtitle="We found the invoice, but a detail doesn't line up."
         >
           {view.attention.map((f, i) => <ExceptionCard key={f.id} f={f} tone="amber" i={i} highlightDiff changed={!!f.billId && changed.has(f.billId)} />)}
+        </Section>
+      )}
+
+      {/* NOT CLAIMABLE — missing-in-2B bills that are 17(5)-blocked / 16(4)-expired /
+          reverse-charge. They're real bills but the credit can't be claimed even if
+          the vendor files, so there's nothing to chase — and they have NO portal
+          match, so they must NOT sit under "Matched — but check these". */}
+      {view.notClaimable.length > 0 && (
+        <Section
+          delay={360}
+          icon={<FileWarning className="h-4 w-4 text-gray-400" />}
+          count={view.notClaimable.length}
+          title="Not claimable — nothing to chase"
+          subtitle="Real bills, but the credit is blocked (§17(5)), past its 16(4) deadline, or reverse-charge — it won't reach your 2B even if the vendor files."
+        >
+          {view.notClaimable.map((f, i) => <ExceptionCard key={f.id} f={f} tone="amber" i={i} rightEmpty="Not claimable — blocked, expired or reverse-charge." changed={!!f.billId && changed.has(f.billId)} />)}
         </Section>
       )}
 
