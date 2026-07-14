@@ -162,12 +162,18 @@ export async function getOverviewVerdict(userId: string): Promise<OverviewVerdic
   // sums per-month counts (a supplier active 3 months counts 3×), and showing it as
   // "suppliers" was exactly the double-count defect this replaces. 0 is honest.
   const suppliers = vendors?.totals.vendors ?? 0
-  // Max fetched_at across the period snapshots, else IMS sync time, else null.
-  const updatedAt =
-    (itcOverview?.periods ?? []).reduce<string | null>(
-      (max, p) => (p.fetchedAt && (!max || p.fetchedAt > max) ? p.fetchedAt : max),
-      null,
-    ) ?? ims?.syncedAt ?? null
+  // Freshness = the MOST RECENT sync that affects the shown credit — across the 2B
+  // snapshots AND the IMS/daily sync. When a 3B backlog freezes 2B, its fetched_at
+  // stops advancing while 2A/IMS keep refreshing daily, so the old "2B max ?? ims"
+  // showed a stale "updated 9 days ago" for a number actually refreshed yesterday.
+  const twobFetched = (itcOverview?.periods ?? []).reduce<string | null>(
+    (max, p) => (p.fetchedAt && (!max || p.fetchedAt > max) ? p.fetchedAt : max),
+    null,
+  )
+  const updatedAt = [twobFetched, ims?.syncedAt ?? null].reduce<string | null>(
+    (max, t) => (t && (!max || t > max) ? t : max),
+    null,
+  )
 
   // ── Backlog / ribbon ──
   const backlog = filing?.backlog ?? null

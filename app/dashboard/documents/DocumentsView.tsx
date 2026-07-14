@@ -279,7 +279,7 @@ export default function DocumentsView({ initialDocs, demo = false }: { initialDo
       {/* Stat strip — metric tiles */}
       <Reveal delay={120}>
         <div className="mt-5 grid grid-cols-2 gap-4 lg:grid-cols-4">
-          <StatTile label="Documents" value={<CountUp value={docs.length} format={(n) => String(Math.round(n))} />} icon={Files} sub={stats.duplicates > 0 ? `${stats.duplicates} duplicate${stats.duplicates !== 1 ? "s" : ""} excluded` : "all on file"} />
+          <StatTile label="Documents" value={<CountUp value={docs.length} format={(n) => String(Math.round(n))} />} icon={Files} sub={stats.duplicates > 0 ? `incl. ${stats.duplicates} duplicate${stats.duplicates !== 1 ? "s" : ""}` : "all on file"} />
           <StatTile label="Invoiced" value={<CountUp value={stats.invoiced} />} icon={FileText} sub="total billed to you" />
           <StatTile label="Claimable" value={<CountUp value={stats.claimable} />} tone="emerald" icon={ShieldCheck} sub="input tax credit" />
           <StatTile label="Blocked" value={<CountUp value={stats.blocked} format={(n) => String(Math.round(n))} />} tone={stats.blocked > 0 ? "amber" : "gray"} icon={ShieldX} sub="under §17(5)" />
