@@ -16,6 +16,7 @@ import { getProvider } from "@/lib/gst"
 import { GstError } from "@/lib/gst/errors"
 import { loadContext } from "@/lib/gst/auth"
 import { inWindow } from "@/lib/gst/window"
+import { periodLabel } from "@/lib/gst/overview"
 import { istPeriod } from "@/lib/ist"
 import { scheduleReconcile } from "@/lib/gst/reconcile"
 
@@ -32,13 +33,6 @@ function rec(v: unknown): Record<string, unknown> | null {
  *  (see ist.ts) so it doesn't lag a month in the 5.5h after IST midnight on the 1st. */
 export function current2aPeriods(now: Date = new Date()): string[] {
   return [istPeriod(now, 0), istPeriod(now, -1)]
-}
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-export function periodLabel(p: string): string {
-  if (!/^\d{6}$/.test(p)) return p
-  const mm = Number(p.slice(0, 2)), yyyy = p.slice(2)
-  return `${MONTHS[mm - 1] ?? p.slice(0, 2)} ${yyyy}`
 }
 
 interface Supplier { ctin: string; trdnm: string; supfildt: string; inv: unknown[] }
