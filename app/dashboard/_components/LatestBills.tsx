@@ -110,6 +110,8 @@ export default function LatestBills({ bills }: { bills: LatestBill[] }) {
                 key={b.id}
                 href="/dashboard/documents"
                 className="group block overflow-hidden rounded-2xl bg-white shadow-[0_1px_3px_rgba(16,24,40,0.04),0_8px_24px_-12px_rgba(16,24,40,0.10)] transition-all duration-200 hover:-translate-y-0.5 hover:shadow-[0_4px_14px_rgba(16,24,40,0.07),0_20px_40px_-14px_rgba(16,24,40,0.18)]"
+                data-ai-ref={`Bill from ${b.vendor ?? "unknown vendor"} — ${DOC_TYPE_SHORT[b.docType ?? ""] ?? "document"}${b.invoiceNo ? `, invoice ${b.invoiceNo}` : ""}, total ${b.amount != null ? inr(b.amount) : "—"}, ${v.label} ${inr(v.amt)}`}
+                title="Click to reference in Reakon AI"
               >
                 {/* Thumbnail — 4:3-ish, like the Documents card */}
                 <div className="relative overflow-hidden bg-gray-50" style={{ paddingTop: "68%" }}>

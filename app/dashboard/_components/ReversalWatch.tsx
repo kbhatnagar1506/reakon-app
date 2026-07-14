@@ -53,8 +53,9 @@ export default function ReversalWatch({ watch }: { watch: WatchData }) {
 
   function Row({ item, tone }: { item: ReversalItem; tone: "red" | "amber" }) {
     const isBusy = busy === item.docId
+    const aiRef = `180-day watch: ${item.vendor}${item.invoiceNo ? ` (${item.invoiceNo})` : ""} dated ${fmtDate(item.invoiceDate)}, ${inr(Math.round(item.itcAmount))} ITC — ${item.daysLeft <= 0 ? `${Math.abs(item.daysLeft)}d overdue to pay` : `${item.daysLeft}d left to pay`}`
     return (
-      <div className="flex items-center gap-3 px-4 py-3 sm:px-5">
+      <div className="flex items-center gap-3 px-4 py-3 sm:px-5" data-ai-ref={aiRef} title="Click to reference in Reakon AI">
         <div className="min-w-0 flex-1">
           <p className="truncate text-sm font-medium text-gray-900">{item.vendor}</p>
           <p className="mt-0.5 text-xs text-gray-500">

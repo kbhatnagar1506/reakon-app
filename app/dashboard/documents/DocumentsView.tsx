@@ -407,6 +407,7 @@ function DocCard({ doc, onClick, onDelete, demo = false }: { doc: DocRow; onClic
   function cancelDelete(ev: React.MouseEvent) { ev.stopPropagation(); setConfirm(false) }
 
   const isImage = url && doc.mime_type.startsWith("image/")
+  const aiRef = `Document ${e?.vendor_name ?? doc.original_filename ?? "unnamed"}${e?.vendor_gstin ? ` (${e.vendor_gstin})` : ""} — ${DOC_TYPE_SHORT[e?.document_type ?? ""] ?? "document"}${e?.invoice_number ? `, invoice ${e.invoice_number}` : ""}, total ${money(e?.total_amount)}, ${verdict.label} ${money(verdict.amt)}`
 
   return (
     <div
@@ -417,6 +418,8 @@ function DocCard({ doc, onClick, onDelete, demo = false }: { doc: DocRow; onClic
       }}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
+      data-ai-ref={aiRef}
+      title="Click card edge to reference in Reakon AI"
     >
       <button onClick={onClick} className="w-full text-left cursor-pointer">
         {/* Thumbnail — fixed 4:3 aspect ratio */}
@@ -540,8 +543,9 @@ function DocList({ docs, onSelect }: { docs: DocRow[]; onSelect: (d: DocRow) => 
               const ui = itcUi(e)
               const verdict = itcVerdict(e)
               const gst = (e?.cgst_amount ?? 0) + (e?.sgst_amount ?? 0) + (e?.igst_amount ?? 0) + (e?.cess_amount ?? 0)
+              const aiRef = `Document ${e?.vendor_name ?? d.original_filename ?? "unnamed"}${e?.vendor_gstin ? ` (${e.vendor_gstin})` : ""} — ${e?.document_type ? (DOC_TYPE_SHORT[e.document_type] ?? e.document_type) : "document"}${e?.invoice_number ? `, invoice ${e.invoice_number}` : ""}, total ${money(e?.total_amount)}, ${verdict.label} ${money(verdict.amt)}`
               return (
-                <tr key={d.id} onClick={() => onSelect(d)} className="hover:bg-gray-50/60 cursor-pointer transition-colors">
+                <tr key={d.id} onClick={() => onSelect(d)} className="hover:bg-gray-50/60 cursor-pointer transition-colors" data-ai-ref={aiRef} title="Click to reference in Reakon AI">
                   <td className="px-4 py-3">
                     <p className="font-medium text-gray-900 truncate max-w-[200px]">{e?.vendor_name ?? d.original_filename ?? "Document"}</p>
                     {e?.vendor_gstin && <p className="text-xs text-gray-400 font-mono tabular-nums">{e.vendor_gstin}</p>}

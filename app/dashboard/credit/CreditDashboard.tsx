@@ -389,7 +389,12 @@ export default function CreditDashboard({ data, history, gstin, demo = false }: 
                   </thead>
                   <tbody className="divide-y divide-gray-50">
                     {suppliers.map((s) => (
-                      <tr key={s.gstin} className="hover:bg-gray-50/50">
+                      <tr
+                        key={s.gstin}
+                        className="hover:bg-gray-50/50"
+                        data-ai-ref={`Supplier ${s.name} (${s.gstin}) — ${s.invoiceCount} invoice${s.invoiceCount === 1 ? "" : "s"} across ${s.periods} month${s.periods === 1 ? "" : "s"}, ITC available ${inr(s.itcAvailable)}, total tax ${inr(s.totalTax)}`}
+                        title="Click to reference in Reakon AI"
+                      >
                         <td className="px-4 py-3">
                           <p className="font-medium text-gray-900">{s.name}</p>
                           <p className="text-xs text-gray-400 font-mono">{s.gstin}</p>
@@ -498,9 +503,10 @@ function CreditHistoryTable({ history, invoices }: { history: CreditHistory; inv
 function FragmentRow({ m, isOpen, onToggle, periodInvoices }: {
   m: CreditMonth; isOpen: boolean; onToggle: () => void; periodInvoices: CreditInvoice[]
 }) {
+  const aiRef = `Credit month ${m.label} (FY ${m.fy}) — claimable ${inr(m.claimable)}, claimed ${m.claimed === null ? "not filed" : inr(m.claimed)}${m.atRisk > 0 ? `, ${inr(m.atRisk)} at risk` : ""}${m.lost > 0 ? `, ${inr(m.lost)} lost` : ""}, ${m.status === "filed" ? "filed" : "pending"}`
   return (
     <>
-      <tr className="hover:bg-gray-50/50 cursor-pointer" onClick={onToggle}>
+      <tr className="hover:bg-gray-50/50 cursor-pointer" onClick={onToggle} data-ai-ref={aiRef} title="Click to reference in Reakon AI">
         <td className="px-4 py-3">
           <p className="font-medium text-gray-900">{m.label}</p>
           <p className="text-xs text-gray-400">FY {m.fy}</p>
@@ -534,7 +540,11 @@ function FragmentRow({ m, isOpen, onToggle, periodInvoices }: {
                 </thead>
                 <tbody className="divide-y divide-gray-50">
                   {periodInvoices.map((i) => (
-                    <tr key={i.id}>
+                    <tr
+                      key={i.id}
+                      data-ai-ref={`Invoice ${i.invoiceNo} from ${i.supplierName} (${i.supplierGstin}) dated ${i.invoiceDate}, tax ${inr(i.totalTax)}, ITC ${i.itcAvailable ? "available" : "not available"}, IMS ${IMS_META[i.imsStatus].label}`}
+                      title="Click to reference in Reakon AI"
+                    >
                       <td className="px-3 py-2"><p className="text-gray-900 truncate max-w-[200px]">{i.supplierName}</p><p className="text-xs text-gray-400 font-mono">{i.supplierGstin}</p></td>
                       <td className="px-3 py-2 text-gray-600">{i.invoiceNo}<span className="text-gray-300"> · {i.invoiceDate}</span></td>
                       <td className="px-3 py-2 text-right text-gray-900 tabular-nums">{inr(i.totalTax)}</td>
@@ -556,8 +566,9 @@ function FragmentRow({ m, isOpen, onToggle, periodInvoices }: {
 }
 
 function InvoiceRow({ inv }: { inv: CreditInvoice }) {
+  const aiRef = `Credit invoice ${inv.invoiceNo} from ${inv.supplierName} (${inv.supplierGstin}) dated ${inv.invoiceDate} (${inv.periodLabel}), taxable ${inr(inv.taxable)}, tax ${inr(inv.totalTax)}, ITC ${inv.itcAvailable ? "available" : "not available"}, IMS ${IMS_META[inv.imsStatus].label}`
   return (
-    <tr className="hover:bg-gray-50/50">
+    <tr className="hover:bg-gray-50/50" data-ai-ref={aiRef} title="Click to reference in Reakon AI">
       <td className="px-4 py-3 max-w-[220px]">
         <p className="font-medium text-gray-900 truncate">{inv.supplierName}</p>
         <p className="text-xs text-gray-400 font-mono">{inv.supplierGstin}</p>

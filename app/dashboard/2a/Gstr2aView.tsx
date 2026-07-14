@@ -188,6 +188,8 @@ export default function Gstr2aView({ data, demo = false }: { data: Live2a; demo?
                     key={s.gstin + i}
                     className="reveal flex items-center px-5 py-3 transition-colors hover:bg-gray-50/60"
                     style={{ animationDelay: `${480 + Math.min(i, 12) * 60}ms` }}
+                    data-ai-ref={`2A supplier ${s.name} (${s.gstin}) — ${s.invoiceCount} invoice${s.invoiceCount === 1 ? "" : "s"}, taxable ${inr(s.taxable)}, tax ${inr(s.tax)}${s.lastFiled ? `, last filed ${s.lastFiled}` : ""}`}
+                    title="Click to reference in Reakon AI"
                   >
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-semibold text-gray-900">{s.name}</p>

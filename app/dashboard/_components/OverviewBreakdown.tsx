@@ -78,7 +78,12 @@ export default function OverviewBreakdown({
             </thead>
             <tbody className="divide-y divide-gray-50">
               {periods.map((p) => (
-                <tr key={p.label} className="hover:bg-gray-50/50">
+                <tr
+                  key={p.label}
+                  className="hover:bg-gray-50/50"
+                  data-ai-ref={`${p.label} — ${p.docs} invoice${p.docs === 1 ? "" : "s"}, ITC available ${inr(p.itcAvailable)}`}
+                  title="Click to reference in Reakon AI"
+                >
                   <td className="px-5 py-3 font-medium text-gray-900">{p.label}</td>
                   <td className="px-5 py-3 text-right text-gray-600">{p.docs}</td>
                   <td className="px-5 py-3 text-right font-medium text-gray-900">

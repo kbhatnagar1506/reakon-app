@@ -44,7 +44,12 @@ export default function DeadlinesWidget({ view }: { view: DeadlinesView }) {
         </div>
         <div className="divide-y divide-gray-50">
           {top.map((it) => (
-            <div key={it.id} className="flex items-center gap-3 px-4 py-2.5 sm:px-5">
+            <div
+              key={it.id}
+              className="flex items-center gap-3 px-4 py-2.5 sm:px-5"
+              data-ai-ref={`Deadline: ${it.title} — due ${fmtShort(it.dueDate)} (${relDays(it.daysLeft)})`}
+              title="Click to reference in Reakon AI"
+            >
               <CalendarClock className="h-4 w-4 flex-shrink-0 text-gray-300" />
               <p className="min-w-0 flex-1 truncate text-sm text-gray-700">{it.title}</p>
               <span className="flex-shrink-0 text-xs text-gray-400">{fmtShort(it.dueDate)}</span>

@@ -364,9 +364,12 @@ function FiledChips({ m }: { m: GstMonth }) {
 function MonthRow({ m, last, onOpenInvoices }: { m: GstMonth; last: boolean; onOpenInvoices: (p: string) => void }) {
   const [open, setOpen] = useState(false)
   const mismatch = m.recon?.comparable && !m.recon.match
+  const aiRef = `${m.label} (FY ${m.fy}) — Sales ${m.sales ? inr(m.sales.taxable) : "not filed"}, Credit available ${m.purchases ? inr(m.purchases.itcAvailable) : "not generated"}, GSTR-1 ${m.sales?.filed ? "filed" : "pending"}, GSTR-3B ${m.return3b?.filed ? "filed" : "pending"}${mismatch ? ", GSTR-1/3B sales mismatch" : ""}`
   return (
     <div className={last ? "" : "border-b border-gray-100"}>
       <button onClick={() => setOpen((v) => !v)}
+        data-ai-ref={aiRef}
+        title="Click to reference in Reakon AI"
         className="flex w-full flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3 text-left transition-colors hover:bg-gray-50/60 sm:flex-nowrap sm:gap-4">
         <ChevronDown className={`h-4 w-4 flex-shrink-0 text-gray-400 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
         <div className="w-20 flex-shrink-0 sm:w-24">
@@ -625,7 +628,12 @@ function SalesTable({ rows, t }: { rows: SalesInvoice[]; t?: { taxable: number; 
       foot={t && <tr><Td>Total · {rows.length}</Td><Td>{""}</Td><Td>{""}</Td><Td right>{inr(t.taxable)}</Td><Td right>{inr(t.tax)}</Td><Td right>{inr(t.value)}</Td></tr>}
     >
       {rows.map((r) => (
-        <tr key={r.id} className="hover:bg-emerald-50/40 transition-colors">
+        <tr
+          key={r.id}
+          className="hover:bg-emerald-50/40 transition-colors"
+          data-ai-ref={`Sales invoice ${r.invoiceNo || "—"} to ${r.buyerGstin || "unknown buyer"} dated ${r.invoiceDate || "—"}, taxable ${inr(r.taxable)}, tax ${inr(r.totalTax)}, value ${inr(r.invoiceValue)}`}
+          title="Click to reference in Reakon AI"
+        >
           <Td mono>{r.buyerGstin || "—"}</Td>
           <Td>{r.invoiceNo || "—"}</Td>
           <Td>{r.invoiceDate || "—"}</Td>
@@ -646,7 +654,12 @@ function PurchasesTable({ rows, t }: { rows: CreditInvoice[]; t?: { taxable: num
       foot={t && <tr><Td>Total · {rows.length}</Td><Td>{""}</Td><Td>{""}</Td><Td right>{inr(t.taxable)}</Td><Td right>{inr(t.tax)}</Td><td className="px-4 py-2.5 text-xs font-medium text-gray-500">{t.avail}/{rows.length} available</td></tr>}
     >
       {rows.map((r) => (
-        <tr key={r.id} className="hover:bg-amber-50/40 transition-colors">
+        <tr
+          key={r.id}
+          className="hover:bg-amber-50/40 transition-colors"
+          data-ai-ref={`Purchase invoice ${r.invoiceNo || "—"} from ${r.supplierName ?? "unknown supplier"}${r.supplierGstin ? ` (${r.supplierGstin})` : ""} dated ${r.invoiceDate || "—"}, taxable ${inr(r.taxable)}, tax ${inr(r.totalTax)}, credit ${r.itcAvailable ? "available" : "blocked"}`}
+          title="Click to reference in Reakon AI"
+        >
           <td className="px-4 py-2.5">
             <span className="block max-w-[180px] truncate text-gray-900 font-medium">{r.supplierName}</span>
             <span className="block font-mono text-[11px] text-gray-400">{r.supplierGstin}</span>
@@ -687,7 +700,12 @@ function UploadsTable({ rows, t }: { rows: UploadInvoice[]; t?: number }) {
       {rows.map((r) => {
         const itc = r.itcScenario ? UPLOAD_ITC[r.itcScenario] : null
         return (
-          <tr key={r.id} className="hover:bg-sky-50/40 transition-colors">
+          <tr
+            key={r.id}
+            className="hover:bg-sky-50/40 transition-colors"
+            data-ai-ref={`Uploaded bill ${r.invoiceNo ?? "—"} from ${r.vendorName ?? "unknown vendor"} dated ${r.invoiceDate ?? "—"}, total ${r.total == null ? "—" : inr(r.total)}${itc ? `, ${itc.label}` : ", pending"}`}
+            title="Click to reference in Reakon AI"
+          >
             <Td><span className="block max-w-[200px] truncate text-gray-900 font-medium">{r.vendorName ?? "—"}</span></Td>
             <Td>{r.invoiceNo ?? "—"}</Td>
             <Td>{r.invoiceDate ?? "—"}</Td>
