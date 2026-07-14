@@ -50,11 +50,14 @@ function money(n: number): string {
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 
-/** MMYYYY → "Mar '26". This is the supplier's FILING period — what 2B membership follows. */
+/** MMYYYY → "Mar 2026" — matches the app-wide periodLabel format so periods read the
+ *  same everywhere. This is the supplier's FILING period; the surrounding copy ("Filed
+ *  {period}", "Supplier filed in {period}") already conveys that, so it needs no
+ *  distinct short-year style. */
 function fmtPeriod(p?: string | null): string | null {
   if (!p || !/^\d{6}$/.test(p)) return null
   const m = Number(p.slice(0, 2))
-  return `${MONTHS[m - 1] ?? "?"} '${p.slice(4)}`
+  return `${MONTHS[m - 1] ?? "?"} ${p.slice(2)}`
 }
 
 /** True when the supplier filed this invoice in a return period OTHER than its invoice-date month
