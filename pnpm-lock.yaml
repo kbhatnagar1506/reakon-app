@@ -126,7 +126,7 @@ importers:
         specifier: ^4.4.0
         version: 4.4.0
       geist:
-        specifier: latest
+        specifier: 1.7.2
         version: 1.7.2(next@15.5.18(react-dom@19.2.7(react@19.2.7))(react@19.2.7))
       input-otp:
         specifier: 1.4.1

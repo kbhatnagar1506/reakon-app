@@ -123,7 +123,6 @@ export async function wbRequest(opts: WbRequestOpts): Promise<WbResponse> {
   }
 
   let attempt = 0
-  // eslint-disable-next-line no-constant-condition
   while (true) {
     attempt++
     let res: Response
