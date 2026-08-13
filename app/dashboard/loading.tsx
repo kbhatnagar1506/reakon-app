@@ -3,7 +3,6 @@
 export default function Loading() {
   return (
     <div className="flex min-h-[80vh] items-center justify-center p-8">
-      {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
       <video
         src="/loading.mp4"
         autoPlay

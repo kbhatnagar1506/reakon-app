@@ -1,7 +1,7 @@
 name: CI
 
 # Every PR into main must pass these before branch protection allows a merge.
-# Three independent jobs run in parallel, so total wall-clock ≈ the slowest one
+# Independent jobs run in parallel, so total wall-clock ≈ the slowest one
 # (build), not the sum.
 on:
   pull_request:
@@ -57,6 +57,26 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec eslint .
+
+  # 1c. Unit tests — vitest over the pure domain logic (IST / period math, §16(4)
+  #     FY dates, the rolling current/claim windows, and the filing-state model).
+  #     Deterministic, no DB — every case injects `now`. This is the executable
+  #     spec for the money-critical date math.
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.20.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
 
   # 2. Real production build — catches exactly what Heroku's build would catch
   #    (bad imports, server/client boundary violations, route/RSC errors, failed
