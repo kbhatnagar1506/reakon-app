@@ -39,3 +39,6 @@ db-schema-export/
 # Local editor / preview config (machine-specific hardcoded paths)
 .claude/launch.json
 snapshots/
+
+# vendored agent skills (dev tooling, not product)
+.agents/
